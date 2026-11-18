@@ -1,0 +1,857 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import {
+  Check,
+  ChevronDown,
+  Download,
+  Info,
+  Layers,
+  Minus,
+  Pencil,
+  Plus,
+  Printer,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { CATEGORIES, PARTS, PART_MAP, STARTER_SET, type Category } from "@/lib/parts";
+import {
+  DEFAULT_SETTINGS,
+  TAPES,
+  buildPages,
+  drawingPrims,
+  labelLength,
+  labelPrims,
+  resolve,
+  type QueueItem,
+  type Resolved,
+  type Settings,
+  type TapeWidth,
+} from "@/lib/label";
+import { pagesToPdf } from "@/lib/pdf";
+import { PrimsSvg } from "@/components/PrimsSvg";
+
+const SETTINGS_KEY = "brick-label-studio.settings.v1";
+const QUEUE_KEY = "brick-label-studio.queue.v1";
+
+function loadSettings(): Settings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_SETTINGS;
+}
+
+function loadQueue(): QueueItem[] {
+  try {
+    const raw = localStorage.getItem(QUEUE_KEY);
+    if (raw) {
+      const q = JSON.parse(raw) as QueueItem[];
+      if (Array.isArray(q)) return q.filter((i) => i && typeof i.partId === "string");
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+let uidCounter = 0;
+const newUid = () => `${Date.now().toString(36)}-${(uidCounter++).toString(36)}`;
+
+const norm = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/°/g, "");
+
+// ---------------- small UI primitives ----------------
+
+function Seg<T extends string | number>({
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  value: T;
+  options: { value: T; label: ReactNode }[];
+  onChange: (v: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex rounded-[10px] bg-zinc-200/70 p-0.5", className)} role="radiogroup">
+      {options.map((o) => (
+        <button
+          key={String(o.value)}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "flex-1 rounded-[8px] px-2 py-1.5 text-[13px] font-medium transition-all",
+            o.value === value ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between gap-3 py-1.5 text-left text-[13px] text-zinc-700"
+    >
+      <span>{label}</span>
+      <span
+        className={cn(
+          "relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors",
+          checked ? "bg-emerald-500" : "bg-zinc-300",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute top-[2px] h-[18px] w-[18px] rounded-full bg-white shadow transition-all",
+            checked ? "left-[18px]" : "left-[2px]",
+          )}
+        />
+      </span>
+    </button>
+  );
+}
+
+function Field({ label, children, aside }: { label: string; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[12px] font-medium text-zinc-500">
+        <span>{label}</span>
+        {aside}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// ---------------- drawings & labels ----------------
+
+function PartThumb({ id, style }: { id: string; style: Settings["style"] }) {
+  const prims = useMemo(() => drawingPrims(id, { x: 6, y: 6, w: 88, h: 62 }, 1.15, style), [id, style]);
+  return <PrimsSvg prims={prims} w={100} h={74} className="h-full w-full" title={PART_MAP.get(id)?.name} />;
+}
+
+function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings; className?: string }) {
+  const { partId, name, number } = r;
+  const { len, prims } = useMemo(() => {
+    const res = { partId, name, number };
+    const l = labelLength(res, settings);
+    return { len: l, prims: labelPrims(res, settings, l) };
+  }, [partId, name, number, settings]);
+  return (
+    <PrimsSvg
+      prims={prims}
+      w={len}
+      h={settings.tape}
+      className={cn("block bg-white", className)}
+      title={`${r.name} ${r.number}`}
+    />
+  );
+}
+
+// ---------------- App ----------------
+
+export default function App() {
+  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [queue, setQueue] = useState<QueueItem[]>(loadQueue);
+  const [query, setQuery] = useState("");
+  const [cat, setCat] = useState<Category | "All">("All");
+  const [previewUid, setPreviewUid] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [mobileTab, setMobileTab] = useState<"catalog" | "labels">("catalog");
+  const [printing, setPrinting] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<number | undefined>(undefined);
+  const downloadRef = useRef<HTMLAnchorElement>(null);
+  const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
+
+  useEffect(() => {
+    document.title = "Brick Label Studio — LEGO part labels for Brother P-touch";
+  }, []);
+  useEffect(() => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }, [settings]);
+  useEffect(() => {
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+  }, [queue]);
+
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings((s) => ({ ...s, [k]: v }));
+
+  const notify = (msg: string) => {
+    setFlash(msg);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 1800);
+  };
+
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of PARTS) m.set(p.cat, (m.get(p.cat) ?? 0) + 1);
+    return m;
+  }, []);
+
+  const filtered = useMemo(() => {
+    const tokens = norm(query).split(/\s+/).filter(Boolean);
+    return PARTS.filter((p) => {
+      if (cat !== "All" && p.cat !== cat) return false;
+      if (!tokens.length) return true;
+      const hay = norm(`${p.name} ${p.id} ${p.cat}`);
+      return tokens.every((t) => hay.includes(t));
+    });
+  }, [query, cat]);
+
+  const qtyById = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const q of queue) m.set(q.partId, (m.get(q.partId) ?? 0) + q.qty);
+    return m;
+  }, [queue]);
+
+  const totalLabels = queue.reduce((a, q) => a + q.qty, 0);
+
+  const addPart = (id: string) => {
+    const existing = queue.find((q) => q.partId === id && q.name === undefined && q.number === undefined);
+    if (existing) {
+      setQueue((q) => q.map((i) => (i.uid === existing.uid ? { ...i, qty: i.qty + 1 } : i)));
+      setPreviewUid(existing.uid);
+    } else {
+      const uid = newUid();
+      setQueue((q) => [...q, { uid, partId: id, qty: 1 }]);
+      setPreviewUid(uid);
+    }
+    notify(`Added ${PART_MAP.get(id)?.name ?? id}`);
+  };
+
+  const addMany = (ids: string[]) => {
+    setQueue((q) => {
+      const have = new Set(q.map((i) => i.partId));
+      return [...q, ...ids.filter((id) => !have.has(id)).map((id) => ({ uid: newUid(), partId: id, qty: 1 }))];
+    });
+    notify(`Added ${ids.length} parts`);
+  };
+
+  const updateItem = (uid: string, patch: Partial<QueueItem>) =>
+    setQueue((q) => q.map((i) => (i.uid === uid ? { ...i, ...patch } : i)));
+  const removeItem = (uid: string) => setQueue((q) => q.filter((i) => i.uid !== uid));
+
+  const previewItem: QueueItem =
+    queue.find((q) => q.uid === previewUid) ?? queue[queue.length - 1] ?? { uid: "sample", partId: "3001", qty: 1 };
+  const previewResolved = resolve(previewItem);
+  const previewLen = labelLength(previewResolved, settings);
+
+  const pages = useMemo(() => (printing ? buildPages(queue, settings) : []), [printing, queue, settings]);
+
+  const exportPdf = () => {
+    if (!queue.length) return;
+    const blob = pagesToPdf(buildPages(queue, settings));
+    const url = URL.createObjectURL(blob);
+    const fileName =
+      settings.output === "tape" ? `lego-labels-${settings.tape}mm.pdf` : `lego-labels-${settings.output}-sheet.pdf`;
+    flushSync(() => setDownload({ url, name: fileName }));
+    downloadRef.current?.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    notify(`PDF ready · ${totalLabels} label${totalLabels === 1 ? "" : "s"}`);
+  };
+
+  const print = () => {
+    if (!queue.length) return;
+    flushSync(() => setPrinting(true));
+    window.print();
+    setPrinting(false);
+  };
+
+  const printCss = useMemo(() => {
+    if (!printing) return "";
+    const sizes = new Map<string, string>();
+    pages.forEach((p) => {
+      const key = `${p.w.toFixed(2)}x${p.h.toFixed(2)}`;
+      if (!sizes.has(key)) sizes.set(key, `pg${sizes.size}`);
+    });
+    let css = "@page { margin: 0; }\n";
+    sizes.forEach((name, key) => {
+      const [w, h] = key.split("x");
+      css += `@page ${name} { size: ${w}mm ${h}mm; margin: 0; }\n.${name} { page: ${name}; }\n`;
+    });
+    return css;
+  }, [printing, pages]);
+
+  const pageClass = (w: number, h: number) => {
+    const key = `${w.toFixed(2)}x${h.toFixed(2)}`;
+    const keys: string[] = [];
+    pages.forEach((p) => {
+      const k = `${p.w.toFixed(2)}x${p.h.toFixed(2)}`;
+      if (!keys.includes(k)) keys.push(k);
+    });
+    return `pg${keys.indexOf(key)}`;
+  };
+
+  const tapeInfo = TAPES.find((t) => t.w === settings.tape)!;
+
+  // ---------- panels ----------
+
+  const catalog = (
+    <section className="min-w-0 flex-1">
+      <div className="sticky top-[60px] z-20 -mx-4 bg-background/85 px-4 pb-3 pt-4 backdrop-blur-xl sm:-mx-6 sm:px-6">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name or part number — e.g. “2x4”, “slope”, “3001”"
+            className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-10 text-[15px] shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
+            aria-label="Search parts"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              aria-label="Clear search"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <div className="no-scrollbar -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+          {(["All", ...CATEGORIES] as const).map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => setCat(c)}
+              className={cn(
+                "shrink-0 rounded-full border px-3 py-1.5 text-[13px] font-medium transition",
+                cat === c
+                  ? "border-zinc-900 bg-zinc-900 text-white"
+                  : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900",
+              )}
+            >
+              {c}
+              <span className={cn("ml-1.5 text-[11px]", cat === c ? "text-white/60" : "text-zinc-400")}>
+                {c === "All" ? PARTS.length : counts.get(c)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mb-3 mt-1 flex items-center justify-between gap-3">
+        <p className="text-[13px] text-zinc-500">
+          <span className="font-semibold text-zinc-800">{filtered.length}</span> part{filtered.length === 1 ? "" : "s"}
+          {cat !== "All" && <> in {cat}</>}
+        </p>
+        {filtered.length > 0 && (
+          <button
+            type="button"
+            onClick={() => addMany(filtered.map((p) => p.id))}
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-primary transition hover:bg-primary/10"
+          >
+            <Layers className="h-3.5 w-3.5" /> Add all {filtered.length}
+          </button>
+        )}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
+          <p className="font-medium text-zinc-800">No parts match “{query}”.</p>
+          <p className="mt-1 text-sm text-zinc-500">Try a part number like 3001 or a size like 1x2.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 pb-28 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+          {filtered.map((p) => {
+            const q = qtyById.get(p.id) ?? 0;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => addPart(p.id)}
+                className={cn(
+                  "group relative flex flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition [content-visibility:auto] [contain-intrinsic-size:220px] hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0",
+                  q ? "border-primary/50 ring-2 ring-primary/15" : "border-zinc-200/80 hover:border-zinc-300",
+                )}
+                aria-label={`Add ${p.name} (${p.id}) to labels`}
+              >
+                <div className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
+                  <PartThumb id={p.id} style={settings.style} />
+                </div>
+                <div className="flex items-end justify-between gap-2 border-t border-zinc-100 px-3 pb-2.5 pt-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-semibold leading-tight text-zinc-900">{p.name}</div>
+                    <div className="mt-0.5 font-mono text-[12px] text-zinc-500">{p.id}</div>
+                  </div>
+                  <span
+                    className={cn(
+                      "flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1.5 text-[12px] font-semibold transition",
+                      q
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-zinc-100 text-zinc-500 group-hover:bg-primary group-hover:text-primary-foreground",
+                    )}
+                  >
+                    {q ? q : <Plus className="h-4 w-4" />}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+
+  const settingsPanel = (
+    <div className="space-y-4">
+      <Field label="Tape width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
+        <Seg<TapeWidth>
+          value={settings.tape}
+          onChange={(v) => set("tape", v)}
+          options={TAPES.map((t) => ({ value: t.w, label: `${t.w}` }))}
+        />
+      </Field>
+      <Field
+        label="Label length"
+        aside={
+          <span className="tabular-nums text-zinc-700">
+            {settings.lengthMode === "auto" ? `Auto · ${previewLen} mm` : `${settings.length} mm`}
+          </span>
+        }
+      >
+        <div className="flex items-center gap-3">
+          <Seg
+            className="w-[150px] shrink-0"
+            value={settings.lengthMode}
+            onChange={(v) => set("lengthMode", v)}
+            options={[
+              { value: "fixed", label: "Fixed" },
+              { value: "auto", label: "Auto" },
+            ]}
+          />
+          <input
+            type="range"
+            min={20}
+            max={120}
+            step={1}
+            value={settings.length}
+            disabled={settings.lengthMode === "auto"}
+            onChange={(e) => set("length", Number(e.target.value))}
+            className="w-full disabled:opacity-40"
+            aria-label="Label length in millimetres"
+          />
+        </div>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Drawing">
+          <Seg
+            value={settings.style}
+            onChange={(v) => set("style", v)}
+            options={[
+              { value: "shaded", label: "Shaded" },
+              { value: "line", label: "Line art" },
+            ]}
+          />
+        </Field>
+        <Field label="Emphasize">
+          <Seg
+            value={settings.emphasis}
+            onChange={(v) => set("emphasis", v)}
+            options={[
+              { value: "name", label: "Name" },
+              { value: "number", label: "Part #" },
+            ]}
+          />
+        </Field>
+      </div>
+      <Field label="Text size" aside={<span className="tabular-nums text-zinc-700">{Math.round(settings.textScale * 100)}%</span>}>
+        <input
+          type="range"
+          min={0.7}
+          max={1.3}
+          step={0.05}
+          value={settings.textScale}
+          onChange={(e) => set("textScale", Number(e.target.value))}
+          className="w-full"
+          aria-label="Text size"
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-x-5 rounded-xl bg-zinc-50 px-3 py-1.5">
+        <Toggle label="Drawing" checked={settings.showDrawing} onChange={(v) => set("showDrawing", v)} />
+        <Toggle label="Part name" checked={settings.showName} onChange={(v) => set("showName", v)} />
+        <Toggle label="Part number" checked={settings.showNumber} onChange={(v) => set("showNumber", v)} />
+        <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
+      </div>
+      <Field label="PDF layout">
+        <Seg
+          value={settings.output}
+          onChange={(v) => set("output", v)}
+          options={[
+            { value: "tape", label: "P-touch tape" },
+            { value: "a4", label: "A4 sheet" },
+            { value: "letter", label: "Letter" },
+          ]}
+        />
+      </Field>
+      <div className="rounded-xl border border-zinc-200 bg-white">
+        <button
+          type="button"
+          onClick={() => setShowHelp((v) => !v)}
+          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] font-medium text-zinc-700"
+          aria-expanded={showHelp}
+        >
+          <Info className="h-4 w-4 text-sky-500" />
+          Printing on a Brother P-touch
+          <ChevronDown className={cn("ml-auto h-4 w-4 text-zinc-400 transition", showHelp && "rotate-180")} />
+        </button>
+        {showHelp && (
+          <ol className="list-decimal space-y-1.5 border-t border-zinc-100 py-3 pl-8 pr-3 text-[12.5px] leading-relaxed text-zinc-600">
+            <li>
+              Pick the tape loaded in your printer ({settings.tape} mm TZe/HGe). Content is kept inside the{" "}
+              {tapeInfo.printable} mm printable band.
+            </li>
+            <li>
+              Choose <b>P-touch tape</b> layout and export the PDF — every page is exactly one label ({settings.tape} mm
+              tall).
+            </li>
+            <li>
+              Open the PDF, print with the Brother driver (PT-P710BT, PT-D610BT, PT-P750W, QL…), set the media to{" "}
+              {settings.tape} mm, scale 100%, and enable <b>Auto cut</b> or <b>Chain printing</b>.
+            </li>
+            <li>Using P-touch Editor instead? Import the PDF pages or print sheets on any printer with A4/Letter layout.</li>
+          </ol>
+        )}
+      </div>
+    </div>
+  );
+
+  const queueList =
+    queue.length === 0 ? (
+      <div className="flex flex-col items-center rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/60 px-6 py-8 text-center">
+        <div className="h-16 w-20">
+          <PartThumb id="3003" style={settings.style} />
+        </div>
+        <p className="mt-2 text-[14px] font-semibold text-zinc-800">No labels yet</p>
+        <p className="mt-1 text-[13px] text-zinc-500">Tap any part in the catalog to add its label.</p>
+        <button
+          type="button"
+          onClick={() => addMany(STARTER_SET)}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-700"
+        >
+          <Sparkles className="h-3.5 w-3.5" /> Add a starter set ({STARTER_SET.length})
+        </button>
+      </div>
+    ) : (
+      <ul className="space-y-2">
+        {queue.map((item) => {
+          const r = resolve(item);
+          const part = PART_MAP.get(item.partId);
+          const isEditing = editing === item.uid;
+          const active = previewItem.uid === item.uid;
+          return (
+            <li
+              key={item.uid}
+              className={cn(
+                "rounded-xl border bg-white p-2 transition",
+                active ? "border-primary/40 ring-2 ring-primary/10" : "border-zinc-200",
+              )}
+            >
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewUid(item.uid)}
+                  className="min-w-0 flex-1 overflow-hidden rounded-md border border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                  aria-label={`Preview ${r.name}`}
+                >
+                  <LabelSvg r={r} settings={settings} className="h-11 w-full" />
+                </button>
+                <div className="flex shrink-0 items-center rounded-lg bg-zinc-100">
+                  <button
+                    type="button"
+                    onClick={() => (item.qty > 1 ? updateItem(item.uid, { qty: item.qty - 1 }) : removeItem(item.uid))}
+                    className="flex h-7 w-7 items-center justify-center text-zinc-500 hover:text-zinc-900"
+                    aria-label="Decrease quantity"
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="w-5 text-center text-[13px] font-semibold tabular-nums">{item.qty}</span>
+                  <button
+                    type="button"
+                    onClick={() => updateItem(item.uid, { qty: Math.min(99, item.qty + 1) })}
+                    className="flex h-7 w-7 items-center justify-center text-zinc-500 hover:text-zinc-900"
+                    aria-label="Increase quantity"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(isEditing ? null : item.uid);
+                    setPreviewUid(item.uid);
+                  }}
+                  className={cn(
+                    "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition",
+                    isEditing ? "bg-zinc-900 text-white" : "text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800",
+                  )}
+                  aria-label="Edit label text"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeItem(item.uid)}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
+                  aria-label="Remove label"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {isEditing && (
+                <div className="mt-2 grid grid-cols-[1fr_110px] gap-2 border-t border-zinc-100 pt-2">
+                  <label className="text-[11px] font-medium text-zinc-500">
+                    Name
+                    <input
+                      value={r.name}
+                      onChange={(e) => updateItem(item.uid, { name: e.target.value })}
+                      className="mt-1 h-8 w-full rounded-lg border border-zinc-200 px-2 text-[13px] text-zinc-900 outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/10"
+                    />
+                  </label>
+                  <label className="text-[11px] font-medium text-zinc-500">
+                    Part number
+                    <input
+                      value={r.number}
+                      onChange={(e) => updateItem(item.uid, { number: e.target.value })}
+                      className="mt-1 h-8 w-full rounded-lg border border-zinc-200 px-2 font-mono text-[13px] text-zinc-900 outline-none focus:border-primary/50 focus:ring-2 focus:ring-primary/10"
+                    />
+                  </label>
+                  {(item.name !== undefined || item.number !== undefined) && (
+                    <button
+                      type="button"
+                      onClick={() => updateItem(item.uid, { name: undefined, number: undefined })}
+                      className="col-span-2 inline-flex items-center gap-1 justify-self-start text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
+                    >
+                      <RotateCcw className="h-3 w-3" /> Reset to {part?.name ?? "default"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+
+  const sidePanel = (
+    <aside className="w-full lg:sticky lg:top-[60px] lg:h-[calc(100vh-60px)] lg:w-[430px] lg:shrink-0 lg:border-l lg:border-zinc-200/80 lg:bg-white/70 lg:backdrop-blur-xl">
+      <div className="flex h-full flex-col">
+        <div className="flex-1 space-y-6 overflow-y-auto px-0 pb-32 pt-4 lg:px-5 lg:pb-6">
+          {/* Preview */}
+          <div>
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2 className="text-[15px] font-semibold">Preview</h2>
+              <span className="text-[12px] tabular-nums text-zinc-500">
+                {settings.tape} × {previewLen} mm
+              </span>
+            </div>
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-5 py-8">
+              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
+              <div className="relative mx-auto flex justify-center">
+                <div className="w-full max-w-full overflow-hidden rounded-[3px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/10">
+                  <LabelSvg r={previewResolved} settings={settings} className="h-auto w-full" />
+                </div>
+              </div>
+              <p className="relative mt-4 text-center text-[11.5px] text-white/50">
+                {queue.length ? previewResolved.name : "Sample label · add parts to start"} · {settings.tape} mm tape
+              </p>
+            </div>
+          </div>
+
+          {/* Labels */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-[15px] font-semibold">
+                Labels{" "}
+                <span className="ml-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[12px] font-medium text-zinc-500">
+                  {totalLabels}
+                </span>
+              </h2>
+              {queue.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQueue([]);
+                    setEditing(null);
+                  }}
+                  className="text-[12px] font-medium text-zinc-500 hover:text-red-600"
+                >
+                  Clear all
+                </button>
+              )}
+            </div>
+            {queueList}
+          </div>
+
+          {/* Settings */}
+          <div>
+            <h2 className="mb-3 text-[15px] font-semibold">Label settings</h2>
+            {settingsPanel}
+          </div>
+        </div>
+
+        <div className="hidden gap-2 border-t border-zinc-200/80 bg-white/80 px-5 py-3 backdrop-blur-xl lg:flex">
+          <button
+            type="button"
+            onClick={print}
+            disabled={!queue.length}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 disabled:opacity-40"
+          >
+            <Printer className="h-4 w-4" /> Print
+          </button>
+          <button
+            type="button"
+            onClick={exportPdf}
+            disabled={!queue.length}
+            className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
+          >
+            <Download className="h-4 w-4" /> Export PDF
+            {totalLabels > 0 && <span className="font-normal opacity-80">· {totalLabels}</span>}
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+
+  return (
+    <>
+      <div className="min-h-screen print:hidden">
+        {/* Header */}
+        <header className="sticky top-0 z-30 h-[60px] border-b border-zinc-200/80 bg-white/75 backdrop-blur-xl">
+          <div className="flex h-full items-center gap-3 px-4 sm:px-6">
+            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-primary p-1 shadow-sm">
+              <div className="h-full w-full rounded-[6px] bg-white/95 p-0.5">
+                <PartThumb id="3003" style="line" />
+              </div>
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-[16px] font-semibold leading-tight tracking-tight">Brick Label Studio</h1>
+              <p className="hidden truncate text-[12px] text-zinc-500 sm:block">
+                LEGO® part labels for Brother P-touch · {PARTS.length} parts
+              </p>
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <span className="hidden items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1 text-[12px] font-medium text-zinc-600 md:inline-flex">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                {settings.tape} mm tape
+              </span>
+              <button
+                type="button"
+                onClick={print}
+                disabled={!queue.length}
+                className="hidden h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-40 sm:inline-flex"
+              >
+                <Printer className="h-4 w-4" /> Print
+              </button>
+              <button
+                type="button"
+                onClick={exportPdf}
+                disabled={!queue.length}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
+              >
+                <Download className="h-4 w-4" /> <span className="hidden sm:inline">Export</span> PDF
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Mobile tabs */}
+        <div className="px-4 pt-3 sm:px-6 lg:hidden">
+          <Seg
+            value={mobileTab}
+            onChange={setMobileTab}
+            options={[
+              { value: "catalog", label: "Parts catalog" },
+              { value: "labels", label: `Labels & print${totalLabels ? ` (${totalLabels})` : ""}` },
+            ]}
+          />
+        </div>
+
+        <div className="flex">
+          <div className={cn("min-w-0 flex-1 px-4 sm:px-6", mobileTab !== "catalog" && "hidden lg:block")}>
+            {catalog}
+          </div>
+          <div className={cn("w-full px-4 sm:px-6 lg:w-auto lg:px-0", mobileTab !== "labels" && "hidden lg:block")}>
+            {sidePanel}
+          </div>
+        </div>
+
+        {/* Mobile action bar */}
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200/80 bg-white/85 px-4 py-3 backdrop-blur-xl lg:hidden">
+          <div className="mx-auto flex max-w-xl items-center gap-2">
+            {mobileTab === "catalog" ? (
+              <button
+                type="button"
+                onClick={() => setMobileTab("labels")}
+                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-900 text-[14px] font-semibold text-white"
+              >
+                <Check className="h-4 w-4" /> Review {totalLabels} label{totalLabels === 1 ? "" : "s"}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={print}
+                  disabled={!queue.length}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-[14px] font-medium disabled:opacity-40"
+                >
+                  <Printer className="h-4 w-4" /> Print
+                </button>
+                <button
+                  type="button"
+                  onClick={exportPdf}
+                  disabled={!queue.length}
+                  className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary text-[14px] font-semibold text-primary-foreground disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4" /> Export PDF
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Toast */}
+        <div
+          aria-live="polite"
+          className={cn(
+            "pointer-events-none fixed bottom-24 left-1/2 z-40 -translate-x-1/2 rounded-full bg-zinc-900/90 px-4 py-2 text-[13px] font-medium text-white shadow-lg backdrop-blur transition-all lg:bottom-8 lg:left-[calc(50%-215px)]",
+            flash ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0",
+          )}
+        >
+          {flash}
+        </div>
+        <a ref={downloadRef} href={download?.url} download={download?.name} className="hidden" aria-hidden tabIndex={-1}>
+          Download PDF
+        </a>
+      </div>
+
+      {printing && (
+        <div className="hidden print:block">
+          <style>{printCss}</style>
+          {pages.map((p, i) => (
+            <div key={i} className={cn(pageClass(p.w, p.h), "break-after-page overflow-hidden")}>
+              <PrimsSvg prims={p.prims} w={p.w} h={p.h} physical className="block" />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
