@@ -273,6 +273,9 @@ export interface Settings {
   /** Dimensions extracted from the part name, e.g. "2 x 4". */
   showSize: boolean;
   showNumber: boolean;
+  numberBold: boolean;
+  showNumberPrefix: boolean;
+  numberPrefix: string;
   border: boolean;
   borderStyle: "solid" | "dotted" | "dashed" | "double";
   borderCorners: "square" | "rounded";
@@ -320,6 +323,9 @@ export const DEFAULT_SETTINGS: Settings = {
   showName: true,
   showSize: true,
   showNumber: true,
+  numberBold: false,
+  showNumberPrefix: false,
+  numberPrefix: "Part #",
   border: false,
   borderStyle: "solid",
   borderCorners: "square",
@@ -707,7 +713,6 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   const enabled = { name: Boolean(name), size: Boolean(size), number: Boolean(number) };
   const first = enabled[s.emphasis] ? s.emphasis : name ? "name" : number ? "number" : "size";
   const numberFirst = first === "number";
-  const emphName = !numberFirst;
   const sizeFirst = s.typePlacement === "right" || (s.typePlacement === undefined && first === "size");
   const base = {
     name: ih * TEXT_SCALE.name[sizes.name],
@@ -718,13 +723,20 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   const maxLines = ph >= 8 ? (others ? 2 : 3) : 1;
   const widthFit = (text: string, sz: number, bold: boolean) =>
     Math.min(sz, (tw / Math.max(1e-6, textWidth(text, 1, bold))) * 0.999);
-  const nameSeg = (text: string, sz: number): Seg => ({ text, size: sz, bold: emphName, gray: emphName ? 0 : 0.1 });
+  const nameSeg = (text: string, sz: number): Seg => ({ text, size: sz, bold: true, gray: 0 });
   const sizeSeg = (sz: number): Seg => ({ text: size, size: sz, bold: true, gray: 0 });
   const order = (group: Row[], k: number) => {
-    const numRow: Row[] = number
-      ? [[{ text: number, size: widthFit(number, base.number * k, !emphName), bold: !emphName, gray: emphName ? 0.1 : 0 }]]
-      : [];
-    return emphName ? [...group, ...numRow] : [...numRow, ...group];
+    const numRow: Row[] = [];
+    if (number) {
+      const prefix = s.showNumberPrefix ? (s.numberPrefix ?? "Part #").trim() : "";
+      const row: Row = [
+        ...(prefix ? [{ text: prefix, size: base.number * k * 0.55, bold: false, gray: 0.1 }] : []),
+        { text: number, size: base.number * k, bold: s.numberBold ?? false, gray: 0.1 },
+      ];
+      const fit = Math.min(1, tw * 0.999 / Math.max(1e-6, rowWidth(row)));
+      numRow.push(row.map((sg) => ({ ...sg, size: sg.size * fit })));
+    }
+    return numberFirst ? [...numRow, ...group] : [...group, ...numRow];
   };
 
   let k = 1;
@@ -734,7 +746,7 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
       const inline: Row = sizeFirst ? [sizeSeg(base.size * k), nameSeg(name, base.name * k)] : [nameSeg(name, base.name * k), sizeSeg(base.size * k)];
       if (rowWidth(inline) <= tw) candidates.push(order([inline], k));
     }
-    const lines = name ? wrap(name, tw, base.name * k, emphName, maxLines) : [];
+    const lines = name ? wrap(name, tw, base.name * k, true, maxLines) : [];
     if (lines) {
       const group: Row[] = lines.map((t) => [nameSeg(t, base.name * k)]);
       if (size) {
@@ -748,7 +760,7 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   }
   // Fallback: one ellipsized name line, then hard-scale everything into the band.
   const group: Row[] = [];
-  if (name) group.push([nameSeg(ellipsize(name, tw, base.name * k, emphName), base.name * k)]);
+  if (name) group.push([nameSeg(ellipsize(name, tw, base.name * k, true), base.name * k)]);
   if (size) {
     const sizeRow = [sizeSeg(widthFit(size, base.size * k, true))];
     if (sizeFirst) group.unshift(sizeRow); else group.push(sizeRow);
