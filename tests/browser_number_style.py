@@ -1,4 +1,4 @@
-"""Bold Part # and Part # Prefix: weights, prefix segment, bounds and persistence."""
+"""Bold Part Number and Part Number Prefix: weights, prefix segment, bounds and persistence."""
 import json
 import os
 
@@ -27,8 +27,8 @@ def main():
         preview = page.locator('aside svg[role="img"]').first
         expect(preview).to_be_visible()
 
-        bold_toggle = page.get_by_role("switch", name="Bold Part #", exact=True)
-        prefix_toggle = page.get_by_role("switch", name="Part # Prefix", exact=True)
+        bold_toggle = page.get_by_role("switch", name="Bold Part Number", exact=True)
+        prefix_toggle = page.get_by_role("switch", name="Part Number Prefix", exact=True)
         prefix_input = page.get_by_role("textbox", name="Prefix Text")
 
         def segs():
@@ -97,7 +97,7 @@ def main():
         # Prefix off -> still no prefix run anywhere.
         assert not any(s["text"] == "Part #" for s in segs()), segs()
 
-        # --- Prefix on: separate, regular, 0.55x, baseline aligned, before the number. ---
+        # --- Prefix on: separate, regular, same size, baseline aligned, before the number. ---
         prefix_toggle.click()
         expect(prefix_toggle).to_be_checked()
         expect(prefix_input).to_be_visible()
@@ -117,7 +117,7 @@ def main():
             assert texts.index("Part #") == texts.index("3001") - 1, f"{label}: prefix not adjacent {texts}"
             assert prefix["weight"] == 400, f"{label}: prefix regular"
             assert prefix["y"] == number["y"], f"{label}: baseline {prefix['y']} vs {number['y']}"
-            assert abs(prefix["size"] - number["size"] * 0.55) < 0.02, f"{label}: size {prefix['size']} vs {number['size']}"
+            assert abs(prefix["size"] - number["size"]) < 0.02, f"{label}: size {prefix['size']} vs {number['size']}"
             assert prefix["x"] < number["x"], f"{label}: prefix not left of number"
             assert prefix["right"] <= number["left"] + 1.5, f"{label}: prefix overlaps number"
             assert_fits()
@@ -165,7 +165,7 @@ def main():
             [SETTINGS_KEY, json.dumps(stored)],
         )
         page.reload()
-        expect(page.get_by_role("switch", name="Part # Prefix", exact=True)).to_be_checked()
+        expect(prefix_toggle).to_be_checked()
         preview = page.locator('aside svg[role="img"]').first
         expect(preview).to_be_visible()
         long_text = segs()
@@ -175,10 +175,10 @@ def main():
 
         # --- Persistence of the new fields. ---
         prefix_input.fill("ID")
-        page.get_by_role("switch", name="Bold Part #", exact=True).click()
+        bold_toggle.click()
         page.reload()
-        expect(page.get_by_role("switch", name="Bold Part #", exact=True)).to_be_checked()
-        expect(page.get_by_role("switch", name="Part # Prefix", exact=True)).to_be_checked()
+        expect(bold_toggle).to_be_checked()
+        expect(prefix_toggle).to_be_checked()
         expect(page.get_by_role("textbox", name="Prefix Text")).to_have_value("ID")
         preview = page.locator('aside svg[role="img"]').first
         texts = [s["text"] for s in segs()]

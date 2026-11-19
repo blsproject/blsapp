@@ -111,9 +111,9 @@ test('prefix renders as its own regular segment right before the number', () => 
     prefix!.x + textWidth(prefix!.text, prefix!.size, prefix!.bold) <= number.x + 1e-9,
     'prefix does not overlap the number',
   );
-  // Prefix is 0.55 x the number font size.
+  // Prefix matches the number font size.
   assert.ok(
-    Math.abs(prefix!.size - number.size * 0.55) < 1e-6,
+    Math.abs(prefix!.size - number.size) < 1e-6,
     `prefix ${prefix!.size} vs number ${number.size}`,
   );
 });
@@ -128,7 +128,7 @@ test('prefix stays adjacent to the number in every order and emphasis', () => {
       assert.ok(prefix, `missing prefix ${emphasis}/${typePlacement}`);
       assert.equal(all.indexOf(prefix!), all.indexOf(number) - 1, `adjacent ${emphasis}/${typePlacement}`);
       assert.equal(prefix!.y, number.y, `aligned ${emphasis}/${typePlacement}`);
-      assert.ok(Math.abs(prefix!.size - number.size * 0.55) < 1e-6, `scaled ${emphasis}/${typePlacement}`);
+      assert.ok(Math.abs(prefix!.size - number.size) < 1e-6, `scaled ${emphasis}/${typePlacement}`);
     }
   }
 });
@@ -197,7 +197,7 @@ test('prefix keeps the block inside narrow labels and every tape width', () => {
       const number = find(prims, part.number);
       assert.ok(prefix && number, `${width}mm x ${length}mm: prefix and number render`);
       assert.equal(prefix!.y, number!.y, `${width}mm x ${length}mm baseline`);
-      assert.ok(Math.abs(prefix!.size - number!.size * 0.55) < 1e-6, `${width}mm x ${length}mm scale`);
+      assert.ok(Math.abs(prefix!.size - number!.size) < 1e-6, `${width}mm x ${length}mm scale`);
     }
   }
 });

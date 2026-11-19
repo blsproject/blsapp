@@ -906,10 +906,10 @@ export default function App() {
             )}
           </div>
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Bold Part #" checked={settings.numberBold ?? false} onChange={(v) => set("numberBold", v)} />
+            <Toggle label="Bold Part Number" checked={settings.numberBold ?? false} onChange={(v) => set("numberBold", v)} />
           </div>
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Part # Prefix" checked={settings.showNumberPrefix ?? false} onChange={(v) => set("showNumberPrefix", v)} />
+            <Toggle label="Part Number Prefix" checked={settings.showNumberPrefix ?? false} onChange={(v) => set("showNumberPrefix", v)} />
             {settings.showNumberPrefix && (
               <div className="space-y-2 pb-2.5">
                 <label className="block space-y-1.5 text-[12px] font-medium text-zinc-600">
@@ -929,7 +929,7 @@ export default function App() {
                     <button key={prefix} type="button" onClick={() => set("numberPrefix", prefix)} className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">{prefix}</button>
                   ))}
                 </div>
-                <p className="text-[11px] leading-relaxed text-zinc-500">Shown in small, regular text before the part number.</p>
+                <p className="text-[11px] leading-relaxed text-zinc-500">Shown before the part number at the same text size, in regular weight.</p>
               </div>
             )}
           </div>

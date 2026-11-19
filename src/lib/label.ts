@@ -730,7 +730,7 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
     if (number) {
       const prefix = s.showNumberPrefix ? (s.numberPrefix ?? "Part #").trim() : "";
       const row: Row = [
-        ...(prefix ? [{ text: prefix, size: base.number * k * 0.55, bold: false, gray: 0.1 }] : []),
+        ...(prefix ? [{ text: prefix, size: base.number * k, bold: false, gray: 0.1 }] : []),
         { text: number, size: base.number * k, bold: s.numberBold ?? false, gray: 0.1 },
       ];
       const fit = Math.min(1, tw * 0.999 / Math.max(1e-6, rowWidth(row)));
