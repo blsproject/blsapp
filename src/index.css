@@ -17,7 +17,8 @@
   --foreground: oklch(0.2 0.01 260);
   --card: oklch(1 0 0);
   --muted-foreground: oklch(0.52 0.01 260);
-  --primary: oklch(0.58 0.22 27);
+  /* Dark azure — primary accent for actions, sliders and toggles. */
+  --primary: #006b9a;
   --primary-foreground: oklch(0.99 0 0);
   --radius: 0.75rem;
 }
@@ -37,7 +38,49 @@ button, input, textarea, select { font: inherit; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
-input[type="range"] { accent-color: var(--primary); }
+input[type="range"] {
+  accent-color: var(--primary);
+  height: 22px;
+  cursor: pointer;
+  background: transparent;
+  appearance: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 28%, oklch(0.92 0 0));
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -6px;
+  height: 16px;
+  width: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2px solid white;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.15s ease;
+}
+input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.08); }
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 28%, oklch(0.92 0 0));
+}
+input[type="range"]::-moz-range-thumb {
+  height: 16px;
+  width: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2px solid white;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid color-mix(in oklab, var(--primary) 60%, transparent);
+  outline-offset: 2px;
+}
+input[type="range"]:disabled { cursor: not-allowed; }
+input[type="range"]:disabled::-webkit-slider-thumb { background: oklch(0.72 0 0); }
 
 @media print {
   body { background: white; }

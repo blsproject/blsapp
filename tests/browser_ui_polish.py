@@ -31,7 +31,7 @@ def main():
         page.reload()
 
         header = page.locator('header')
-        expect(header).to_contain_text('LEGO® Part Labels')
+        expect(header).to_contain_text('Print. Peel. Sort. Build. Printable Brick Labels.')
         expect(header).not_to_contain_text('Brother')
         assert not re.search(r'\d+ mm tape', header.inner_text(), re.I), header.inner_text()
         assert 'Brother' not in page.title()
@@ -74,7 +74,7 @@ def main():
 
         page.get_by_label('Export Layout', exact=True).select_option('tape')
         expect(page.get_by_role('button', name='Printing on a Brother P-touch')).to_be_visible()
-        expect(page.get_by_text('converted to shaded monochrome')).to_be_visible()
+        expect(page.get_by_role('radio', name='Full Color', exact=True)).to_be_disabled()
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
         assert Path(event.value.path()).read_bytes()[:2] == b'PK'
@@ -83,7 +83,7 @@ def main():
         page.evaluate('''() => {
           const k = 'brick-label-studio.settings.v1';
           const s = JSON.parse(localStorage.getItem(k));
-          localStorage.setItem(k, JSON.stringify({ ...s, style: 'color', drawingColor: '#000000' }));
+          localStorage.setItem(k, JSON.stringify({ ...s, output: 'a4', style: 'color', drawingColor: '#000000' }));
           localStorage.removeItem('brick-label-studio.color-default.v2');
         }''')
         page.reload()

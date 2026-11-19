@@ -1,0 +1,88 @@
+"""Pinned preview, azure controls, thermal color rules, QR exports and border controls."""
+import struct
+import os
+import zipfile
+from playwright.sync_api import sync_playwright, expect
+
+
+def main():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=['--no-sandbox'])
+        page = browser.new_page(viewport={'width':1440,'height':1000}, accept_downloads=True)
+        errors=[]
+        page.on('pageerror',lambda e: errors.append(str(e)))
+        page.route('**/api/catalog', lambda r:r.fulfill(status=503,body='offline'))
+        page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT','3001')}")
+        page.evaluate('localStorage.clear()')
+        page.reload()
+        expect(page.get_by_text('Print. Peel. Sort. Build. Printable Brick Labels.',exact=True)).to_be_visible()
+        assert page.get_by_role('button',name='Print',exact=True).count()==0
+        expect(page.get_by_role('radio',name='Full Color',exact=True)).to_be_disabled()
+        page.get_by_role('textbox',name='Search Parts').fill('3001')
+        page.get_by_role('button',name='Add Brick 2×4 (3001) to labels',exact=True).click()
+        aside=page.locator('aside')
+        preview=aside.locator('svg[role="img"]').first
+        expect(preview).to_be_visible()
+        before=preview.bounding_box()['y']
+        page.get_by_role('switch',name='BrickLink QR Code',exact=True).click()
+        after=preview.bounding_box()['y']
+        assert abs(after-before)<2, (before,after)
+        page.get_by_role('radiogroup',name='QR Code Placement').get_by_role('radio',name='Left',exact=True).click()
+        page.get_by_role('switch',name='Border',exact=True).click()
+        group=page.get_by_role('radiogroup',name='Border Style')
+        for style in ['Solid','Dotted','Dashed','Double']:
+            group.get_by_role('radio',name=style,exact=True).click()
+            expect(group.get_by_role('radio',name=style,exact=True)).to_be_checked()
+        page.get_by_role('radio',name='36',exact=True).click()
+        page.get_by_role('radiogroup',name='QR Code Placement').get_by_role('radio',name='Right',exact=True).click()
+        with page.expect_download() as result:
+            page.get_by_role('button',name='Export LBX',exact=True).first.click()
+        archive=zipfile.ZipFile(result.value.path())
+        images=[name for name in archive.namelist() if name.lower().endswith('.bmp')]
+        assert images, archive.namelist()
+        bmp=archive.read(images[0])
+        w,h=struct.unpack_from('<ii',bmp,18)
+        offset=struct.unpack_from('<I',bmp,10)[0]
+        stride=((w*3+3)//4)*4
+        # Decode the QR region separately from part drawings and decorative borders.
+        x0,x1,y0,y1=round(w*.57),round(w*.97),round(h*.22),round(h*.78)
+        pixels=[]
+        for y in range(y0,y1):
+            for x in range(x0,x1):
+                i=offset+(h-1-y)*stride+x*3
+                b,g,r=bmp[i:i+3]
+                pixels.extend((r,g,b,255))
+        page.add_script_tag(url='/node_modules/jsqr/dist/jsQR.js')
+        decoded=page.evaluate('(im) => jsQR(new Uint8ClampedArray(im.pixels), im.w, im.h)?.data', {'pixels':pixels,'w':x1-x0,'h':y1-y0})
+        assert decoded=='https://www.bricklink.com/v2/search.page?q=3001', decoded
+        output=page.get_by_role('combobox',name='Export Layout')
+        output.select_option('avery4150')
+        expect(page.get_by_role('radio',name='Full Color',exact=True)).to_be_disabled()
+        output.select_option('a4')
+        page.get_by_role('radio',name='Full Color',exact=True).click()
+        expect(page.get_by_label('Part Color',exact=True)).to_be_visible()
+        output.select_option('tape')
+        expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
+        expect(page.get_by_label('Part Color',exact=True)).not_to_be_visible()
+        output.select_option('a4')
+        expect(page.get_by_role('radio',name='Full Color',exact=True)).to_be_checked()
+        with page.expect_download() as result:
+            page.get_by_role('button',name='Export PDF',exact=True).first.click()
+        with open(result.value.path(),'rb') as f:
+            assert f.read(5)==b'%PDF-'
+        page.reload()
+        expect(page.get_by_role('switch',name='BrickLink QR Code',exact=True)).to_be_checked()
+        expect(page.get_by_role('radiogroup',name='Border Style').get_by_role('radio',name='Double',exact=True)).to_be_checked()
+        page.set_viewport_size({'width':390,'height':844})
+        page.get_by_role('radio',name='Labels to Print').click()
+        page.get_by_role('switch',name='BrickLink QR Code',exact=True).scroll_into_view_if_needed()
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        visible_preview=page.locator('svg[role="img"]:visible').nth(1).bounding_box()
+        assert visible_preview['y']>=88 and visible_preview['y']<200, visible_preview
+        assert not errors, errors
+        print('PASS: pinned preview desktop/mobile, header, no Print buttons, thermal color rules, border styles, QR LBX decoded, PDF export, persistence')
+        browser.close()
+
+
+if __name__=='__main__':
+    main()

@@ -20,7 +20,7 @@ import { pagesToPdf } from "../src/lib/pdf.ts";
 type PathPrim = Extract<Prim, { t: "path" }>;
 
 const paths = (prims: Prim[]) => prims.filter((p): p is PathPrim => p.t === "path");
-const withColor = (color: string): Settings => ({ ...DEFAULT_SETTINGS, style: "color", drawingColor: color });
+const withColor = (color: string): Settings => ({ ...DEFAULT_SETTINGS, output: "a4", style: "color", drawingColor: color });
 
 const part = { partId: "3001", name: "Brick 2×4", number: "3001" };
 
@@ -161,14 +161,13 @@ test("black remains readable with shaded faces", () => {
   assert.ok(Math.max(...lumas) - Math.min(...lumas) > 0.1, "faces must be distinguishable");
 });
 
-test("page building keeps color prims for tape and stock output", () => {
+test("page building keeps color for sheets and forces monochrome for thermal", () => {
   const items = [{ uid: "a", partId: "3001", qty: 1 }];
-  const tape = buildPages(items, withColor("#00852b"));
-  const avery = buildPages(items, { ...withColor("#00852b"), output: "avery5167" });
-  for (const pages of [tape, avery]) {
-    const all = pages.flatMap((p: Page) => paths(p.prims));
+  for (const output of ["tape", "avery4150", "a4", "letter", "avery5167", "avery5260"] as const) {
+    const all = buildPages(items, { ...withColor("#00852b"), output }).flatMap((p: Page) => paths(p.prims));
     const colored = all.filter((p) => p.fillRgb);
-    assert.ok(colored.length > 0);
+    if (output === "tape" || output === "avery4150") assert.equal(colored.length, 0);
+    else assert.ok(colored.length > 0);
     assert.ok(colored.every((p) => inRange(p.fillRgb!)));
   }
 });

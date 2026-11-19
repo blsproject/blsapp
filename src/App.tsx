@@ -9,7 +9,6 @@ import {
   Minus,
   Pencil,
   Plus,
-  Printer,
   RotateCcw,
   Search,
   Sparkles,
@@ -86,6 +85,9 @@ const newUid = () => `${Date.now().toString(36)}-${(uidCounter++).toString(36)}`
 
 const norm = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/°/g, "");
 
+type BorderStyle = Settings["borderStyle"];
+type LabelExtras = Pick<Settings, "borderStyle" | "showQr" | "qrPlacement">;
+
 // ---------------- small UI primitives ----------------
 
 function Seg<T extends string | number>({
@@ -97,32 +99,44 @@ function Seg<T extends string | number>({
   disabled,
 }: {
   value: T;
-  options: { value: T; label: ReactNode; ariaLabel?: string }[];
+  options: { value: T; label: ReactNode; ariaLabel?: string; disabled?: boolean }[];
   onChange: (v: T) => void;
   className?: string;
   ariaLabel?: string;
   disabled?: boolean;
 }) {
   return (
-    <div className={cn("flex rounded-[10px] bg-zinc-200/70 p-0.5", disabled && "opacity-40", className)} role="radiogroup" aria-label={ariaLabel} aria-disabled={disabled || undefined}>
-      {options.map((o) => (
-        <button
-          key={String(o.value)}
-          type="button"
-          role="radio"
-          aria-checked={o.value === value}
-          aria-label={o.ariaLabel}
-          title={o.ariaLabel}
-          disabled={disabled}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "flex-1 rounded-[8px] px-2 py-1.5 text-[13px] font-medium transition-all",
-            o.value === value ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
+    <div
+      className={cn("flex rounded-[10px] bg-zinc-200/70 p-0.5", disabled && "opacity-40", className)}
+      role="radiogroup"
+      aria-label={ariaLabel}
+      aria-disabled={disabled || undefined}
+    >
+      {options.map((o) => {
+        const isDisabled = disabled || o.disabled;
+        return (
+          <button
+            key={String(o.value)}
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            aria-label={o.ariaLabel}
+            aria-disabled={isDisabled || undefined}
+            title={o.ariaLabel}
+            disabled={isDisabled}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "flex-1 rounded-[8px] px-2 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
+              o.value === value && !isDisabled
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-zinc-500 hover:bg-white/70 hover:text-zinc-800",
+              isDisabled && "cursor-not-allowed bg-transparent text-zinc-400 shadow-none hover:bg-transparent hover:text-zinc-400",
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -134,13 +148,13 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="flex w-full items-center justify-between gap-3 py-1.5 text-left text-[13px] text-zinc-700"
+      className="group flex w-full items-center justify-between gap-3 rounded-lg py-1.5 text-left text-[13px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
     >
       <span>{label}</span>
       <span
         className={cn(
           "relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors",
-          checked ? "bg-emerald-500" : "bg-zinc-300",
+          checked ? "bg-primary" : "bg-zinc-300 group-hover:bg-zinc-400/80",
         )}
       >
         <span
@@ -279,7 +293,6 @@ export default function App() {
   const [previewUid, setPreviewUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<"catalog" | "labels">("catalog");
-  const [printing, setPrinting] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<number | undefined>(undefined);
@@ -371,14 +384,21 @@ export default function App() {
     : effectiveLabelSize(settings, previewResolved);
   const previewLen = previewSize.w;
   const stock = settings.output in STOCKS ? STOCKS[settings.output as keyof typeof STOCKS] : undefined;
+  const isThermal = settings.output === "tape" || settings.output === "avery4150";
+  // Direct-thermal/P-touch output is single-ink: display shaded even if the stored preference is color.
+  const displaySettings = useMemo<Settings>(
+    () => (isThermal && settings.style === "color" ? { ...settings, style: "shaded" } : settings),
+    [settings, isThermal],
+  );
+  const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }));
+  const { borderStyle, showQr, qrPlacement } = settings;
 
-  const pages = useMemo(() => (printing ? buildPages(queue, settings) : []), [printing, queue, settings]);
+  const exportFormat = settings.output === "tape" ? "LBX" : "PDF";
 
   const prepareDrawings = async () => {
     if (settings.showDrawing) await Promise.all([...new Set(queue.map((q) => q.partId))].map(ensureDrawing));
   };
 
-  const exportFormat = settings.output === "tape" ? "LBX" : "PDF";
   const exportPdf = async () => {
     if (!queue.length || busyRef.current) return;
     busyRef.current = true;
@@ -398,51 +418,13 @@ export default function App() {
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  const print = async () => {
-    if (!queue.length || busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      await prepareDrawings();
-      flushSync(() => setPrinting(true));
-      window.print();
-      setPrinting(false);
-    } catch (error) { notify(error instanceof Error ? error.message : 'Could not print labels. Please retry.'); }
-    finally { busyRef.current = false; setBusy(false); }
-  };
-
-  const printCss = useMemo(() => {
-    if (!printing) return "";
-    const sizes = new Map<string, string>();
-    pages.forEach((p) => {
-      const key = `${p.w.toFixed(2)}x${p.h.toFixed(2)}`;
-      if (!sizes.has(key)) sizes.set(key, `pg${sizes.size}`);
-    });
-    let css = "@page { margin: 0; }\n";
-    sizes.forEach((name, key) => {
-      const [w, h] = key.split("x");
-      css += `@page ${name} { size: ${w}mm ${h}mm; margin: 0; }\n.${name} { page: ${name}; }\n`;
-    });
-    return css;
-  }, [printing, pages]);
-
-  const pageClass = (w: number, h: number) => {
-    const key = `${w.toFixed(2)}x${h.toFixed(2)}`;
-    const keys: string[] = [];
-    pages.forEach((p) => {
-      const k = `${p.w.toFixed(2)}x${p.h.toFixed(2)}`;
-      if (!keys.includes(k)) keys.push(k);
-    });
-    return `pg${keys.indexOf(key)}`;
-  };
-
   const tapeInfo = TAPES.find((t) => t.w === settings.tape)!;
 
   // ---------- panels ----------
 
   const catalog = (
     <section className="min-w-0 flex-1">
-      <div className="sticky top-[60px] z-20 -mx-4 bg-background/85 px-4 pb-3 pt-4 backdrop-blur-xl sm:-mx-6 sm:px-6">
+      <div className="sticky top-[180px] z-20 -mx-4 bg-background/85 px-4 pb-3 pt-4 backdrop-blur-xl sm:-mx-6 sm:px-6 lg:top-[88px]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
@@ -511,7 +493,7 @@ export default function App() {
                 aria-label={`Add ${p.name} (${p.id}) to labels`}
               >
                 <div className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
-                  <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={settings.style} color={settings.drawingColor} />
+                  <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={settings.drawingColor} />
                 </div>
                 <div className="flex items-end justify-between gap-2 border-t border-zinc-100 px-3 pb-2.5 pt-2">
                   <div className="min-w-0">
@@ -582,16 +564,26 @@ export default function App() {
       {stock && <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600"><b>{stock.name}</b><p className="mt-1">{stock.w} × {stock.h} mm · {settings.output === 'avery4150' ? 'one die-cut label per PDF page' : `${stock.cols! * stock.rows!} labels per US Letter sheet`}</p></div>}
       <Field label="Part Drawing">
         <Seg
-          value={settings.style}
+          value={displaySettings.style}
           onChange={(v) => set("style", v)}
           options={[
-            { value: "shaded", label: "Shaded" },
-            { value: "line", label: "Line Art" },
-            { value: "color", label: "Full Color" },
+            { value: "shaded", label: "Shaded", ariaLabel: "Shaded" },
+            { value: "line", label: "Line Art", ariaLabel: "Line Art" },
+            {
+              value: "color",
+              label: "Full Color",
+              ariaLabel: "Full Color",
+              disabled: isThermal,
+            },
           ]}
         />
       </Field>
-      {settings.style === "color" && (
+      {isThermal && (
+        <p className="-mt-2 text-[11px] text-zinc-500">
+          {settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so Full Color is unavailable — labels render as Shaded monochrome.
+        </p>
+      )}
+      {displaySettings.style === "color" && !isThermal && (
         <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2">
           <label className="relative h-8 w-8 shrink-0 cursor-pointer overflow-hidden rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]" style={{ background: settings.drawingColor }}>
             <input
@@ -611,9 +603,6 @@ export default function App() {
           )}
         </div>
       )}
-      {settings.style === "color" && (settings.output === "tape" || settings.output === "avery4150") && (
-        <p className="-mt-2 text-[11px] text-zinc-500">{settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so color is converted to shaded monochrome when printed.</p>
-      )}
       <Field label="Label Elements" aside={<span className="text-zinc-400">Size · Fits Label Automatically</span>}>
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <ElementRow label="Part Drawing" checked={settings.showDrawing} onToggle={(v) => set("showDrawing", v)} size={sizes.drawing} onSize={(v) => setSize("drawing", v)} />
@@ -621,8 +610,43 @@ export default function App() {
           <ElementRow label="Part Size" checked={settings.showSize} onToggle={(v) => set("showSize", v)} size={sizes.size} onSize={(v) => setSize("size", v)} />
           <ElementRow label="Part Number" checked={settings.showNumber} onToggle={(v) => set("showNumber", v)} size={sizes.number} onSize={(v) => setSize("number", v)} />
           <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
+          {settings.border && (
+            <div className="space-y-1.5 border-t border-zinc-200/70 py-2.5">
+              <div className="text-[12px] font-medium text-zinc-500">Border Style</div>
+              <Seg<BorderStyle>
+                ariaLabel="Border Style"
+                value={borderStyle}
+                onChange={(v) => setExtra({ borderStyle: v })}
+                options={[
+                  { value: "solid", label: "Solid" },
+                  { value: "dotted", label: "Dotted" },
+                  { value: "dashed", label: "Dashed" },
+                  { value: "double", label: "Double" },
+                ]}
+              />
+            </div>
+          )}
         </div>
       </Field>
+      <div className="space-y-1.5">
+        <Toggle label="BrickLink QR Code" checked={showQr} onChange={(v) => setExtra({ showQr: v })} />
+        {showQr && (
+          <div className="space-y-1.5">
+            <Seg<"left" | "right">
+              ariaLabel="QR Code Placement"
+              value={qrPlacement}
+              onChange={(v) => setExtra({ qrPlacement: v })}
+              options={[
+                { value: "left", label: "Left" },
+                { value: "right", label: "Right" },
+              ]}
+            />
+            <p className="text-[11px] leading-relaxed text-zinc-500">
+              Tiny or short labels may not scan reliably. Use 18 mm tape or wider, increase label length if needed, and test-scan an actual-size print.
+            </p>
+          </div>
+        )}
+      </div>
       <Field label="Emphasize">
         <Seg
           value={settings.emphasis}
@@ -679,7 +703,7 @@ export default function App() {
     queue.length === 0 ? (
       <div className="flex flex-col items-center rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/60 px-6 py-8 text-center">
         <div className="h-16 w-20">
-          <PartThumb id="3003" style={settings.style} color={settings.drawingColor} />
+          <PartThumb id="3003" style={displaySettings.style} color={settings.drawingColor} />
         </div>
         <p className="mt-2 text-[14px] font-semibold text-zinc-800">No Labels Yet</p>
         <p className="mt-1 text-[13px] text-zinc-500">Tap any part in the catalog to add its label.</p>
@@ -713,7 +737,7 @@ export default function App() {
                   className="min-w-0 flex-1 overflow-hidden rounded-md border border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
                   aria-label={`Preview ${r.name}`}
                 >
-                  <LabelSvg key={`${r.partId}-${catalogVersion}`} r={r} settings={settings} className="h-11 w-full" />
+                  <LabelSvg key={`${r.partId}-${catalogVersion}`} r={r} settings={displaySettings} className="h-11 w-full" />
                 </button>
                 <div className="flex shrink-0 items-center rounded-lg bg-zinc-100">
                   <button
@@ -792,31 +816,56 @@ export default function App() {
       </ul>
     );
 
-  const sidePanel = (
-    <aside className="w-full lg:sticky lg:top-[60px] lg:h-[calc(100vh-60px)] lg:w-[430px] lg:shrink-0 lg:border-l lg:border-zinc-200/80 lg:bg-white/70 lg:backdrop-blur-xl">
-      <div className="flex h-full flex-col">
-        <div className="flex-1 space-y-6 overflow-y-auto px-0 pb-32 pt-4 lg:px-5 lg:pb-6">
-          {/* Preview */}
-          <div>
-            <div className="mb-2 flex items-baseline justify-between">
-              <h2 className="text-[15px] font-semibold">Preview</h2>
-              <span className="text-[12px] tabular-nums text-zinc-500">
-                {previewSize.h} × {Number(previewLen.toFixed(3))} mm
-              </span>
-            </div>
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-5 py-8">
-              <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
-              <div className="relative mx-auto flex justify-center">
-                <div className="w-full max-w-full overflow-hidden rounded-[3px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/10">
-                  <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={settings} className="h-auto w-full" />
-                </div>
-              </div>
-              <p className="relative mt-4 text-center text-[11.5px] text-white/50">
-                {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
-              </p>
-            </div>
+  const previewCard = (
+    <>
+      <div className="mb-2 flex items-baseline justify-between">
+        <h2 className="text-[15px] font-semibold">Preview</h2>
+        <span className="text-[12px] tabular-nums text-zinc-500">
+          {previewSize.h} × {Number(previewLen.toFixed(3))} mm
+        </span>
+      </div>
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-4 py-4 lg:px-5 lg:py-8">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
+        <div className="relative mx-auto flex justify-center">
+          <div className="w-full max-w-[260px] overflow-hidden rounded-[3px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/10 sm:max-w-[340px] lg:max-w-full">
+            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[24dvh] w-full" />
           </div>
+        </div>
+        <p className="relative mt-3 text-center text-[11.5px] text-white/50 lg:mt-4">
+          {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
+        </p>
+      </div>
+    </>
+  );
 
+  const mobilePreviewCard = (
+    <div className="flex items-center gap-3">
+      <div className="relative w-[132px] shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-zinc-800 to-zinc-950 px-2 py-1.5">
+        <div className="mx-auto w-full overflow-hidden rounded-[2px] shadow-[0_3px_10px_rgba(0,0,0,0.45)] ring-1 ring-black/10">
+          <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-m`} r={previewResolved} settings={displaySettings} className="h-auto w-full" />
+        </div>
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <h2 className="text-[12px] font-semibold text-zinc-700">Preview</h2>
+          <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
+            {previewSize.h} × {Number(previewLen.toFixed(3))} mm
+          </span>
+        </div>
+        <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-zinc-500">
+          {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
+        </p>
+      </div>
+    </div>
+  );
+
+  const sidePanel = (
+    <aside className="w-full lg:sticky lg:top-[88px] lg:h-[calc(100dvh-88px)] lg:w-[430px] lg:shrink-0 lg:border-l lg:border-zinc-200/80 lg:bg-white/70 lg:backdrop-blur-xl">
+      <div className="flex h-full flex-col">
+        {/* Preview — pinned above the scrolling queue/settings on desktop. */}
+        <div className="hidden shrink-0 px-5 pb-3 pt-4 lg:block">{previewCard}</div>
+
+        <div className="min-h-0 flex-1 space-y-6 px-0 pb-32 pt-4 lg:overflow-y-auto lg:px-5 lg:pb-6 lg:pt-2">
           {/* Labels */}
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -852,17 +901,9 @@ export default function App() {
         <div className="hidden gap-2 border-t border-zinc-200/80 bg-white/80 px-5 py-3 backdrop-blur-xl lg:flex">
           <button
             type="button"
-            onClick={print}
-            disabled={!queue.length || busy}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 disabled:opacity-40"
-          >
-            <Printer className="h-4 w-4" /> Print
-          </button>
-          <button
-            type="button"
             onClick={exportPdf}
             disabled={!queue.length || busy}
-            className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
           >
             <Download className="h-4 w-4" /> {busy ? 'Preparing…' : `Export ${exportFormat}`}
             {totalLabels > 0 && <span className="font-normal opacity-80">· {totalLabels}</span>}
@@ -876,28 +917,20 @@ export default function App() {
     <>
       <div className="min-h-screen print:hidden">
         {/* Header */}
-        <header className="sticky top-0 z-30 h-[60px] border-b border-zinc-200/80 bg-white/75 backdrop-blur-xl">
+        <header className="sticky top-0 z-30 h-[88px] border-b border-zinc-200/80 bg-white/75 backdrop-blur-xl">
           <div className="flex h-full items-center gap-3 px-4 sm:px-6">
-            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-primary p-1 shadow-sm">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] bg-primary p-1 shadow-sm sm:h-11 sm:w-11">
               <div className="h-full w-full rounded-[6px] bg-white/95 p-0.5">
                 <PartThumb id="3003" style="line" />
               </div>
             </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-[16px] font-semibold leading-tight tracking-tight">Brick Label Studio</h1>
-              <p className="hidden truncate text-[12px] text-zinc-500 sm:block">
-                LEGO® Part Labels · {PARTS.length.toLocaleString()} Parts
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-[17px] font-semibold leading-tight tracking-tight sm:text-[20px]">Brick Label Studio</h1>
+              <p className="mt-0.5 text-[11px] leading-snug text-zinc-500 sm:text-[12.5px]">
+                Print. Peel. Sort. Build. Printable Brick Labels.
               </p>
             </div>
-            <div className="ml-auto flex items-center gap-2">
-              <button
-                type="button"
-                onClick={print}
-                disabled={!queue.length}
-                className="hidden h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-40 sm:inline-flex"
-              >
-                <Printer className="h-4 w-4" /> Print
-              </button>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={exportPdf}
@@ -922,6 +955,11 @@ export default function App() {
           />
         </div>
 
+        {/* Mobile preview — direct child of the page flow so sticky is not trapped by a nested scroller. */}
+        <div className="sticky top-[88px] z-20 border-b border-zinc-200/70 bg-background/90 px-4 pb-2.5 pt-3 backdrop-blur-xl sm:px-6 lg:hidden">
+          {mobilePreviewCard}
+        </div>
+
         <div className="flex">
           <div className={cn("min-w-0 flex-1 px-4 sm:px-6", mobileTab !== "catalog" && "hidden lg:block")}>
             {catalog}
@@ -943,24 +981,14 @@ export default function App() {
                 <Check className="h-4 w-4" /> Review {totalLabels} Label{totalLabels === 1 ? "" : "s"}
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={print}
-                  disabled={!queue.length}
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-[14px] font-medium disabled:opacity-40"
-                >
-                  <Printer className="h-4 w-4" /> Print
-                </button>
-                <button
-                  type="button"
-                  onClick={exportPdf}
-                  disabled={!queue.length || busy}
-                  className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary text-[14px] font-semibold text-primary-foreground disabled:opacity-40"
-                >
-                  <Download className="h-4 w-4" /> {busy ? 'Preparing…' : `Export ${exportFormat}`}
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={exportPdf}
+                disabled={!queue.length || busy}
+                className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary text-[14px] font-semibold text-primary-foreground disabled:opacity-40"
+              >
+                <Download className="h-4 w-4" /> {busy ? 'Preparing…' : `Export ${exportFormat}`}
+              </button>
             )}
           </div>
         </div>
@@ -979,17 +1007,6 @@ export default function App() {
           Download labels
         </a>
       </div>
-
-      {printing && (
-        <div className="hidden print:block">
-          <style>{printCss}</style>
-          {pages.map((p, i) => (
-            <div key={i} className={cn(pageClass(p.w, p.h), "break-after-page overflow-hidden")}>
-              <PrimsSvg prims={p.prims} w={p.w} h={p.h} physical className="block" />
-            </div>
-          ))}
-        </div>
-      )}
     </>
   );
 }

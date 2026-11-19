@@ -714,8 +714,10 @@ export function renderPaths(page: Page, opts: RasterOptions = {}): Raster {
     if (p.pts.length < 2 || (p.fill === null && p.stroke === null)) continue;
     ctx.beginPath();
     p.pts.forEach(([x, y], i) => {
-      if (i === 0) ctx.moveTo(x * sx, y * sy);
-      else ctx.lineTo(x * sx, y * sy);
+      const px = p.crisp ? Math.round(x * sx) : x * sx;
+      const py = p.crisp ? Math.round(y * sy) : y * sy;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
     });
     if (p.closed) ctx.closePath();
     if (p.fill !== null) {

@@ -1,3 +1,4 @@
+import qrcode from "qrcode-generator";
 import { bbox, type V2 } from "./geometry";
 import { PART_MAP, getDrawing } from "./parts";
 
@@ -13,6 +14,8 @@ export type Prim =
       stroke: number | null;
       sw: number;
       dash?: [number, number];
+      /** Pixel-align machine-readable QR modules during thermal rasterization. */
+      crisp?: boolean;
       /** Full-colour fill. Renderers prefer this over the grayscale `fill`. */
       fillRgb?: Rgb;
       /** Full-colour stroke. Renderers prefer this over the grayscale `stroke`. */
@@ -130,6 +133,9 @@ export interface Settings {
   showSize: boolean;
   showNumber: boolean;
   border: boolean;
+  borderStyle: "solid" | "dotted" | "dashed" | "double";
+  showQr: boolean;
+  qrPlacement: "left" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
   elementSizes: ElementSizes;
   output: Output;
@@ -157,10 +163,56 @@ export const DEFAULT_SETTINGS: Settings = {
   showSize: true,
   showNumber: true,
   border: false,
+  borderStyle: "solid",
+  showQr: false,
+  qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
   tapeLayout: "separate",
 };
+
+export function isThermalOutput(output: Output): boolean {
+  return output === "tape" || output === "avery4150";
+}
+
+export function bricklinkSearchUrl(partNumber: string): string {
+  return `https://www.bricklink.com/v2/search.page?q=${encodeURIComponent(partNumber.trim())}`;
+}
+
+// Encode locally. No remote image service, tracking request or network dependency.
+const qrCache = new Map<string, ReturnType<typeof qrcode>>();
+export function bricklinkQr(partNumber: string) {
+  const url = bricklinkSearchUrl(partNumber);
+  const cached = qrCache.get(url);
+  if (cached) return cached;
+  const code = qrcode(0, "M");
+  code.addData(url, "Byte");
+  code.make();
+  if (qrCache.size >= 256) qrCache.delete(qrCache.keys().next().value!);
+  qrCache.set(url, code);
+  return code;
+}
+
+/** Square QR with the required four-module quiet zone, shared by SVG/PDF/LBX. */
+export function qrPrims(partNumber: string, x: number, y: number, side: number): Prim[] {
+  const code = bricklinkQr(partNumber);
+  const n = code.getModuleCount();
+  const cell = side / (n + 8);
+  const rect = (rx: number, ry: number, w: number, h: number, fill: number): Prim => ({
+    t: "path", pts: [[rx, ry], [rx + w, ry], [rx + w, ry + h], [rx, ry + h]],
+    closed: true, fill, stroke: null, sw: 0, crisp: true,
+  });
+  const out: Prim[] = [rect(x, y, side, side, 1)];
+  for (let row = 0; row < n; row++) {
+    for (let col = 0; col < n; col++) {
+      if (!code.isDark(row, col)) continue;
+      const start = col;
+      while (col + 1 < n && code.isDark(row, col + 1)) col++;
+      out.push(rect(x + (start + 4) * cell, y + (row + 4) * cell, (col - start + 1) * cell, cell, 0));
+    }
+  }
+  return out;
+}
 
 export function stockOf(output: Output): Stock | null {
   return output === "avery5167" || output === "avery5260" || output === "avery4150" ? STOCKS[output] : null;
@@ -499,7 +551,8 @@ export function labelLength(r: Resolved, s: Settings): number {
   const img = s.showDrawing ? drawingWidth(s, g.ih, Infinity, g.padX) + g.ih * 0.2 : 0;
   const rows = layoutText(r, s, 10000, g.ih, 0);
   const tw = rows.length ? Math.max(...rows.map(rowWidth)) : 0;
-  return clamp(Math.ceil(g.padX * 2 + img + tw + 0.5), 14, 160);
+  const qr = s.showQr ? g.ih + Math.max(0.8, g.ih * 0.12) : 0;
+  return clamp(Math.ceil(g.padX * 2 + img + tw + qr + 0.5), 14, 160);
 }
 
 export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy = 0): Prim[] {
@@ -509,24 +562,38 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   if (s.border) {
     // Precut stock labels need the same 1 mm safe inset as their content.
     const inset = stockOf(s.output) ? 1 : Math.min(0.35, g.pad * 0.5);
-    prims.push({
+    const sw = g.lineW * 1.1;
+    const border = (extra: number): Prim => ({
       t: "path",
-      pts: roundRect(inset + 0.2, g.y0 + inset, length - inset * 2 - 0.4, g.ph - inset * 2, Math.min(g.ph * 0.14, 2)),
+      pts: roundRect(inset + 0.2 + extra, g.y0 + inset + extra, length - inset * 2 - 0.4 - extra * 2, g.ph - inset * 2 - extra * 2, Math.max(0.1, Math.min(g.ph * 0.14, 2) - extra)),
       closed: true,
       fill: null,
       stroke: 0,
-      sw: g.lineW * 1.1,
+      sw,
+      ...(s.borderStyle === "dotted" ? { dash: [sw, sw * 2.2] as [number, number] }
+        : s.borderStyle === "dashed" ? { dash: [sw * 6, sw * 3] as [number, number] } : {}),
     });
+    prims.push(border(0));
+    if (s.borderStyle === "double") prims.push(border(sw * 2.5));
   }
-  let textX = g.padX;
+  // Reserve the QR square before dividing the remaining width between drawing/text.
+  const qrSide = s.showQr ? Math.min(g.ih, (length - 2 * g.padX) * 0.38) : 0;
+  const qrGap = s.showQr ? Math.min(Math.max(0.8, g.ih * 0.12), (length - 2 * g.padX) * 0.06) : 0;
+  const qrSpace = qrSide + qrGap;
+  const qrLeft = s.qrPlacement === "left";
+  const contentX = g.padX + (qrLeft ? qrSpace : 0);
+  const contentEnd = length - g.padX - (!qrLeft ? qrSpace : 0);
+  if (s.showQr) prims.push(...qrPrims(r.number, qrLeft ? g.padX : length - g.padX - qrSide, top + (g.ih - qrSide) / 2, qrSide));
+  let textX = contentX;
   if (s.showDrawing) {
     const d = DRAWING_SCALE[elementSizesOf(s).drawing];
-    const imgW = drawingWidth(s, g.ih, length, g.padX);
+    const imgW = drawingWidth(s, g.ih, length - qrSpace, g.padX);
     const imgH = g.ih * d.h;
-    prims.push(...drawingPrims(r.partId, { x: g.padX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, s.style, s.drawingColor));
-    textX = g.padX + imgW + g.ih * 0.2;
+    const style = isThermalOutput(s.output) && s.style === "color" ? "shaded" : s.style;
+    prims.push(...drawingPrims(r.partId, { x: contentX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, s.drawingColor));
+    textX = contentX + imgW + Math.min(g.ih * 0.2, (contentEnd - contentX) * 0.1);
   }
-  const tw = Math.max(1, length - g.padX - textX);
+  const tw = Math.max(0.1, contentEnd - textX);
   const rows = layoutText(r, s, tw, g.ih, g.ph);
   if (rows.length) {
     let base = g.y0 + g.ph / 2 - blockExtent(rows) / 2 + rowSize(rows[0]) * 0.72;
