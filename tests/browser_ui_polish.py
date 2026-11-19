@@ -36,10 +36,10 @@ def main():
         assert not re.search(r'\d+ mm tape', header.inner_text(), re.I), header.inner_text()
         assert 'Brother' not in page.title()
         expect(page.get_by_role('heading', name=re.compile(r'^Labels to Print'))).to_be_visible()
-        expect(page.get_by_role('heading', name='Label Settings', exact=True)).to_be_visible()
+        expect(page.get_by_role('heading', name='Customize Your Labels', exact=True)).to_be_visible()
         for name in ['Type', 'Part Number', 'Artwork', 'Border']:
             expect(page.get_by_role('switch', name=name, exact=True)).to_be_visible()
-        expect(page.get_by_role('radio', name='Line Art', exact=True)).to_be_visible()
+        expect(page.get_by_role('radio', name='Line Art', exact=True)).to_be_checked()
 
         output = page.get_by_label('Select a Print Profile', exact=True)
         values = output.locator('option').evaluate_all('o => o.map(x => x.value)')
@@ -55,7 +55,7 @@ def main():
         picker = page.get_by_label('Artwork Color Custom', exact=True)
         expect(picker).to_be_visible()
         page.get_by_role('radio', name='Color', exact=True).click()
-        expect(picker).to_have_value('#a0a5a9')
+        expect(picker).to_have_value('#ffffff')
 
         page.get_by_role('textbox', name='Search Parts').fill('3001')
         page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
@@ -79,16 +79,16 @@ def main():
             page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
         assert Path(event.value.path()).read_bytes()[:2] == b'PK'
 
-        # Old saved settings carried the previous black default: migrate them once.
+        # Old saved settings carried the previous light-grey default: migrate to white once.
         page.evaluate('''() => {
           const k = 'brick-label-studio.settings.v1';
           const s = JSON.parse(localStorage.getItem(k));
-          localStorage.setItem(k, JSON.stringify({ ...s, output: 'a4', style: 'color', drawingColor: '#000000' }));
-          localStorage.removeItem('brick-label-studio.color-default.v2');
+          localStorage.setItem(k, JSON.stringify({ ...s, output: 'a4', style: 'color', drawingColor: '#a0a5a9' }));
+          localStorage.removeItem('brick-label-studio.color-default.v3');
         }''')
         page.reload()
-        expect(page.get_by_label('Artwork Color Custom', exact=True)).to_have_value('#a0a5a9')
-        # A black chosen after the migration is respected.
+        expect(page.get_by_label('Artwork Color Custom', exact=True)).to_have_value('#ffffff')
+        # Black is a custom choice now: it survives later reloads.
         page.get_by_label('Artwork Color Custom', exact=True).fill('#000000')
         page.wait_for_timeout(200)
         page.reload()

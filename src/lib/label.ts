@@ -116,8 +116,8 @@ export const STOCKS: Record<StockId, Stock> = {
 
 export type TapeLayout = "separate" | "continuous";
 
-/** Default Full Color part colour: LEGO Light Bluish Gray. */
-export const DEFAULT_PART_COLOR = "#a0a5a9";
+/** Default artwork surface colour. Linework remains black for visibility. */
+export const DEFAULT_PART_COLOR = "#ffffff";
 
 export interface Settings {
   tape: TapeWidth;
@@ -129,7 +129,8 @@ export interface Settings {
   shadeColor: string;
   lineColor: string;
   borderColor: string;
-  emphasis: "name" | "number";
+  emphasis: "name" | "size" | "number";
+  typePlacement: "left" | "right";
   showDrawing: boolean;
   showName: boolean;
   /** Dimensions extracted from the part name, e.g. "2 x 4". */
@@ -158,12 +159,13 @@ export const DEFAULT_SETTINGS: Settings = {
   tape: 12,
   lengthMode: "fixed",
   length: 42,
-  style: "shaded",
+  style: "line",
   drawingColor: DEFAULT_PART_COLOR,
   shadeColor: DEFAULT_PART_COLOR,
   lineColor: "#000000",
   borderColor: "#000000",
   emphasis: "name",
+  typePlacement: "left",
   showDrawing: true,
   showName: true,
   showSize: true,
@@ -515,7 +517,11 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   const size = s.showSize ? split.size : "";
   const number = s.showNumber ? r.number.trim() : "";
   if (!name && !size && !number) return [];
-  const emphName = s.showName && (!s.showNumber || s.emphasis === "name");
+  const enabled = { name: Boolean(name), size: Boolean(size), number: Boolean(number) };
+  const first = enabled[s.emphasis] ? s.emphasis : name ? "name" : number ? "number" : "size";
+  const numberFirst = first === "number";
+  const emphName = !numberFirst;
+  const sizeFirst = s.typePlacement === "right" || (s.typePlacement === undefined && first === "size");
   const base = {
     name: ih * TEXT_SCALE.name[sizes.name],
     size: ih * TEXT_SCALE.size[sizes.size],
@@ -538,13 +544,16 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   for (let i = 0; i < 40; i++, k *= 0.93) {
     const candidates: Row[][] = [];
     if (name && size) {
-      const inline: Row = [nameSeg(name, base.name * k), sizeSeg(base.size * k)];
+      const inline: Row = sizeFirst ? [sizeSeg(base.size * k), nameSeg(name, base.name * k)] : [nameSeg(name, base.name * k), sizeSeg(base.size * k)];
       if (rowWidth(inline) <= tw) candidates.push(order([inline], k));
     }
     const lines = name ? wrap(name, tw, base.name * k, emphName, maxLines) : [];
     if (lines) {
       const group: Row[] = lines.map((t) => [nameSeg(t, base.name * k)]);
-      if (size) group.push([sizeSeg(widthFit(size, base.size * k, true))]);
+      if (size) {
+        const sizeRow = [sizeSeg(widthFit(size, base.size * k, true))];
+        if (sizeFirst) group.unshift(sizeRow); else group.push(sizeRow);
+      }
       candidates.push(order(group, k));
     }
     const fit = candidates.find((rows) => blockExtent(rows) <= ih);
@@ -553,7 +562,10 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   // Fallback: one ellipsized name line, then hard-scale everything into the band.
   const group: Row[] = [];
   if (name) group.push([nameSeg(ellipsize(name, tw, base.name * k, emphName), base.name * k)]);
-  if (size) group.push([sizeSeg(widthFit(size, base.size * k, true))]);
+  if (size) {
+    const sizeRow = [sizeSeg(widthFit(size, base.size * k, true))];
+    if (sizeFirst) group.unshift(sizeRow); else group.push(sizeRow);
+  }
   const rows = order(group, k);
   const h = blockExtent(rows);
   if (h <= ih) return rows;
@@ -612,7 +624,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     const imgW = drawingWidth(s, g.ih, length - qrSpace, g.padX);
     const imgH = g.ih * d.h;
     const thermal = isThermalOutput(s.output);
-    const style = thermal && s.style === "color" ? "shaded" : s.style;
+    const style = thermal && s.style === "color" ? "line" : s.style;
     const color = style === "line" ? s.lineColor ?? "#000000" : style === "shaded" ? s.shadeColor ?? DEFAULT_PART_COLOR : s.drawingColor;
     prims.push(...drawingPrims(r.partId, { x: contentX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, color, !thermal));
     textX = contentX + imgW + Math.min(g.ih * 0.2, (contentEnd - contentX) * 0.1);

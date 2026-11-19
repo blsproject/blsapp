@@ -25,6 +25,7 @@ import {
   settingsForOutput,
   effectiveLabelSize,
   labelLength,
+  isThermalOutput,
   type Output,
   buildPages,
   drawingPrims,
@@ -47,19 +48,27 @@ import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
-const COLOR_DEFAULT_MIGRATED_KEY = "brick-label-studio.color-default.v2";
+const COLOR_DEFAULT_MIGRATED_KEY = "brick-label-studio.color-default.v3";
+/** The artwork ink default this build replaces (previous light-grey default). */
+const LEGACY_INK_DEFAULT = "#a0a5a9";
 
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const stored = JSON.parse(raw) as Partial<Settings>;
-      // The Full Color default changed from black to light grey; move the old default once.
+      // Artwork ink default moved light grey -> white. Convert only the previous
+      // default, once; a colour the user picked is left alone. Line ink stays black.
       if (!localStorage.getItem(COLOR_DEFAULT_MIGRATED_KEY)) {
-        if (stored.drawingColor?.toLowerCase() === "#000000") {
-          stored.drawingColor = DEFAULT_SETTINGS.drawingColor;
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
+        let changed = false;
+        for (const key of ["drawingColor", "shadeColor"] as const) {
+          const value = stored[key];
+          if (typeof value === "string" && value.toLowerCase() === LEGACY_INK_DEFAULT) {
+            stored[key] = DEFAULT_SETTINGS[key];
+            changed = true;
+          }
         }
+        if (changed) localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
         localStorage.setItem(COLOR_DEFAULT_MIGRATED_KEY, "1");
       }
       return { ...DEFAULT_SETTINGS, ...stored };
@@ -91,11 +100,12 @@ const norm = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/°/g, "
 
 type BorderStyle = Settings["borderStyle"];
 type QrPlacement = "left" | "center" | "right";
-/** Ink colours the renderers read; declared here so the UI typechecks ahead of the lib update. */
-type InkSettings = Settings & { shadeColor?: string; lineColor?: string; borderColor?: string };
+type Emphasis = Settings["emphasis"];
+type TypePlacement = Settings["typePlacement"];
+type InkSettings = Settings;
 type LabelExtras = { borderStyle: BorderStyle; showQr: boolean; qrPlacement: QrPlacement };
 
-const SHADE_DEFAULT = "#a0a5a9";
+const SHADE_DEFAULT = DEFAULT_SETTINGS.shadeColor ?? "#ffffff";
 const LINE_DEFAULT = "#000000";
 const BORDER_DEFAULT = "#000000";
 
@@ -292,7 +302,7 @@ function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings;
       : effectiveLabelSize(settings, res);
     return { len: size.w, height: size.h, prims: status === 'ready' || !settings.showDrawing ? labelPrims(res, localSettings, size.w) : [] };
   }, [partId, name, number, settings, status]);
-  if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching artwork for {number}. Turn off “Artwork” in Label Settings to export a text-only label.</p>;
+  if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching artwork for {number}. Turn off “Artwork” in Customize Your Labels to export a text-only label.</p>;
   if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing Unavailable — Retry' : 'Loading Artwork…'}</button>;
   return (
     <PrimsSvg
@@ -432,10 +442,11 @@ export default function App() {
     : effectiveLabelSize(settings, previewResolved);
   const previewLen = previewSize.w;
   const stock = settings.output in STOCKS ? STOCKS[settings.output as keyof typeof STOCKS] : undefined;
-  const isThermal = settings.output === "tape" || settings.output === "avery4150";
-  // Direct-thermal/P-touch output is single-ink: display shaded even if the stored preference is color.
+  const isThermal = isThermalOutput(settings.output);
+  // Direct-thermal/P-touch output is single-ink: Color falls back to Line Art for display
+  // without changing the stored preference, so returning to a sheet profile restores it.
   const displaySettings = useMemo<Settings>(
-    () => (isThermal && settings.style === "color" ? { ...settings, style: "shaded" } : settings),
+    () => (isThermal && settings.style === "color" ? { ...settings, style: "line" } : settings),
     [settings, isThermal],
   );
   const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }) as Settings);
@@ -451,12 +462,42 @@ export default function App() {
   const artworkColor = ink[artworkColorKey] ?? artworkColorDefault;
   const borderColor = ink.borderColor ?? BORDER_DEFAULT;
 
-  // "Start With" only makes sense for elements that are actually shown.
-  const effectiveEmphasis: Settings["emphasis"] = !settings.showName
-    ? "number"
-    : !settings.showNumber
-      ? "name"
-      : settings.emphasis;
+  // "Start With" only makes sense for elements that are actually shown; the control
+  // keeps a real selection by falling back to the first element that is visible.
+  const emphasisOptions = [
+    { value: "name" as Emphasis, enabled: settings.showName },
+    { value: "size" as Emphasis, enabled: settings.showSize },
+    { value: "number" as Emphasis, enabled: settings.showNumber },
+  ];
+  const emphasisRaw: Emphasis = ink.emphasis ?? "name";
+  const effectiveEmphasis: Emphasis =
+    emphasisOptions.find((o) => o.value === emphasisRaw && o.enabled)?.value ??
+    emphasisOptions.find((o) => o.enabled)?.value ??
+    emphasisRaw;
+  const typePlacement: TypePlacement = ink.typePlacement ?? "left";
+  const placementLocked = !settings.showName || !settings.showSize;
+
+  const chooseEmphasis = (v: Emphasis) =>
+    setSettings((s) => {
+      const patch: Record<string, unknown> = { emphasis: v };
+      // Starting with the size puts the type after it; starting with the type puts it first.
+      if (v === "size") patch.typePlacement = "right";
+      else if (v === "name") patch.typePlacement = "left";
+      return { ...s, ...patch } as unknown as Settings;
+    });
+  const chooseTypePlacement = (v: TypePlacement) =>
+    setSettings((s) => {
+      const cur = s as InkSettings;
+      const patch: Record<string, unknown> = { typePlacement: v };
+      // A chosen part number keeps the lead; otherwise placement decides the lead.
+      if (cur.emphasis !== "number") patch.emphasis = v === "left" ? "name" : "size";
+      return { ...s, ...patch } as unknown as Settings;
+    });
+  /** Selecting a single-ink profile starts in Line Art; Shaded stays selectable afterwards. */
+  const chooseOutput = (v: Output) =>
+    setSettings((s) =>
+      s.output === v ? s : isThermalOutput(v) ? { ...s, output: v, style: "line" } : { ...s, output: v },
+    );
 
   const exportFormat = settings.output === "tape" ? "LBX" : "PDF";
 
@@ -586,21 +627,12 @@ export default function App() {
 
   const settingsPanel = (
     <div className="space-y-4">
-      <Field label="Select a Print Profile" aside={<span className="text-zinc-400">{exportFormat}</span>}>
-        <select
-          aria-label="Select a Print Profile"
-          value={settings.output}
-          onChange={(e) => set("output", e.target.value as Output)}
-          className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-800 shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
-        >
-          <option value="tape">Brother P-touch Tape · LBX</option>
-          <option value="avery5167">Avery 5167 · Small · 80 per Sheet · PDF</option>
-          <option value="avery5260">Avery 5260 · Large · 30 per Sheet · PDF</option>
-          <option value="avery4150">Avery 4150 · Direct Thermal Roll · PDF</option>
-          <option value="a4">A4 Sheet · PDF</option>
-          <option value="letter">Letter Sheet · PDF</option>
-        </select>
-        <div role="group" aria-label="Print Profile Thumbnails" className="grid grid-cols-3 gap-1.5 pt-0.5">
+      <div className="space-y-1.5">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-[15px] font-semibold">Select a Print Profile</h2>
+          <span className="text-[12px] text-zinc-400">{exportFormat}</span>
+        </div>
+        <div role="group" aria-label="Print Profile Thumbnails" className="grid grid-cols-3 gap-1.5">
           {PRINT_PROFILES.map((p) => {
             const active = p.id === settings.output;
             return (
@@ -609,7 +641,7 @@ export default function App() {
                 type="button"
                 aria-pressed={active}
                 aria-label={`${p.name} · ${p.spec}`}
-                onClick={() => set("output", p.id)}
+                onClick={() => chooseOutput(p.id)}
                 className={cn(
                   "flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
                   active
@@ -626,7 +658,20 @@ export default function App() {
             );
           })}
         </div>
-      </Field>
+        <select
+          aria-label="Select a Print Profile"
+          value={settings.output}
+          onChange={(e) => chooseOutput(e.target.value as Output)}
+          className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-800 shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
+        >
+          <option value="tape">Brother P-touch Tape · LBX</option>
+          <option value="avery5167">Avery 5167 · Small · 80 per Sheet · PDF</option>
+          <option value="avery5260">Avery 5260 · Large · 30 per Sheet · PDF</option>
+          <option value="avery4150">Avery 4150 · Direct Thermal Roll · PDF</option>
+          <option value="a4">A4 Sheet · PDF</option>
+          <option value="letter">Letter Sheet · PDF</option>
+        </select>
+      </div>
       {!stock && <>
       <Field label="Tape Width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
         <Seg<TapeWidth>
@@ -668,13 +713,14 @@ export default function App() {
       </Field>
       </>}
       {stock && <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600"><b>{stock.name}</b><p className="mt-1">{stock.w} × {stock.h} mm · {settings.output === 'avery4150' ? 'one die-cut label per PDF page' : `${stock.cols! * stock.rows!} labels per US Letter sheet`}</p></div>}
+      <h2 className="pt-1 text-[15px] font-semibold">Customize Your Labels</h2>
       <Field label="Artwork">
         <Seg
           value={displaySettings.style}
           onChange={(v) => set("style", v)}
           options={[
-            { value: "shaded", label: "Shaded", ariaLabel: "Shaded" },
             { value: "line", label: "Line Art", ariaLabel: "Line Art" },
+            { value: "shaded", label: "Shaded", ariaLabel: "Shaded" },
             {
               value: "color",
               label: "Color",
@@ -686,7 +732,7 @@ export default function App() {
       </Field>
       {isThermal && (
         <p className="-mt-2 text-[11px] text-zinc-500">
-          {settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so Color is unavailable — labels render as Shaded monochrome.
+          {settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so Color is unavailable — labels start as Line Art, with Shaded still available.
         </p>
       )}
       {!isThermal && (
@@ -751,22 +797,52 @@ export default function App() {
         </div>
       </Field>
       <Field label="Start With">
-        <Seg
+        <Seg<Emphasis>
           ariaLabel="Start With"
           value={effectiveEmphasis}
-          onChange={(v) => set("emphasis", v)}
+          onChange={chooseEmphasis}
           options={[
-            { value: "name", label: "Name", disabled: !settings.showName },
+            { value: "name", label: "Part Type", disabled: !settings.showName },
+            { value: "size", label: "Part Size", disabled: !settings.showSize },
             { value: "number", label: "Part #", disabled: !settings.showNumber },
           ]}
         />
-        {(!settings.showName || !settings.showNumber) && (
+        {(!settings.showName || !settings.showSize || !settings.showNumber) && (
           <p className="text-[11px] leading-relaxed text-zinc-500">
-            {!settings.showName && !settings.showNumber
-              ? "Turn on Type or Part Number in Label Elements to choose what comes first."
-              : `Only ${settings.showName ? "Name" : "Part #"} is shown, so it always comes first.`}
+            {!settings.showName && !settings.showSize && !settings.showNumber
+              ? "Turn on Part Type, Size or Part Number in Label Elements to choose what comes first."
+              : (() => {
+                  const shown = [
+                    settings.showName && "Part Type",
+                    settings.showSize && "Part Size",
+                    settings.showNumber && "Part Number",
+                  ].filter(Boolean) as string[];
+                  return `Only ${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} shown, so ${shown.length > 1 ? "they always come" : "it always comes"} first.`;
+                })()}
           </p>
         )}
+      </Field>
+      <Field
+        label="Part Type Placement"
+        aside={<span className="text-zinc-400">{typePlacement === "left" ? "Before Size" : "After Size"}</span>}
+      >
+        <Seg<TypePlacement>
+          ariaLabel="Part Type Placement"
+          value={typePlacement}
+          onChange={chooseTypePlacement}
+          disabled={placementLocked}
+          options={[
+            { value: "left", label: "Left", ariaLabel: "Part type before size" },
+            { value: "right", label: "Right", ariaLabel: "Part type after size" },
+          ]}
+        />
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          {placementLocked
+            ? "Turn on Part Type and Size in Label Elements to place the type before or after the size."
+            : typePlacement === "left"
+              ? "Part type leads, e.g. “Brick 2 x 4”."
+              : "Size leads, e.g. “2 x 4 Brick”."}
+        </p>
       </Field>
       {settings.output === 'tape' && <Field label="Tape Print Layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate Tabs' }, { value: 'continuous', label: 'Single Tape Line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>}
       {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
@@ -993,10 +1069,7 @@ export default function App() {
           </div>
 
           {/* Settings */}
-          <div>
-            <h2 className="mb-3 text-[15px] font-semibold">Label Settings</h2>
-            {settingsPanel}
-          </div>
+          <div>{settingsPanel}</div>
         </div>
 
         <div className="hidden gap-2 border-t border-zinc-200/80 bg-white/80 px-5 py-3 backdrop-blur-xl lg:flex">

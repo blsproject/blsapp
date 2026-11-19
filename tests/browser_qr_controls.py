@@ -62,9 +62,15 @@ def main():
         page.get_by_role('radio',name='Color',exact=True).click()
         expect(page.get_by_label('Artwork Color Custom',exact=True)).to_be_visible()
         output.select_option('tape')
-        expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
+        expect(page.get_by_role('radio',name='Line Art',exact=True)).to_be_checked()
         expect(page.get_by_label('Artwork Color Custom',exact=True)).not_to_be_visible()
+        # The reset to Line Art sticks when leaving a single-ink profile, and the
+        # user can still choose Shaded (or Color) afterwards.
         output.select_option('a4')
+        expect(page.get_by_role('radio',name='Line Art',exact=True)).to_be_checked()
+        page.get_by_role('radio',name='Shaded',exact=True).click()
+        expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
+        page.get_by_role('radio',name='Color',exact=True).click()
         expect(page.get_by_role('radio',name='Color',exact=True)).to_be_checked()
         with page.expect_download() as result:
             page.get_by_role('button',name='Export PDF',exact=True).first.click()
