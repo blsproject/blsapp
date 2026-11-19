@@ -1,0 +1,90 @@
+"""Title Case labels, export ordering, conditional P-touch help and Full Color picker."""
+import os
+import re
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+
+def colored_fills(page):
+    return page.evaluate('''() => {
+      const out = new Set();
+      document.querySelectorAll('svg[role="img"] path').forEach(p => {
+        for (const a of ['fill', 'stroke']) {
+          const v = getComputedStyle(p)[a];
+          const m = v && v.match(/rgb\\((\\d+), (\\d+), (\\d+)\\)/);
+          if (m && !(m[1] === m[2] && m[2] === m[3])) out.add(v);
+        }
+      });
+      return [...out];
+    }''')
+
+
+def main():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=['--no-sandbox'])
+        page = browser.new_page(viewport={'width': 1440, 'height': 1200}, accept_downloads=True)
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.route('**/api/catalog', lambda r: r.fulfill(status=503, body='offline'))
+        page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT', '3001')}")
+        page.evaluate('localStorage.clear()')
+        page.reload()
+
+        header = page.locator('header')
+        expect(header).to_contain_text('LEGO® Part Labels')
+        expect(header).not_to_contain_text('Brother')
+        assert not re.search(r'\d+ mm tape', header.inner_text(), re.I), header.inner_text()
+        assert 'Brother' not in page.title()
+        expect(page.get_by_role('heading', name=re.compile(r'^Labels to Print'))).to_be_visible()
+        expect(page.get_by_role('heading', name='Label Settings', exact=True)).to_be_visible()
+        for name in ['Part Name', 'Part Number', 'Part Drawing', 'Border']:
+            expect(page.get_by_role('switch', name=name, exact=True)).to_be_visible()
+        expect(page.get_by_role('radio', name='Line Art', exact=True)).to_be_visible()
+
+        output = page.get_by_label('Export Layout', exact=True)
+        values = output.locator('option').evaluate_all('o => o.map(x => x.value)')
+        assert values == ['tape', 'avery5167', 'avery5260', 'avery4150', 'a4', 'letter'], values
+
+        help_btn = page.get_by_role('button', name='Printing on a Brother P-touch')
+        expect(help_btn).to_be_visible()
+        output.select_option('avery5260')
+        expect(help_btn).to_have_count(0)
+        output.select_option('a4')
+        expect(help_btn).to_have_count(0)
+
+        picker = page.get_by_label('Part Color', exact=True)
+        expect(picker).to_have_count(0)
+        page.get_by_role('radio', name='Full Color', exact=True).click()
+        expect(picker).to_have_value('#000000')
+
+        page.get_by_role('textbox', name='Search Parts').fill('3001')
+        page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
+        picker.fill('#d01012')
+        page.wait_for_timeout(300)
+        fills = colored_fills(page)
+        assert any(re.match(r'rgb\((\d+), (\d+), (\d+)\)', f) and int(f[4:].split(',')[0]) > 100 for f in fills), fills
+
+        with page.expect_download(timeout=30000) as event:
+            page.get_by_role('button', name='Export PDF').filter(visible=True).first.click()
+        pdf = Path(event.value.path()).read_bytes()
+        assert re.search(rb'[\d.]+ [\d.]+ [\d.]+ rg', pdf), 'PDF lacks RGB fill'
+
+        page.reload()
+        expect(page.get_by_label('Part Color', exact=True)).to_have_value('#d01012')
+
+        page.get_by_label('Export Layout', exact=True).select_option('tape')
+        expect(page.get_by_role('button', name='Printing on a Brother P-touch')).to_be_visible()
+        expect(page.get_by_text('converted to shaded monochrome')).to_be_visible()
+        with page.expect_download(timeout=30000) as event:
+            page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
+        assert Path(event.value.path()).read_bytes()[:2] == b'PK'
+
+        page.set_viewport_size({'width': 390, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Mobile overflow'
+        assert not errors, errors
+        print('PASS: Title Case, header, Labels to Print, export order, conditional help, Full Color picker/preview/PDF/persistence, LBX')
+        browser.close()
+
+
+if __name__ == '__main__':
+    main()

@@ -1,6 +1,9 @@
 import { bbox, type V2 } from "./geometry";
 import { PART_MAP, getDrawing } from "./parts";
 
+/** Normalised colour channels, 0 (black) .. 1 (white). */
+export type Rgb = [number, number, number];
+
 export type Prim =
   | {
       t: "path";
@@ -10,6 +13,10 @@ export type Prim =
       stroke: number | null;
       sw: number;
       dash?: [number, number];
+      /** Full-colour fill. Renderers prefer this over the grayscale `fill`. */
+      fillRgb?: Rgb;
+      /** Full-colour stroke. Renderers prefer this over the grayscale `stroke`. */
+      strokeRgb?: Rgb;
     }
   | { t: "text"; x: number; y: number; size: number; bold: boolean; text: string; gray: number };
 
@@ -29,7 +36,7 @@ export const TAPES: { w: TapeWidth; printable: number; hint: string }[] = [
   { w: 36, printable: 27, hint: "Big containers" },
 ];
 
-export type DrawStyle = "shaded" | "line";
+export type DrawStyle = "shaded" | "line" | "color";
 export type SheetOutput = "a4" | "letter";
 export type StockId = "avery5167" | "avery5260" | "avery4150";
 export type Output = "tape" | SheetOutput | StockId;
@@ -111,6 +118,8 @@ export interface Settings {
   lengthMode: "auto" | "fixed";
   length: number;
   style: DrawStyle;
+  /** `style: "color"` base colour, `#rrggbb`. */
+  drawingColor: string;
   emphasis: "name" | "number";
   showDrawing: boolean;
   showName: boolean;
@@ -127,6 +136,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lengthMode: "fixed",
   length: 42,
   style: "shaded",
+  drawingColor: "#000000",
   emphasis: "name",
   showDrawing: true,
   showName: true,
@@ -207,6 +217,42 @@ function ellipsize(text: string, maxW: number, size: number, bold: boolean) {
   return `${t.trimEnd()}...`;
 }
 
+// ---------- colour ----------
+
+const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+
+/** `#rrggbb` / `#rgb` / `rrggbb` → normalised channels. Invalid input is black. */
+export function parseHexColor(hex: string | null | undefined): Rgb {
+  const raw = (hex ?? "").trim().replace(/^#/, "");
+  const full = raw.length === 3 ? raw.split("").map((c) => c + c).join("") : raw;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0, 0, 0];
+  return [
+    parseInt(full.slice(0, 2), 16) / 255,
+    parseInt(full.slice(2, 4), 16) / 255,
+    parseInt(full.slice(4, 6), 16) / 255,
+  ];
+}
+
+/** Relative luminance, matching the thermal dither weighting. */
+export const colorLuma = (c: Rgb) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+
+/**
+ * Base colour shaded by a surface grayscale value (0 = dark .. 1 = light).
+ *
+ * Dark bases get a white ambient lift that grows with the surface brightness,
+ * so a pure-black part still renders as a readable ramp of distinguishable
+ * faces instead of a solid black silhouette.
+ */
+export function shadeColor(base: Rgb, shade: number): Rgb {
+  const v = clamp01(shade);
+  const k = 0.3 + 0.7 * v;
+  // Dark bases get a white ambient highlight: without it every face of a black
+  // part would print as the same solid black and the shape would be unreadable.
+  // It stays well below mid-gray so a black part still reads as black.
+  const lift = Math.pow(1 - clamp01(colorLuma(base)), 3) * (0.06 + 0.24 * v);
+  return [clamp01(base[0] * k + lift), clamp01(base[1] * k + lift), clamp01(base[2] * k + lift)];
+}
+
 // ---------- drawing → prims ----------
 
 export function drawingPrims(
@@ -214,7 +260,9 @@ export function drawingPrims(
   box: { x: number; y: number; w: number; h: number },
   lineW: number,
   style: DrawStyle,
+  color: string = "#000000",
 ): Prim[] {
+  const base = parseHexColor(color);
   const d = getDrawing(partId);
   const bb = bbox(d.shapes);
   const s = Math.min(box.w / bb.w, box.h / bb.h);
@@ -226,18 +274,33 @@ export function drawingPrims(
   for (const sh of d.shapes) {
     let fill = sh.fill;
     let stroke = sh.stroke;
+    let fillRgb: Rgb | undefined;
+    let strokeRgb: Rgb | undefined;
     if (style === "line" && sh.face) {
       if (fill !== null) fill = 1;
       if (stroke !== null && stroke > 0.001) stroke = 1;
+    } else if (style === "color" && sh.face) {
+      // Only surfaces take the chosen colour. Cut-outs, hole interiors and
+      // hard outline edges keep their existing grayscale treatment, so hard
+      // edges stay black and hole shadows stay dark.
+      if (fill !== null) fillRgb = shadeColor(base, fill);
+      // `Drawing.face()` outlines a surface with its own tone; recolour those
+      // strokes too. Hard black edges (stroke 0) are left alone.
+      if (stroke !== null && fill !== null && Math.abs(stroke - fill) < 1e-9) {
+        strokeRgb = shadeColor(base, stroke);
+      }
     }
-    out.push({
+    const prim: Prim = {
       t: "path",
       pts: sh.pts.map(([x, y]) => [ox + x * s, oy + y * s] as V2),
       closed: sh.closed,
       fill,
       stroke,
       sw: lw * sh.w,
-    });
+    };
+    if (fillRgb) prim.fillRgb = fillRgb;
+    if (strokeRgb) prim.strokeRgb = strokeRgb;
+    out.push(prim);
   }
   return out;
 }
@@ -343,7 +406,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   let textX = g.padX;
   if (s.showDrawing) {
     const imgW = Math.min(g.ih * 1.45, (length - g.padX * 2) * 0.46);
-    prims.push(...drawingPrims(r.partId, { x: g.padX, y: top, w: imgW, h: g.ih }, g.lineW, s.style));
+    prims.push(...drawingPrims(r.partId, { x: g.padX, y: top, w: imgW, h: g.ih }, g.lineW, s.style, s.drawingColor));
     textX = g.padX + imgW + g.ih * 0.2;
   }
   const tw = Math.max(1, length - g.padX - textX);

@@ -156,11 +156,11 @@ function useDrawing(id: string) {
   return { status, retry: () => { setStatus('loading'); setAttempt((n) => n + 1); } };
 }
 
-function PartThumb({ id, style }: { id: string; style: Settings["style"] }) {
+function PartThumb({ id, style, color = "#000000" }: { id: string; style: Settings["style"]; color?: string }) {
   const { status, retry } = useDrawing(id);
-  const prims = useMemo(() => status === 'ready' ? drawingPrims(id, { x: 6, y: 6, w: 88, h: 62 }, 1.15, style) : [], [id, style, status]);
-  if (!drawingAvailable(id)) return <span className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs text-zinc-400"><span>No vector drawing</span><span className="text-[10px]">Text-only label available</span></span>;
-  if (status !== 'ready') return <span className="flex h-full items-center justify-center text-xs text-zinc-400" onClick={status === 'error' ? (event) => { event.stopPropagation(); retry(); } : undefined}>{status === 'error' ? 'Drawing unavailable · tap to retry' : 'Loading drawing…'}</span>;
+  const prims = useMemo(() => status === 'ready' ? drawingPrims(id, { x: 6, y: 6, w: 88, h: 62 }, 1.15, style, color) : [], [id, style, color, status]);
+  if (!drawingAvailable(id)) return <span className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs text-zinc-400"><span>No Vector Drawing</span><span className="text-[10px]">Text-Only Label Available</span></span>;
+  if (status !== 'ready') return <span className="flex h-full items-center justify-center text-xs text-zinc-400" onClick={status === 'error' ? (event) => { event.stopPropagation(); retry(); } : undefined}>{status === 'error' ? 'Drawing Unavailable · Tap to Retry' : 'Loading Drawing…'}</span>;
   return <PrimsSvg prims={prims} w={100} h={74} className="h-full w-full" title={PART_MAP.get(id)?.name} />;
 }
 
@@ -175,8 +175,8 @@ function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings;
       : effectiveLabelSize(settings, res);
     return { len: size.w, height: size.h, prims: status === 'ready' || !settings.showDrawing ? labelPrims(res, localSettings, size.w) : [] };
   }, [partId, name, number, settings, status]);
-  if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching vector drawing for {number}. Turn off “Drawing” in label settings to export a text-only label.</p>;
-  if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing unavailable — retry' : 'Loading accurate part drawing…'}</button>;
+  if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching vector drawing for {number}. Turn off “Part Drawing” in Label Settings to export a text-only label.</p>;
+  if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing Unavailable — Retry' : 'Loading Part Drawing…'}</button>;
   return (
     <PrimsSvg
       prims={prims}
@@ -228,7 +228,7 @@ export default function App() {
   const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
 
   useEffect(() => {
-    document.title = "Brick Label Studio — LEGO part labels for Brother P-touch";
+    document.title = "Brick Label Studio — LEGO Part Labels";
   }, []);
   useEffect(() => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -388,27 +388,27 @@ export default function App() {
             onChange={(e) => { setQuery(e.target.value); setPage(0); }}
             placeholder="Search by name or part number — e.g. “2x4”, “slope”, “3001”"
             className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-10 text-[15px] shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
-            aria-label="Search parts"
+            aria-label="Search Parts"
           />
           {query && (
             <button
               type="button"
               onClick={() => { setQuery(''); setPage(0); }}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-              aria-label="Clear search"
+              aria-label="Clear Search"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
         <div className="mt-3 flex items-center gap-3">
-          <select aria-label="Part category" value={cat} onChange={(e) => { setCat(e.target.value); setPage(0); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
-            <option value="All">All categories ({PARTS.length.toLocaleString()})</option>
+          <select aria-label="Part Category" value={cat} onChange={(e) => { setCat(e.target.value); setPage(0); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
+            <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
-          <span role="status" className="text-xs text-zinc-500">{catalogStatus === 'loading' ? 'Loading Rebrickable catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter catalog only'}{catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry full catalog</button>}</span>
+          <span role="status" className="text-xs text-zinc-500">{catalogStatus === 'loading' ? 'Loading Rebrickable Catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter Catalog Only'}{catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
         </div>
-        {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching vector drawings; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only parts with vector drawings</label></div>}
+        {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching vector drawings; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only Parts With Vector Drawings</label></div>}
       </div>
 
       <div className="mb-3 mt-1 flex items-center justify-between gap-3">
@@ -422,12 +422,12 @@ export default function App() {
             onClick={() => addMany(visibleParts.map((p) => p.id))}
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-primary transition hover:bg-primary/10"
           >
-            <Layers className="h-3.5 w-3.5" /> Add page ({visibleParts.length})
+            <Layers className="h-3.5 w-3.5" /> Add Page ({visibleParts.length})
           </button>
         )}
       </div>
 
-      {pageCount > 1 && <nav aria-label="Catalog pages" className="mb-4 flex items-center justify-between text-sm text-zinc-600"><button disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Previous</button><span>Page {page + 1} of {pageCount} · {page * 48 + 1}–{Math.min((page + 1) * 48, filtered.length)}</span><button disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Next</button></nav>}
+      {pageCount > 1 && <nav aria-label="Catalog Pages" className="mb-4 flex items-center justify-between text-sm text-zinc-600"><button disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Previous</button><span>Page {page + 1} of {pageCount} · {page * 48 + 1}–{Math.min((page + 1) * 48, filtered.length)}</span><button disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Next</button></nav>}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
           <p className="font-medium text-zinc-800">No parts match “{query}”.</p>
@@ -449,7 +449,7 @@ export default function App() {
                 aria-label={`Add ${p.name} (${p.id}) to labels`}
               >
                 <div className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
-                  <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={settings.style} />
+                  <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={settings.style} color={settings.drawingColor} />
                 </div>
                 <div className="flex items-end justify-between gap-2 border-t border-zinc-100 px-3 pb-2.5 pt-2">
                   <div className="min-w-0">
@@ -478,7 +478,7 @@ export default function App() {
   const settingsPanel = (
     <div className="space-y-4">
       {!stock && <>
-      <Field label="Tape width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
+      <Field label="Tape Width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
         <Seg<TapeWidth>
           value={settings.tape}
           onChange={(v) => set("tape", v)}
@@ -486,7 +486,7 @@ export default function App() {
         />
       </Field>
       <Field
-        label="Label length"
+        label="Label Length"
         aside={
           <span className="tabular-nums text-zinc-700">
             {settings.lengthMode === "auto" ? `Auto · ${previewLen} mm` : `${settings.length} mm`}
@@ -512,35 +512,57 @@ export default function App() {
             disabled={settings.lengthMode === "auto"}
             onChange={(e) => set("length", Number(e.target.value))}
             className="w-full disabled:opacity-40"
-            aria-label="Label length in millimetres"
+            aria-label="Label Length in Millimetres"
           />
         </div>
       </Field>
       </>}
       {stock && <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600"><b>{stock.name}</b><p className="mt-1">{stock.w} × {stock.h} mm · {settings.output === 'avery4150' ? 'one die-cut label per PDF page' : `${stock.cols! * stock.rows!} labels per US Letter sheet`}</p></div>}
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Part Drawing">
-          <Seg
-            value={settings.style}
-            onChange={(v) => set("style", v)}
-            options={[
-              { value: "shaded", label: "Shaded" },
-              { value: "line", label: "Line art" },
-            ]}
-          />
-        </Field>
-        <Field label="Emphasize">
-          <Seg
-            value={settings.emphasis}
-            onChange={(v) => set("emphasis", v)}
-            options={[
-              { value: "name", label: "Name" },
-              { value: "number", label: "Part #" },
-            ]}
-          />
-        </Field>
-      </div>
-      <Field label="Text size" aside={<span className="tabular-nums text-zinc-700">{Math.round(settings.textScale * 100)}%</span>}>
+      <Field label="Part Drawing">
+        <Seg
+          value={settings.style}
+          onChange={(v) => set("style", v)}
+          options={[
+            { value: "shaded", label: "Shaded" },
+            { value: "line", label: "Line Art" },
+            { value: "color", label: "Full Color" },
+          ]}
+        />
+      </Field>
+      {settings.style === "color" && (
+        <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2">
+          <label className="relative h-8 w-8 shrink-0 cursor-pointer overflow-hidden rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.12)]" style={{ background: settings.drawingColor }}>
+            <input
+              type="color"
+              aria-label="Part Color"
+              value={settings.drawingColor}
+              onChange={(e) => set("drawingColor", e.target.value)}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
+          </label>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-medium text-zinc-800">Part Color</div>
+            <div className="font-mono text-[11px] uppercase text-zinc-500">{settings.drawingColor}</div>
+          </div>
+          {settings.drawingColor.toLowerCase() !== DEFAULT_SETTINGS.drawingColor && (
+            <button type="button" onClick={() => set("drawingColor", DEFAULT_SETTINGS.drawingColor)} className="text-[12px] font-medium text-zinc-500 hover:text-zinc-900">Reset to Black</button>
+          )}
+        </div>
+      )}
+      {settings.style === "color" && (settings.output === "tape" || settings.output === "avery4150") && (
+        <p className="-mt-2 text-[11px] text-zinc-500">{settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so color is converted to shaded monochrome when printed.</p>
+      )}
+      <Field label="Emphasize">
+        <Seg
+          value={settings.emphasis}
+          onChange={(v) => set("emphasis", v)}
+          options={[
+            { value: "name", label: "Name" },
+            { value: "number", label: "Part #" },
+          ]}
+        />
+      </Field>
+      <Field label="Text Size" aside={<span className="tabular-nums text-zinc-700">{Math.round(settings.textScale * 100)}%</span>}>
         <input
           type="range"
           min={0.7}
@@ -549,28 +571,28 @@ export default function App() {
           value={settings.textScale}
           onChange={(e) => set("textScale", Number(e.target.value))}
           className="w-full"
-          aria-label="Text size"
+          aria-label="Text Size"
         />
       </Field>
       <div className="grid grid-cols-2 gap-x-5 rounded-xl bg-zinc-50 px-3 py-1.5">
         <Toggle label="Part Drawing" checked={settings.showDrawing} onChange={(v) => set("showDrawing", v)} />
-        <Toggle label="Part name" checked={settings.showName} onChange={(v) => set("showName", v)} />
-        <Toggle label="Part number" checked={settings.showNumber} onChange={(v) => set("showNumber", v)} />
+        <Toggle label="Part Name" checked={settings.showName} onChange={(v) => set("showName", v)} />
+        <Toggle label="Part Number" checked={settings.showNumber} onChange={(v) => set("showNumber", v)} />
         <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
       </div>
-      <Field label="Export layout">
-        <select aria-label="Export layout" value={settings.output} onChange={(e) => set('output', e.target.value as Output)} className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
-          <option value="tape">Brother P-touch tape · LBX</option>
-          <option value="a4">A4 sheet · PDF</option>
-          <option value="letter">Letter sheet · PDF</option>
-          <option value="avery5167">Avery 5167 · small · 80 per sheet · PDF</option>
-          <option value="avery5260">Avery 5260 · large · 30 per sheet · PDF</option>
-          <option value="avery4150">Avery 4150 · direct thermal roll · PDF</option>
+      <Field label="Export Layout">
+        <select aria-label="Export Layout" value={settings.output} onChange={(e) => set('output', e.target.value as Output)} className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
+          <option value="tape">Brother P-touch Tape · LBX</option>
+          <option value="avery5167">Avery 5167 · Small · 80 per Sheet · PDF</option>
+          <option value="avery5260">Avery 5260 · Large · 30 per Sheet · PDF</option>
+          <option value="avery4150">Avery 4150 · Direct Thermal Roll · PDF</option>
+          <option value="a4">A4 Sheet · PDF</option>
+          <option value="letter">Letter Sheet · PDF</option>
         </select>
       </Field>
-      {settings.output === 'tape' && <Field label="Tape print layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate tabs' }, { value: 'continuous', label: 'Single tape line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>}
+      {settings.output === 'tape' && <Field label="Tape Print Layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate Tabs' }, { value: 'continuous', label: 'Single Tape Line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>}
       {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
-      <div className="rounded-xl border border-zinc-200 bg-white">
+      {settings.output === 'tape' && <div className="rounded-xl border border-zinc-200 bg-white">
         <button
           type="button"
           onClick={() => setShowHelp((v) => !v)}
@@ -588,7 +610,7 @@ export default function App() {
               {tapeInfo.printable} mm printable band.
             </li>
             <li>
-              Choose <b>P-touch tape</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor. Select Separate tabs or Single tape line to place all copies in one strip.
+              Choose <b>P-touch tape</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor. Select Separate Tabs or Single Tape Line to place all copies in one strip.
             </li>
             <li>
               In P-touch Editor, select your actual printer and {settings.tape} mm tape. Check label length, margins and cutter settings before printing. The document uses a PT-P710BT preset; change it for other printers or tape wider than 24 mm.
@@ -596,7 +618,7 @@ export default function App() {
             <li>Names and part numbers remain editable. Drawings and borders are embedded as monochrome images. A4/Letter exports remain PDF. Native Editor compatibility and physical output still need checking with your printer.</li>
           </ol>
         )}
-      </div>
+      </div>}
     </div>
   );
 
@@ -604,16 +626,16 @@ export default function App() {
     queue.length === 0 ? (
       <div className="flex flex-col items-center rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/60 px-6 py-8 text-center">
         <div className="h-16 w-20">
-          <PartThumb id="3003" style={settings.style} />
+          <PartThumb id="3003" style={settings.style} color={settings.drawingColor} />
         </div>
-        <p className="mt-2 text-[14px] font-semibold text-zinc-800">No labels yet</p>
+        <p className="mt-2 text-[14px] font-semibold text-zinc-800">No Labels Yet</p>
         <p className="mt-1 text-[13px] text-zinc-500">Tap any part in the catalog to add its label.</p>
         <button
           type="button"
           onClick={() => addMany(STARTER_SET)}
           className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-700"
         >
-          <Sparkles className="h-3.5 w-3.5" /> Add a starter set ({STARTER_SET.length})
+          <Sparkles className="h-3.5 w-3.5" /> Add a Starter Set ({STARTER_SET.length})
         </button>
       </div>
     ) : (
@@ -645,7 +667,7 @@ export default function App() {
                     type="button"
                     onClick={() => (item.qty > 1 ? updateItem(item.uid, { qty: item.qty - 1 }) : removeItem(item.uid))}
                     className="flex h-7 w-7 items-center justify-center text-zinc-500 hover:text-zinc-900"
-                    aria-label="Decrease quantity"
+                    aria-label="Decrease Quantity"
                   >
                     <Minus className="h-3.5 w-3.5" />
                   </button>
@@ -654,7 +676,7 @@ export default function App() {
                     type="button"
                     onClick={() => updateItem(item.uid, { qty: Math.min(99, item.qty + 1) })}
                     className="flex h-7 w-7 items-center justify-center text-zinc-500 hover:text-zinc-900"
-                    aria-label="Increase quantity"
+                    aria-label="Increase Quantity"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
@@ -669,7 +691,7 @@ export default function App() {
                     "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition",
                     isEditing ? "bg-zinc-900 text-white" : "text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800",
                   )}
-                  aria-label="Edit label text"
+                  aria-label="Edit Label Text"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
@@ -677,7 +699,7 @@ export default function App() {
                   type="button"
                   onClick={() => removeItem(item.uid)}
                   className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-red-50 hover:text-red-600"
-                  aria-label="Remove label"
+                  aria-label="Remove Label"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -693,7 +715,7 @@ export default function App() {
                     />
                   </label>
                   <label className="text-[11px] font-medium text-zinc-500">
-                    Part number
+                    Part Number
                     <input
                       value={r.number}
                       onChange={(e) => updateItem(item.uid, { number: e.target.value })}
@@ -706,7 +728,7 @@ export default function App() {
                       onClick={() => updateItem(item.uid, { name: undefined, number: undefined })}
                       className="col-span-2 inline-flex items-center gap-1 justify-self-start text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
                     >
-                      <RotateCcw className="h-3 w-3" /> Reset to {part?.name ?? "default"}
+                      <RotateCcw className="h-3 w-3" /> Reset to {part?.name ?? "Default"}
                     </button>
                   )}
                 </div>
@@ -737,7 +759,7 @@ export default function App() {
                 </div>
               </div>
               <p className="relative mt-4 text-center text-[11.5px] text-white/50">
-                {queue.length ? previewResolved.name : "Sample label · add parts to start"} · {stock ? stock.name : `${settings.tape} mm tape`}
+                {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
               </p>
             </div>
           </div>
@@ -746,7 +768,7 @@ export default function App() {
           <div>
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-[15px] font-semibold">
-                Labels{" "}
+                Labels to Print{" "}
                 <span className="ml-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[12px] font-medium text-zinc-500">
                   {totalLabels}
                 </span>
@@ -760,7 +782,7 @@ export default function App() {
                   }}
                   className="text-[12px] font-medium text-zinc-500 hover:text-red-600"
                 >
-                  Clear all
+                  Clear All
                 </button>
               )}
             </div>
@@ -769,7 +791,7 @@ export default function App() {
 
           {/* Settings */}
           <div>
-            <h2 className="mb-3 text-[15px] font-semibold">Label settings</h2>
+            <h2 className="mb-3 text-[15px] font-semibold">Label Settings</h2>
             {settingsPanel}
           </div>
         </div>
@@ -811,14 +833,10 @@ export default function App() {
             <div className="min-w-0">
               <h1 className="truncate text-[16px] font-semibold leading-tight tracking-tight">Brick Label Studio</h1>
               <p className="hidden truncate text-[12px] text-zinc-500 sm:block">
-                LEGO® part labels for Brother P-touch · {PARTS.length} parts
+                LEGO® Part Labels · {PARTS.length.toLocaleString()} Parts
               </p>
             </div>
             <div className="ml-auto flex items-center gap-2">
-              <span className="hidden items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1 text-[12px] font-medium text-zinc-600 md:inline-flex">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                {settings.tape} mm tape
-              </span>
               <button
                 type="button"
                 onClick={print}
@@ -845,8 +863,8 @@ export default function App() {
             value={mobileTab}
             onChange={setMobileTab}
             options={[
-              { value: "catalog", label: "Parts catalog" },
-              { value: "labels", label: `Labels & print${totalLabels ? ` (${totalLabels})` : ""}` },
+              { value: "catalog", label: "Parts Catalog" },
+              { value: "labels", label: `Labels to Print${totalLabels ? ` (${totalLabels})` : ""}` },
             ]}
           />
         </div>
@@ -869,7 +887,7 @@ export default function App() {
                 onClick={() => setMobileTab("labels")}
                 className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-900 text-[14px] font-semibold text-white"
               >
-                <Check className="h-4 w-4" /> Review {totalLabels} label{totalLabels === 1 ? "" : "s"}
+                <Check className="h-4 w-4" /> Review {totalLabels} Label{totalLabels === 1 ? "" : "s"}
               </button>
             ) : (
               <>

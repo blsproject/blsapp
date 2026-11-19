@@ -33,7 +33,7 @@ def main():
         add.click()
         add.click()
         expect(page.get_by_role('switch', name='Part Drawing', exact=True)).to_be_visible()
-        page.get_by_role('radio', name='Single tape line', exact=True).click()
+        page.get_by_role('radio', name='Single Tape Line', exact=True).click()
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
         with zipfile.ZipFile(io.BytesIO(Path(event.value.path()).read_bytes())) as archive:
@@ -42,7 +42,7 @@ def main():
             assert len([e for e in root.findall('.//pt:data', NS) if e.text == '3001']) == 2
             paper = root.find('.//s:paper', NS)
             assert abs(float(paper.attrib['height'][:-2]) - 87*72/25.4) < .01
-        output = page.get_by_label('Export layout', exact=True)
+        output = page.get_by_label('Export Layout', exact=True)
         for stock, expected_size in [('avery5167', (612, 792)), ('avery5260', (612, 792)), ('avery4150', (252, 81))]:
             output.select_option(stock)
             with page.expect_download(timeout=30000) as event:

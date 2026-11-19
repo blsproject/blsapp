@@ -6,6 +6,11 @@ const gray = (g: number) => {
   return `rgb(${v},${v},${v})`;
 };
 
+const rgb = (c: [number, number, number]) => {
+  const ch = (v: number) => Math.round(Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0)) * 255);
+  return `rgb(${ch(c[0])},${ch(c[1])},${ch(c[2])})`;
+};
+
 const n = (x: number) => Math.round(x * 1000) / 1000;
 
 function pathD(pts: [number, number][], closed: boolean) {
@@ -34,8 +39,8 @@ export const PrimLayer = memo(function PrimLayer({ prims }: { prims: Prim[] }) {
           <path
             key={i}
             d={pathD(p.pts, p.closed)}
-            fill={p.fill === null ? "none" : gray(p.fill)}
-            stroke={p.stroke === null ? "none" : gray(p.stroke)}
+            fill={p.fill === null ? "none" : p.fillRgb ? rgb(p.fillRgb) : gray(p.fill)}
+            stroke={p.stroke === null ? "none" : p.strokeRgb ? rgb(p.strokeRgb) : gray(p.stroke)}
             strokeWidth={p.stroke === null ? undefined : n(p.sw)}
             strokeLinejoin="round"
             strokeLinecap="round"

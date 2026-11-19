@@ -660,6 +660,21 @@ export interface Raster {
   pxPerMM: number;
 }
 
+const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+
+const grayCss = (g: number) => {
+  const v = Math.round(clamp01(g) * 255);
+  return `rgb(${v},${v},${v})`;
+};
+
+const rgbCss = (c: readonly [number, number, number]) =>
+  `rgb(${Math.round(clamp01(c[0]) * 255)},${Math.round(clamp01(c[1]) * 255)},${Math.round(clamp01(c[2]) * 255)})`;
+
+/** Perceptual luminance of a colour as 0..255, matching `ditherToInk`. */
+export function rgbLuma(c: readonly [number, number, number]): number {
+  return (0.299 * clamp01(c[0]) + 0.587 * clamp01(c[1]) + 0.114 * clamp01(c[2])) * 255;
+}
+
 /**
  * Draw every `path` primitive of a page onto a white canvas sized exactly to
  * the page in mm. Requires a DOM canvas (browser only).
@@ -704,13 +719,11 @@ export function renderPaths(page: Page, opts: RasterOptions = {}): Raster {
     });
     if (p.closed) ctx.closePath();
     if (p.fill !== null) {
-      const v = Math.round(Math.max(0, Math.min(1, p.fill)) * 255);
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillStyle = p.fillRgb ? rgbCss(p.fillRgb) : grayCss(p.fill);
       ctx.fill();
     }
     if (p.stroke !== null) {
-      const v = Math.round(Math.max(0, Math.min(1, p.stroke)) * 255);
-      ctx.strokeStyle = `rgb(${v},${v},${v})`;
+      ctx.strokeStyle = p.strokeRgb ? rgbCss(p.strokeRgb) : grayCss(p.stroke);
       ctx.lineWidth = Math.max(0.5, p.sw * (sx + sy) / 2);
       ctx.setLineDash(p.dash ? [p.dash[0] * sx, Math.max(0.5, p.dash[1] * sx)] : []);
       ctx.stroke();
