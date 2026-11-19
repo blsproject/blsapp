@@ -7,6 +7,7 @@ import {
   encodeBmp24,
   pagesToLbx,
   renderPaths,
+  ditherToInk,
   zipStore,
   charLen,
   xmlEscape,
@@ -15,6 +16,17 @@ import {
   PT_PER_MM,
 } from "../src/lib/lbx.ts";
 import type { Page } from "../src/lib/label.ts";
+
+test('thermal dithering preserves black, white and gray dot coverage', () => {
+  for (const [gray, expected] of [[0, 16], [64, 12], [128, 8], [192, 4], [255, 0]]) {
+    const pixels = new Uint8Array(16 * 4);
+    for (let i = 0; i < pixels.length; i += 4) pixels.set([gray, gray, gray, 255], i);
+    ditherToInk(pixels, 4);
+    const ink = Array.from(pixels).filter((v, i) => i % 4 === 0 && v === 0).length;
+    assert.equal(ink, expected, `gray ${gray} must have ${expected}/16 ink, not a black silhouette`);
+  }
+});
+
 
 // ---------------------------------------------------------------- zip reader
 interface Entry {

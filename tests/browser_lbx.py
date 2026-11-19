@@ -38,7 +38,7 @@ def main():
             assert image[:2] == b'BM'
             assert b'\x00\x00\x00' in image[54:], 'Expected visible black drawing pixels'
             ET.fromstring(archive.read('prop.xml'))
-        page.get_by_role('radio', name='A4 sheet', exact=True).filter(visible=True).first.click()
+        page.get_by_label('Export layout', exact=True).select_option('a4')
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export PDF').filter(visible=True).first.click()
         assert event.value.suggested_filename.endswith('.pdf')

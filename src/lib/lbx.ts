@@ -648,7 +648,7 @@ export interface RasterOptions {
   dpi?: number;
   /** Hard pixel budget per sheet, so a huge page cannot allocate GBs. */
   maxPixels?: number;
-  /** Luma below this becomes solid ink (keeps hairline strokes at low dpi). */
+  /** Optional hard threshold; by default ordered dithering preserves shading. */
   inkThreshold?: number;
 }
 
@@ -667,7 +667,7 @@ export interface Raster {
 export function renderPaths(page: Page, opts: RasterOptions = {}): Raster {
   const dpi = opts.dpi ?? 360;
   const maxPixels = opts.maxPixels ?? 12_000_000;
-  const threshold = opts.inkThreshold ?? 200;
+  const threshold = opts.inkThreshold;
   const doc = (globalThis as { document?: Document }).document;
   if (!doc) throw new Error("renderPaths requires a DOM (browser) environment");
 
@@ -675,9 +675,11 @@ export function renderPaths(page: Page, opts: RasterOptions = {}): Raster {
   const pageH = Math.max(0.1, page.h);
   let pxPerMM = dpi / 25.4;
   const budget = Math.sqrt(maxPixels / (pageW * pageH));
-  pxPerMM = Math.min(pxPerMM, budget, 8192 / Math.max(pageW, pageH));
-  const width = Math.max(1, Math.min(8192, Math.round(pageW * pxPerMM)));
-  const height = Math.max(1, Math.min(8192, Math.round(pageH * pxPerMM)));
+  pxPerMM = Math.min(pxPerMM, budget, 32760 / Math.max(pageW, pageH));
+  // Never silently shrink a long tape strip until its drawing becomes unreadable.
+  if (pxPerMM < 180 / 25.4) throw new Error('Tape strip is too large to export clearly. Use shorter strips or separate labels.');
+  const width = Math.max(1, Math.min(32760, Math.round(pageW * pxPerMM)));
+  const height = Math.max(1, Math.min(32760, Math.round(pageH * pxPerMM)));
   const sx = width / pageW;
   const sy = height / pageH;
 
@@ -702,12 +704,12 @@ export function renderPaths(page: Page, opts: RasterOptions = {}): Raster {
     });
     if (p.closed) ctx.closePath();
     if (p.fill !== null) {
-      const v = Math.round((1 - Math.max(0, Math.min(1, p.fill))) * 255);
+      const v = Math.round(Math.max(0, Math.min(1, p.fill)) * 255);
       ctx.fillStyle = `rgb(${v},${v},${v})`;
       ctx.fill();
     }
     if (p.stroke !== null) {
-      const v = Math.round((1 - Math.max(0, Math.min(1, p.stroke))) * 255);
+      const v = Math.round(Math.max(0, Math.min(1, p.stroke)) * 255);
       ctx.strokeStyle = `rgb(${v},${v},${v})`;
       ctx.lineWidth = Math.max(0.5, p.sw * (sx + sy) / 2);
       ctx.setLineDash(p.dash ? [p.dash[0] * sx, Math.max(0.5, p.dash[1] * sx)] : []);
@@ -719,20 +721,22 @@ export function renderPaths(page: Page, opts: RasterOptions = {}): Raster {
   const img = ctx.getImageData(0, 0, width, height);
   const rgba = new Uint8Array(img.data.length);
   rgba.set(img.data);
-  thresholdToInk(rgba, threshold);
+  ditherToInk(rgba, width, threshold);
   return { width, height, rgba, pxPerMM };
 }
 
-/** Collapse to 2-tone ink so P-touch's own BINARY mono pass is a no-op. */
-function thresholdToInk(rgba: Uint8Array, threshold: number): void {
-  const lut = new Uint8Array(256);
-  for (let i = 0; i < 256; i++) {
-    const inked = i < threshold;
-    lut[i] = inked ? 0 : 255;
-  }
+/** Thermal printers use black dots: preserve gray as ordered dot coverage.
+ * Endpoints remain exact: white faces stay white; black outlines stay black.
+ */
+export function ditherToInk(rgba: Uint8Array, width: number, threshold?: number): void {
+  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   for (let i = 0; i < rgba.length; i += 4) {
-    const luma = Math.round(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]);
-    const v = lut[luma];
+    const pixel = i / 4;
+    const x = pixel % width;
+    const y = Math.floor(pixel / width);
+    const luma = 0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2];
+    const cutoff = threshold ?? ((bayer[(y % 4) * 4 + (x % 4)] + 0.5) * 255 / 16);
+    const v = luma < cutoff ? 0 : 255;
     rgba[i] = v;
     rgba[i + 1] = v;
     rgba[i + 2] = v;

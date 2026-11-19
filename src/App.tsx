@@ -21,9 +21,13 @@ import { PARTS, PART_MAP, STARTER_SET, loadFullCatalog, ensureDrawing, hasDrawin
 import {
   DEFAULT_SETTINGS,
   TAPES,
+  STOCKS,
+  settingsForOutput,
+  effectiveLabelSize,
+  labelLength,
+  type Output,
   buildPages,
   drawingPrims,
-  labelLength,
   labelPrims,
   resolve,
   type QueueItem,
@@ -163,10 +167,13 @@ function PartThumb({ id, style }: { id: string; style: Settings["style"] }) {
 function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings; className?: string }) {
   const { partId, name, number } = r;
   const { status, retry } = useDrawing(partId);
-  const { len, prims } = useMemo(() => {
+  const { len, height, prims } = useMemo(() => {
     const res = { partId, name, number };
-    const l = labelLength(res, settings);
-    return { len: l, prims: status === 'ready' || !settings.showDrawing ? labelPrims(res, settings, l) : [] };
+    const localSettings = settingsForOutput(settings);
+    const size = settings.output === 'a4' || settings.output === 'letter'
+      ? { w: labelLength(res, settings), h: settings.tape }
+      : effectiveLabelSize(settings, res);
+    return { len: size.w, height: size.h, prims: status === 'ready' || !settings.showDrawing ? labelPrims(res, localSettings, size.w) : [] };
   }, [partId, name, number, settings, status]);
   if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching vector drawing for {number}. Turn off “Drawing” in label settings to export a text-only label.</p>;
   if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing unavailable — retry' : 'Loading accurate part drawing…'}</button>;
@@ -174,7 +181,7 @@ function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings;
     <PrimsSvg
       prims={prims}
       w={len}
-      h={settings.tape}
+      h={height}
       className={cn("block bg-white", className)}
       title={`${r.name} ${r.number}`}
     />
@@ -297,7 +304,11 @@ export default function App() {
   const previewItem: QueueItem =
     queue.find((q) => q.uid === previewUid) ?? queue[queue.length - 1] ?? { uid: "sample", partId: "3001", qty: 1 };
   const previewResolved = resolve(previewItem);
-  const previewLen = labelLength(previewResolved, settings);
+  const previewSize = settings.output === 'a4' || settings.output === 'letter'
+    ? { w: labelLength(previewResolved, settings), h: settings.tape }
+    : effectiveLabelSize(settings, previewResolved);
+  const previewLen = previewSize.w;
+  const stock = settings.output in STOCKS ? STOCKS[settings.output as keyof typeof STOCKS] : undefined;
 
   const pages = useMemo(() => (printing ? buildPages(queue, settings) : []), [printing, queue, settings]);
 
@@ -466,6 +477,7 @@ export default function App() {
 
   const settingsPanel = (
     <div className="space-y-4">
+      {!stock && <>
       <Field label="Tape width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
         <Seg<TapeWidth>
           value={settings.tape}
@@ -504,8 +516,10 @@ export default function App() {
           />
         </div>
       </Field>
+      </>}
+      {stock && <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600"><b>{stock.name}</b><p className="mt-1">{stock.w} × {stock.h} mm · {settings.output === 'avery4150' ? 'one die-cut label per PDF page' : `${stock.cols! * stock.rows!} labels per US Letter sheet`}</p></div>}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Drawing">
+        <Field label="Part Drawing">
           <Seg
             value={settings.style}
             onChange={(v) => set("style", v)}
@@ -539,22 +553,23 @@ export default function App() {
         />
       </Field>
       <div className="grid grid-cols-2 gap-x-5 rounded-xl bg-zinc-50 px-3 py-1.5">
-        <Toggle label="Drawing" checked={settings.showDrawing} onChange={(v) => set("showDrawing", v)} />
+        <Toggle label="Part Drawing" checked={settings.showDrawing} onChange={(v) => set("showDrawing", v)} />
         <Toggle label="Part name" checked={settings.showName} onChange={(v) => set("showName", v)} />
         <Toggle label="Part number" checked={settings.showNumber} onChange={(v) => set("showNumber", v)} />
         <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
       </div>
       <Field label="Export layout">
-        <Seg
-          value={settings.output}
-          onChange={(v) => set("output", v)}
-          options={[
-            { value: "tape", label: "P-touch tape" },
-            { value: "a4", label: "A4 sheet" },
-            { value: "letter", label: "Letter" },
-          ]}
-        />
+        <select aria-label="Export layout" value={settings.output} onChange={(e) => set('output', e.target.value as Output)} className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
+          <option value="tape">Brother P-touch tape · LBX</option>
+          <option value="a4">A4 sheet · PDF</option>
+          <option value="letter">Letter sheet · PDF</option>
+          <option value="avery5167">Avery 5167 · small · 80 per sheet · PDF</option>
+          <option value="avery5260">Avery 5260 · large · 30 per sheet · PDF</option>
+          <option value="avery4150">Avery 4150 · direct thermal roll · PDF</option>
+        </select>
       </Field>
+      {settings.output === 'tape' && <Field label="Tape print layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate tabs' }, { value: 'continuous', label: 'Single tape line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>}
+      {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
       <div className="rounded-xl border border-zinc-200 bg-white">
         <button
           type="button"
@@ -573,7 +588,7 @@ export default function App() {
               {tapeInfo.printable} mm printable band.
             </li>
             <li>
-              Choose <b>P-touch tape</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor; each label copy has its own tab.
+              Choose <b>P-touch tape</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor. Select Separate tabs or Single tape line to place all copies in one strip.
             </li>
             <li>
               In P-touch Editor, select your actual printer and {settings.tape} mm tape. Check label length, margins and cutter settings before printing. The document uses a PT-P710BT preset; change it for other printers or tape wider than 24 mm.
@@ -711,7 +726,7 @@ export default function App() {
             <div className="mb-2 flex items-baseline justify-between">
               <h2 className="text-[15px] font-semibold">Preview</h2>
               <span className="text-[12px] tabular-nums text-zinc-500">
-                {settings.tape} × {previewLen} mm
+                {previewSize.h} × {Number(previewLen.toFixed(3))} mm
               </span>
             </div>
             <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-5 py-8">
@@ -722,7 +737,7 @@ export default function App() {
                 </div>
               </div>
               <p className="relative mt-4 text-center text-[11.5px] text-white/50">
-                {queue.length ? previewResolved.name : "Sample label · add parts to start"} · {settings.tape} mm tape
+                {queue.length ? previewResolved.name : "Sample label · add parts to start"} · {stock ? stock.name : `${settings.tape} mm tape`}
               </p>
             </div>
           </div>
