@@ -717,7 +717,7 @@ export default function App() {
             <span className={cn("text-[11px] font-medium leading-tight", !isTileProfile(settings.output) ? "text-primary" : "text-zinc-700")}>
               More…
             </span>
-            <span className="text-[10px] leading-tight text-zinc-500">More Options</span>
+            <span className="text-[10px] leading-tight text-zinc-500">Print Profiles</span>
           </button>
         </div>
         {(!isTileProfile(settings.output) || showOtherProfiles) && (
@@ -1183,14 +1183,14 @@ export default function App() {
           {previewSize.h} × {Number(previewLen.toFixed(3))} mm
         </span>
       </div>
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-4 py-4 lg:px-5 lg:py-8">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-4 py-4 lg:px-2.5 lg:py-5">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
         <div className="relative mx-auto flex justify-center">
           <div className="w-full max-w-[260px] overflow-hidden rounded-[3px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/10 sm:max-w-[340px] lg:max-w-full">
-            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[24dvh] w-full" />
+            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[30dvh] w-full" />
           </div>
         </div>
-        <p className="relative mt-3 text-center text-[11.5px] text-white/50 lg:mt-4">
+        <p className="relative mt-3 text-center text-[11.5px] text-white/50 lg:mt-3">
           {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
         </p>
       </div>
@@ -1198,23 +1198,24 @@ export default function App() {
   );
 
   const mobilePreviewCard = (
-    <div className="flex items-center gap-3">
-      <div className="relative w-[132px] shrink-0 overflow-hidden rounded-lg bg-gradient-to-br from-zinc-800 to-zinc-950 px-2 py-1.5">
-        <div className="mx-auto w-full overflow-hidden rounded-[2px] shadow-[0_3px_10px_rgba(0,0,0,0.45)] ring-1 ring-black/10">
-          <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-m`} r={previewResolved} settings={displaySettings} className="h-auto w-full" />
+    <div className="rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-3 pb-3 pt-2.5">
+      <div className="relative overflow-hidden rounded-xl">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
+        <div className="relative flex justify-center">
+          <div className="w-full overflow-hidden rounded-[3px] shadow-[0_6px_18px_rgba(0,0,0,0.45)] ring-1 ring-black/10">
+            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-m`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[24dvh] w-full" />
+          </div>
         </div>
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <h2 className="text-[12px] font-semibold text-zinc-700">Preview</h2>
-          <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
-            {previewSize.h} × {Number(previewLen.toFixed(3))} mm
-          </span>
-        </div>
-        <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-zinc-500">
-          {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
-        </p>
+      <div className="mt-2.5 flex items-baseline justify-between gap-2 px-0.5">
+        <h2 className="text-[13px] font-semibold text-white">Preview</h2>
+        <span className="shrink-0 text-[11.5px] tabular-nums text-white/60">
+          {previewSize.h} × {Number(previewLen.toFixed(3))} mm
+        </span>
       </div>
+      <p className="mt-0.5 truncate px-0.5 text-[11.5px] leading-snug text-white/50">
+        {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
+      </p>
     </div>
   );
 
