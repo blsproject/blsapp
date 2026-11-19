@@ -30,7 +30,81 @@ export const TAPES: { w: TapeWidth; printable: number; hint: string }[] = [
 ];
 
 export type DrawStyle = "shaded" | "line";
-export type Output = "tape" | "a4" | "letter";
+export type SheetOutput = "a4" | "letter";
+export type StockId = "avery5167" | "avery5260" | "avery4150";
+export type Output = "tape" | SheetOutput | StockId;
+
+/** Physical label stock. All sizes/margins in millimetres. */
+export interface Stock {
+  name: string;
+  w: number;
+  h: number;
+  /** Sheet grid. Absent for continuous roll stock. */
+  cols?: number;
+  rows?: number;
+  pageW?: number;
+  pageH?: number;
+  /** Top-left of the first label (mm). */
+  x0?: number;
+  y0?: number;
+  /** Column/row pitch, i.e. label size + gap (mm). */
+  dx?: number;
+  dy?: number;
+  /** One page per label copy (direct thermal roll). */
+  roll?: boolean;
+}
+
+const inch = (v: number) => Math.round(v * 25.4 * 1e9) / 1e9;
+
+/**
+ * Precise Avery layouts. Grid numbers measured from Avery's own template
+ * artwork (72 dpi "m" coordinates of the label outline paths):
+ *  - 5167: https://www.avery.com/templates/5167 (U-0093-01.pdf, 80 labels,
+ *    outline x 21.6, 169.2, 316.8, 464.4 pt; rows 756..72 pt step 36) →
+ *    left 0.3in, top 0.5in, pitch 2.05in × 0.5in.
+ *  - 5260: https://www.avery.com/templates/5260 (U-0087-01.pdf, 30 labels,
+ *    outline x 13.5, 211.5, 409.5 pt; rows 756..108 pt step 72) →
+ *    left 0.1875in, top 0.5in, pitch 2.75in × 1in.
+ * Both grids are symmetric on US Letter: 2*margin + n*w + (n-1)*gap = 8.5in
+ * horizontally and 11in vertically (no row gaps).
+ *  - 4150: https://www.avery.com/templates/4150, 1-1/8in × 3-1/2in roll.
+ */
+export const STOCKS: Record<StockId, Stock> = {
+  avery5167: {
+    name: "Avery 5167 · 1¾ × ½ in · 80/sheet",
+    w: inch(1.75),
+    h: inch(0.5),
+    cols: 4,
+    rows: 20,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.3),
+    y0: inch(0.5),
+    dx: inch(2.05),
+    dy: inch(0.5),
+  },
+  avery5260: {
+    name: "Avery 5260 · 2⅝ × 1 in · 30/sheet",
+    w: inch(2.625),
+    h: inch(1),
+    cols: 3,
+    rows: 10,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.1875),
+    y0: inch(0.5),
+    dx: inch(2.75),
+    dy: inch(1),
+  },
+  avery4150: {
+    name: "Avery 4150 · 3½ × 1⅛ in roll",
+    w: inch(3.5),
+    h: inch(1.125),
+    roll: true,
+  },
+};
+
+export type TapeLayout = "separate" | "continuous";
 
 export interface Settings {
   tape: TapeWidth;
@@ -44,6 +118,8 @@ export interface Settings {
   border: boolean;
   textScale: number;
   output: Output;
+  /** Tape only: one sheet per label, or a single continuous strip. */
+  tapeLayout: TapeLayout;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -58,7 +134,12 @@ export const DEFAULT_SETTINGS: Settings = {
   border: false,
   textScale: 1,
   output: "tape",
+  tapeLayout: "separate",
 };
+
+export function stockOf(output: Output): Stock | null {
+  return output === "avery5167" || output === "avery5260" || output === "avery4150" ? STOCKS[output] : null;
+}
 
 export interface QueueItem {
   uid: string;
@@ -182,12 +263,39 @@ export function roundRect(x: number, y: number, w: number, h: number, r: number)
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 function geom(s: Settings) {
-  const ph = TAPES.find((t) => t.w === s.tape)?.printable ?? s.tape * 0.75;
-  const y0 = (s.tape - ph) / 2;
+  const known = TAPES.find((t) => t.w === s.tape);
+  // Recognised tape widths use the printer's printable band. Any other value
+  // (stock labels injected via `settingsForOutput`) is a physical label height
+  // and only needs a 1 mm safe inset on each edge.
+  const ph = known ? known.printable : Math.max(1, s.tape - 2);
+  const y0 = known ? (s.tape - ph) / 2 : 1;
   const pad = clamp(ph * 0.07, 0.35, 1.6);
   const padX = Math.max(1.2, pad * 1.4);
   const ih = ph - pad * 2;
   return { ph, y0, pad, padX, ih, lineW: clamp(ph * 0.022, 0.1, 0.32) };
+}
+
+/**
+ * Local label settings for the selected output.
+ *
+ * Tape/A4/Letter pass through unchanged so the user's tape + length choices
+ * survive switching to a stock and back. Avery stocks resolve to a fixed
+ * physical label box: `length` becomes the stock width and `tape` the stock
+ * height (geometry treats unknown heights as label media).
+ */
+export function settingsForOutput(s: Settings): Settings {
+  const stock = stockOf(s.output);
+  if (!stock) return s;
+  return { ...s, tape: stock.h as TapeWidth, lengthMode: "fixed", length: stock.w };
+}
+
+/** Media size of one label for the current output (mm). */
+export function effectiveLabelSize(s: Settings, r?: Resolved): { w: number; h: number } {
+  const stock = stockOf(s.output);
+  if (stock) return { w: stock.w, h: stock.h };
+  if (s.output === "tape") return { w: r ? labelLength(r, s) : s.lengthMode === "fixed" ? s.length : 0, h: s.tape };
+  const sheet = SHEETS[s.output as SheetOutput];
+  return { w: sheet.w, h: sheet.h };
 }
 
 function textParts(r: Resolved, s: Settings) {
@@ -221,7 +329,8 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   const prims: Prim[] = [];
   const top = g.y0 + g.pad;
   if (s.border) {
-    const inset = Math.min(0.35, g.pad * 0.5);
+    // Precut stock labels need the same 1 mm safe inset as their content.
+    const inset = stockOf(s.output) ? 1 : Math.min(0.35, g.pad * 0.5);
     prims.push({
       t: "path",
       pts: roundRect(inset + 0.2, g.y0 + inset, length - inset * 2 - 0.4, g.ph - inset * 2, Math.min(g.ph * 0.14, 2)),
@@ -262,7 +371,19 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
       lines = [ellipsize(primary, tw, P, true)];
       if (secondary) S = Math.min(Smax, P * 0.82);
     }
-    const blockH = P * 0.72 + (lines.length - 1) * P * 1.08 + (secondary ? S * 1.4 : 0);
+    // Vertical extent includes the secondary line's descender, so the block
+    // keeps >=1 mm inset inside small stock labels.
+    const extent = (p: number, sec: number) =>
+      p * 0.72 + (lines.length - 1) * p * 1.08 + (secondary ? sec * 1.4 + sec * 0.25 : 0);
+    let blockH = extent(P, S);
+    // Hard fit: with large textScale the block can exceed the printable band.
+    // Scale both sizes (never re-wrap, so the lines still fit horizontally).
+    if (blockH > g.ih) {
+      const f = g.ih / blockH;
+      P *= f;
+      S *= f;
+      blockH = extent(P, S);
+    }
     let base = g.y0 + g.ph / 2 - blockH / 2 + P * 0.72;
     for (const line of lines) {
       prims.push({ t: "text", x: textX, y: base, size: P, bold: true, text: line, gray: 0 });
@@ -285,18 +406,80 @@ export function expand(items: QueueItem[]): Resolved[] {
   return out;
 }
 
-const SHEETS = { a4: { w: 210, h: 297 }, letter: { w: 215.9, h: 279.4 } };
+const SHEETS: Record<SheetOutput, { w: number; h: number }> = {
+  a4: { w: 210, h: 297 },
+  letter: { w: 215.9, h: 279.4 },
+};
 
-export function buildPages(items: QueueItem[], s: Settings): Page[] {
+/** Brother P-touch practical continuous strip limit (mm). */
+export const MAX_TAPE_STRIP = 1000;
+/** Gap between separate labels on a continuous strip (mm). */
+export const TAPE_GAP = 3;
+
+/**
+ * Concatenate independent tape labels into one continuous strip: same height,
+ * exact per-label length, 3 mm clear gap, quantities preserved. No border or
+ * cut guides are added — only primitives the caller already produced.
+ */
+export function composeTapePages(pages: Page[]): Page[] {
+  if (pages.length === 0) return [];
+  const h = pages[0].h;
+  if (pages.some((p) => Math.abs(p.h - h) > 1e-6)) throw new Error("composeTapePages: all labels must share one height");
+  const total = pages.reduce((sum, p) => sum + p.w, 0) + TAPE_GAP * (pages.length - 1);
+  if (total > MAX_TAPE_STRIP) {
+    throw new Error(
+      `Continuous tape strip would be ${Math.round(total)} mm, over the ${MAX_TAPE_STRIP} mm limit for P-touch tape. ` +
+        "Reduce the label quantity, shorten labels, or export one label per sheet (Tape layout: separate).",
+    );
+  }
+  const prims: Prim[] = [];
+  let x = 0;
+  for (const page of pages) {
+    for (const p of page.prims) {
+      prims.push(
+        p.t === "text" ? { ...p, x: p.x + x } : { ...p, pts: p.pts.map(([px, py]) => [px + x, py] as V2) },
+      );
+    }
+    x += page.w + TAPE_GAP;
+  }
+  return [{ w: total, h, prims }];
+}
+
+function sheetPage(stock: Stock, labels: Resolved[], s: Settings): Page {
+  const prims: Prim[] = [];
+  labels.forEach((r, i) => {
+    const x = (stock.x0 ?? 0) + (i % (stock.cols ?? 1)) * (stock.dx ?? stock.w);
+    const y = (stock.y0 ?? 0) + Math.floor(i / (stock.cols ?? 1)) * (stock.dy ?? stock.h);
+    prims.push(...labelPrims(r, s, stock.w, x, y));
+  });
+  return { w: stock.pageW ?? SHEETS.letter.w, h: stock.pageH ?? SHEETS.letter.h, prims };
+}
+
+export function buildPages(items: QueueItem[], settings: Settings): Page[] {
+  const s = settingsForOutput(settings);
   const labels = expand(items);
   if (s.output === "tape") {
-    return labels.map((r) => {
+    const pages = labels.map((r) => {
       const len = labelLength(r, s);
       return { w: len, h: s.tape, prims: labelPrims(r, s, len) };
     });
+    return s.tapeLayout === "continuous" ? composeTapePages(pages) : pages;
   }
-  const sheet = SHEETS[s.output];
-  const len = Math.min(sheet.w - 20, labels.reduce((m, r) => Math.max(m, labelLength(r, s)), 14));
+
+  const stock = stockOf(s.output);
+  if (stock) {
+    // Precut stock: labels are placed but never outlined — no cut guides.
+    if (stock.roll) {
+      return labels.map((r) => ({ w: stock.w, h: stock.h, prims: labelPrims(r, s, stock.w) }));
+    }
+    const per = (stock.cols ?? 1) * (stock.rows ?? 1);
+    const pages: Page[] = [];
+    for (let p = 0; p < labels.length; p += per) pages.push(sheetPage(stock, labels.slice(p, p + per), s));
+    return pages;
+  }
+
+  const sheet = SHEETS[s.output as SheetOutput];
+  const len = Math.min(sheet.w - 20, labels.reduce((m, r) => Math.max(m, labelLength(r, settings)), 14));
   const margin = 10;
   const gap = 3;
   const cols = Math.max(1, Math.floor((sheet.w - margin * 2 + gap) / (len + gap)));
