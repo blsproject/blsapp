@@ -126,6 +126,9 @@ export interface Settings {
   style: DrawStyle;
   /** `style: "color"` base colour, `#rrggbb`. */
   drawingColor: string;
+  shadeColor: string;
+  lineColor: string;
+  borderColor: string;
   emphasis: "name" | "number";
   showDrawing: boolean;
   showName: boolean;
@@ -135,7 +138,7 @@ export interface Settings {
   border: boolean;
   borderStyle: "solid" | "dotted" | "dashed" | "double";
   showQr: boolean;
-  qrPlacement: "left" | "right";
+  qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
   elementSizes: ElementSizes;
   output: Output;
@@ -157,6 +160,9 @@ export const DEFAULT_SETTINGS: Settings = {
   length: 42,
   style: "shaded",
   drawingColor: DEFAULT_PART_COLOR,
+  shadeColor: DEFAULT_PART_COLOR,
+  lineColor: "#000000",
+  borderColor: "#000000",
   emphasis: "name",
   showDrawing: true,
   showName: true,
@@ -328,6 +334,7 @@ export function drawingPrims(
   lineW: number,
   style: DrawStyle,
   color: string = DEFAULT_PART_COLOR,
+  tint = false,
 ): Prim[] {
   const base = parseHexColor(color);
   const d = getDrawing(partId);
@@ -356,6 +363,15 @@ export function drawingPrims(
       if (stroke !== null && fill !== null && Math.abs(stroke - fill) < 1e-9) {
         strokeRgb = shadeColor(base, stroke);
       }
+    }
+    if (tint && style === "shaded" && sh.face) {
+      if (fill !== null) fillRgb = shadeColor(base, fill);
+      if (stroke !== null && sh.fill !== null && Math.abs(stroke - sh.fill) < 1e-9) strokeRgb = shadeColor(base, stroke);
+    } else if (tint && style === "line") {
+      // White paper stays white; tint only the visible linework/shadows.
+      const ink = (gray: number): Rgb => base.map((v) => gray + (1 - gray) * v) as Rgb;
+      if (fill !== null && fill < 0.999) fillRgb = ink(fill);
+      if (stroke !== null && stroke < 0.999) strokeRgb = ink(stroke);
     }
     const prim: Prim = {
       t: "path",
@@ -400,9 +416,14 @@ function geom(s: Settings) {
   const ph = known ? known.printable : Math.max(1, s.tape - 2);
   const y0 = known ? (s.tape - ph) / 2 : 1;
   const pad = clamp(ph * 0.07, 0.35, 1.6);
-  const padX = Math.max(1.2, pad * 1.4);
-  const ih = ph - pad * 2;
-  return { ph, y0, pad, padX, ih, lineW: clamp(ph * 0.022, 0.1, 0.32) };
+  const lineW = clamp(ph * 0.022, 0.1, 0.32);
+  const inset = stockOf(s.output) ? 1 : Math.min(0.35, pad * 0.5);
+  // Keep all content inside the innermost border, including double borders.
+  const clearance = s.border ? inset + lineW * 0.55 + (s.borderStyle === "double" ? lineW * 2.75 : 0) + 0.2 : 0;
+  const safePad = Math.max(pad, clearance);
+  const padX = Math.max(1.2, pad * 1.4, s.border ? clearance + 0.2 : 0);
+  const ih = ph - safePad * 2;
+  return { ph, y0, pad: safePad, padX, ih, lineW };
 }
 
 /**
@@ -494,7 +515,7 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   const size = s.showSize ? split.size : "";
   const number = s.showNumber ? r.number.trim() : "";
   if (!name && !size && !number) return [];
-  const emphName = s.emphasis === "name";
+  const emphName = s.showName && (!s.showNumber || s.emphasis === "name");
   const base = {
     name: ih * TEXT_SCALE.name[sizes.name],
     size: ih * TEXT_SCALE.size[sizes.size],
@@ -561,7 +582,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   const top = g.y0 + g.pad;
   if (s.border) {
     // Precut stock labels need the same 1 mm safe inset as their content.
-    const inset = stockOf(s.output) ? 1 : Math.min(0.35, g.pad * 0.5);
+    const inset = stockOf(s.output) ? 1 : Math.min(0.35, clamp(g.ph * 0.07, 0.35, 1.6) * 0.5);
     const sw = g.lineW * 1.1;
     const border = (extra: number): Prim => ({
       t: "path",
@@ -570,6 +591,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
       fill: null,
       stroke: 0,
       sw,
+      ...(!isThermalOutput(s.output) ? { strokeRgb: parseHexColor(s.borderColor ?? "#000000") } : {}),
       ...(s.borderStyle === "dotted" ? { dash: [sw, sw * 2.2] as [number, number] }
         : s.borderStyle === "dashed" ? { dash: [sw * 6, sw * 3] as [number, number] } : {}),
     });
@@ -581,17 +603,24 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   const qrGap = s.showQr ? Math.min(Math.max(0.8, g.ih * 0.12), (length - 2 * g.padX) * 0.06) : 0;
   const qrSpace = qrSide + qrGap;
   const qrLeft = s.qrPlacement === "left";
+  const qrCenter = s.qrPlacement === "center";
   const contentX = g.padX + (qrLeft ? qrSpace : 0);
-  const contentEnd = length - g.padX - (!qrLeft ? qrSpace : 0);
-  if (s.showQr) prims.push(...qrPrims(r.number, qrLeft ? g.padX : length - g.padX - qrSide, top + (g.ih - qrSide) / 2, qrSide));
+  const contentEnd = length - g.padX - (s.showQr && s.qrPlacement === "right" ? qrSpace : 0);
   let textX = contentX;
   if (s.showDrawing) {
     const d = DRAWING_SCALE[elementSizesOf(s).drawing];
     const imgW = drawingWidth(s, g.ih, length - qrSpace, g.padX);
     const imgH = g.ih * d.h;
-    const style = isThermalOutput(s.output) && s.style === "color" ? "shaded" : s.style;
-    prims.push(...drawingPrims(r.partId, { x: contentX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, s.drawingColor));
+    const thermal = isThermalOutput(s.output);
+    const style = thermal && s.style === "color" ? "shaded" : s.style;
+    const color = style === "line" ? s.lineColor ?? "#000000" : style === "shaded" ? s.shadeColor ?? DEFAULT_PART_COLOR : s.drawingColor;
+    prims.push(...drawingPrims(r.partId, { x: contentX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, color, !thermal));
     textX = contentX + imgW + Math.min(g.ih * 0.2, (contentEnd - contentX) * 0.1);
+  }
+  if (s.showQr) {
+    const qrX = qrLeft ? g.padX : qrCenter ? textX : length - g.padX - qrSide;
+    prims.push(...qrPrims(r.number, qrX, top + (g.ih - qrSide) / 2, qrSide));
+    if (qrCenter) textX += qrSpace;
   }
   const tw = Math.max(0.1, contentEnd - textX);
   const rows = layoutText(r, s, tw, g.ih, g.ph);

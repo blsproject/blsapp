@@ -37,11 +37,11 @@ def main():
         assert 'Brother' not in page.title()
         expect(page.get_by_role('heading', name=re.compile(r'^Labels to Print'))).to_be_visible()
         expect(page.get_by_role('heading', name='Label Settings', exact=True)).to_be_visible()
-        for name in ['Part Name', 'Part Number', 'Part Drawing', 'Border']:
+        for name in ['Type', 'Part Number', 'Artwork', 'Border']:
             expect(page.get_by_role('switch', name=name, exact=True)).to_be_visible()
         expect(page.get_by_role('radio', name='Line Art', exact=True)).to_be_visible()
 
-        output = page.get_by_label('Export Layout', exact=True)
+        output = page.get_by_label('Select a Print Profile', exact=True)
         values = output.locator('option').evaluate_all('o => o.map(x => x.value)')
         assert values == ['tape', 'avery5167', 'avery5260', 'avery4150', 'a4', 'letter'], values
 
@@ -52,9 +52,9 @@ def main():
         output.select_option('a4')
         expect(help_btn).to_have_count(0)
 
-        picker = page.get_by_label('Part Color', exact=True)
-        expect(picker).to_have_count(0)
-        page.get_by_role('radio', name='Full Color', exact=True).click()
+        picker = page.get_by_label('Artwork Color Custom', exact=True)
+        expect(picker).to_be_visible()
+        page.get_by_role('radio', name='Color', exact=True).click()
         expect(picker).to_have_value('#a0a5a9')
 
         page.get_by_role('textbox', name='Search Parts').fill('3001')
@@ -70,11 +70,11 @@ def main():
         assert re.search(rb'[\d.]+ [\d.]+ [\d.]+ rg', pdf), 'PDF lacks RGB fill'
 
         page.reload()
-        expect(page.get_by_label('Part Color', exact=True)).to_have_value('#d01012')
+        expect(page.get_by_label('Artwork Color Custom', exact=True)).to_have_value('#d01012')
 
-        page.get_by_label('Export Layout', exact=True).select_option('tape')
+        page.get_by_label('Select a Print Profile', exact=True).select_option('tape')
         expect(page.get_by_role('button', name='Printing on a Brother P-touch')).to_be_visible()
-        expect(page.get_by_role('radio', name='Full Color', exact=True)).to_be_disabled()
+        expect(page.get_by_role('radio', name='Color', exact=True)).to_be_disabled()
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
         assert Path(event.value.path()).read_bytes()[:2] == b'PK'
@@ -87,18 +87,18 @@ def main():
           localStorage.removeItem('brick-label-studio.color-default.v2');
         }''')
         page.reload()
-        expect(page.get_by_label('Part Color', exact=True)).to_have_value('#a0a5a9')
+        expect(page.get_by_label('Artwork Color Custom', exact=True)).to_have_value('#a0a5a9')
         # A black chosen after the migration is respected.
-        page.get_by_label('Part Color', exact=True).fill('#000000')
+        page.get_by_label('Artwork Color Custom', exact=True).fill('#000000')
         page.wait_for_timeout(200)
         page.reload()
-        expect(page.get_by_label('Part Color', exact=True)).to_have_value('#000000')
-        expect(page.get_by_role('button', name='Reset to Light Grey')).to_be_visible()
+        expect(page.get_by_label('Artwork Color Custom', exact=True)).to_have_value('#000000')
+        expect(page.get_by_role('button', name='Reset', exact=True)).to_be_visible()
 
         page.set_viewport_size({'width': 390, 'height': 844})
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Mobile overflow'
         assert not errors, errors
-        print('PASS: Title Case, header, Labels to Print, export order, conditional help, Full Color picker/preview/PDF/persistence, LBX')
+        print('PASS: Title Case, header, Labels to Print, export order, conditional help, Color picker/preview/PDF/persistence, LBX')
         browser.close()
 
 

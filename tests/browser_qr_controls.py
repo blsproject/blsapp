@@ -17,7 +17,7 @@ def main():
         page.reload()
         expect(page.get_by_text('Print. Peel. Sort. Build. Printable Brick Labels.',exact=True)).to_be_visible()
         assert page.get_by_role('button',name='Print',exact=True).count()==0
-        expect(page.get_by_role('radio',name='Full Color',exact=True)).to_be_disabled()
+        expect(page.get_by_role('radio',name='Color',exact=True)).to_be_disabled()
         page.get_by_role('textbox',name='Search Parts').fill('3001')
         page.get_by_role('button',name='Add Brick 2×4 (3001) to labels',exact=True).click()
         aside=page.locator('aside')
@@ -55,17 +55,17 @@ def main():
         page.add_script_tag(url='/node_modules/jsqr/dist/jsQR.js')
         decoded=page.evaluate('(im) => jsQR(new Uint8ClampedArray(im.pixels), im.w, im.h)?.data', {'pixels':pixels,'w':x1-x0,'h':y1-y0})
         assert decoded=='https://www.bricklink.com/v2/search.page?q=3001', decoded
-        output=page.get_by_role('combobox',name='Export Layout')
+        output=page.get_by_role('combobox',name='Select a Print Profile')
         output.select_option('avery4150')
-        expect(page.get_by_role('radio',name='Full Color',exact=True)).to_be_disabled()
+        expect(page.get_by_role('radio',name='Color',exact=True)).to_be_disabled()
         output.select_option('a4')
-        page.get_by_role('radio',name='Full Color',exact=True).click()
-        expect(page.get_by_label('Part Color',exact=True)).to_be_visible()
+        page.get_by_role('radio',name='Color',exact=True).click()
+        expect(page.get_by_label('Artwork Color Custom',exact=True)).to_be_visible()
         output.select_option('tape')
         expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
-        expect(page.get_by_label('Part Color',exact=True)).not_to_be_visible()
+        expect(page.get_by_label('Artwork Color Custom',exact=True)).not_to_be_visible()
         output.select_option('a4')
-        expect(page.get_by_role('radio',name='Full Color',exact=True)).to_be_checked()
+        expect(page.get_by_role('radio',name='Color',exact=True)).to_be_checked()
         with page.expect_download() as result:
             page.get_by_role('button',name='Export PDF',exact=True).first.click()
         with open(result.value.path(),'rb') as f:

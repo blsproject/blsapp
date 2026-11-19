@@ -32,7 +32,7 @@ def main():
         add = page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True)
         add.click()
         add.click()
-        expect(page.get_by_role('switch', name='Part Drawing', exact=True)).to_be_visible()
+        expect(page.get_by_role('switch', name='Artwork', exact=True)).to_be_visible()
         page.get_by_role('radio', name='Single Tape Line', exact=True).click()
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
@@ -42,7 +42,7 @@ def main():
             assert len([e for e in root.findall('.//pt:data', NS) if e.text == '3001']) == 2
             paper = root.find('.//s:paper', NS)
             assert abs(float(paper.attrib['height'][:-2]) - 87*72/25.4) < .01
-        output = page.get_by_label('Export Layout', exact=True)
+        output = page.get_by_label('Select a Print Profile', exact=True)
         for stock, expected_size in [('avery5167', (612, 792)), ('avery5260', (612, 792)), ('avery4150', (252, 81))]:
             output.select_option(stock)
             with page.expect_download(timeout=30000) as event:
@@ -54,7 +54,7 @@ def main():
         page.set_viewport_size({'width':390,'height':844})
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Mobile overflow'
         assert not errors, errors
-        print('PASS: black/white/gray/line pixel checks; single-line LBX quantities; all Avery PDF sizes; Part Drawing; mobile; no runtime errors')
+        print('PASS: black/white/gray/line pixel checks; single-line LBX quantities; all Avery PDF sizes; Artwork; mobile; no runtime errors')
         browser.close()
 
 

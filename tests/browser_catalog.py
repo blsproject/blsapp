@@ -15,7 +15,7 @@ def main():
         page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
-        page.get_by_label('Export Layout', exact=True).select_option('a4')
+        page.get_by_label('Select a Print Profile', exact=True).select_option('a4')
         expect(page.get_by_role('status')).to_contain_text('Rebrickable + LDraw', timeout=60000)
         assert page.get_by_label('Part category').locator('option').count() > 60
         expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()
@@ -39,11 +39,11 @@ def main():
         unmatched = page.get_by_role('button', name='Add Sticker Sheet for Set 663-1 (003381) to labels', exact=True)
         expect(unmatched).to_be_visible(timeout=30000)
         expect(unmatched).to_contain_text('Text-Only Label Available')
-        page.get_by_role('checkbox', name='Only parts with vector drawings').check()
+        page.get_by_role('checkbox', name='Only Parts With Artwork').check()
         expect(unmatched).not_to_be_visible()
-        page.get_by_role('checkbox', name='Only parts with vector drawings').uncheck()
+        page.get_by_role('checkbox', name='Only Parts With Artwork').uncheck()
         unmatched.click()
-        page.get_by_role('switch', name='Part Drawing', exact=True).filter(visible=True).first.click()
+        page.get_by_role('switch', name='Artwork', exact=True).filter(visible=True).first.click()
         with page.expect_download(timeout=60000):
             page.get_by_role('button', name='Export PDF').filter(visible=True).first.click()
         page.set_viewport_size({'width': 390, 'height': 844})

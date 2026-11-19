@@ -1,4 +1,4 @@
-"""Label element toggles (Part Name / Size / Number / Drawing) and Small/Medium/Large sizes."""
+"""Label element toggles (Type / Size / Part Number / Artwork) and Small/Medium/Large sizes."""
 import os
 from playwright.sync_api import sync_playwright, expect
 
@@ -24,7 +24,7 @@ def main():
         page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
         page.wait_for_timeout(400)
 
-        for name in ['Part Drawing', 'Part Name', 'Part Size', 'Part Number']:
+        for name in ['Artwork', 'Type', 'Size', 'Part Number']:
             expect(page.get_by_role('switch', name=name, exact=True)).to_be_checked()
             group = page.get_by_role('radiogroup', name=f'{name} Size', exact=True)
             expect(group.get_by_role('radio', name='Medium', exact=True)).to_be_checked()
@@ -32,14 +32,14 @@ def main():
         texts = [t['text'] for t in preview_texts(page)]
         assert texts == ['Brick', '2 x 4', '3001'], texts
 
-        page.get_by_role('switch', name='Part Name', exact=True).click()
+        page.get_by_role('switch', name='Type', exact=True).click()
         page.wait_for_timeout(200)
         texts = [t['text'] for t in preview_texts(page)]
-        assert texts == ['2 x 4', '3001'], texts
-        expect(page.get_by_role('radiogroup', name='Part Name Size', exact=True).get_by_role('radio', name='Large')).to_be_disabled()
+        assert texts == ['3001', '2 x 4'], texts
+        expect(page.get_by_role('radiogroup', name='Type Size', exact=True).get_by_role('radio', name='Large')).to_be_disabled()
 
         before = {t['text']: t['size'] for t in preview_texts(page)}
-        size_group = page.get_by_role('radiogroup', name='Part Size Size', exact=True)
+        size_group = page.get_by_role('radiogroup', name='Size Size', exact=True)
         size_group.get_by_role('radio', name='Small', exact=True).click()
         page.wait_for_timeout(200)
         after = {t['text']: t['size'] for t in preview_texts(page)}
@@ -50,14 +50,14 @@ def main():
         assert large['2 x 4'] >= before['2 x 4'], (before, large)
 
         page.reload()
-        expect(page.get_by_role('switch', name='Part Name', exact=True)).not_to_be_checked()
-        expect(page.get_by_role('radiogroup', name='Part Size Size', exact=True).get_by_role('radio', name='Large')).to_be_checked()
+        expect(page.get_by_role('switch', name='Type', exact=True)).not_to_be_checked()
+        expect(page.get_by_role('radiogroup', name='Size Size', exact=True).get_by_role('radio', name='Large')).to_be_checked()
 
         page.set_viewport_size({'width': 390, 'height': 844})
         page.get_by_role('radio', name='Labels to Print').click()
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Mobile overflow'
         assert not errors, errors
-        print('PASS: element toggles, Part Name off keeps Part Size, S/M/L sizing, persistence, mobile')
+        print('PASS: element toggles, Type off keeps Size, S/M/L sizing, persistence, mobile')
         browser.close()
 
 

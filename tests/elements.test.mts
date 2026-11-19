@@ -39,7 +39,7 @@ test("splitPartName separates element name and stud dimensions", () => {
 
 test("Part Name can be hidden while Part Size stays", () => {
   const out = texts(labelPrims(brick, noDrawing({ showName: false }), 42)).map((t) => t.text);
-  assert.deepEqual(out, ["2 x 4", "3001"]);
+  assert.deepEqual(out, ["3001", "2 x 4"]);
   const noSize = texts(labelPrims(brick, noDrawing({ showSize: false }), 42)).map((t) => t.text);
   assert.deepEqual(noSize, ["Brick", "3001"]);
   const all = texts(labelPrims(brick, noDrawing(), 42)).map((t) => t.text);
