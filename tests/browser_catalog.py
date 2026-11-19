@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from ui_helpers import select_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +16,7 @@ def main():
         page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
-        page.get_by_label('Select a Print Profile', exact=True).select_option('a4')
+        select_profile(page, 'a4')
         expect(page.get_by_role('status')).to_contain_text('Rebrickable + LDraw', timeout=60000)
         assert page.get_by_label('Part category').locator('option').count() > 60
         expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()

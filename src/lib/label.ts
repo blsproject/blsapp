@@ -21,7 +21,17 @@ export type Prim =
       /** Full-colour stroke. Renderers prefer this over the grayscale `stroke`. */
       strokeRgb?: Rgb;
     }
-  | { t: "text"; x: number; y: number; size: number; bold: boolean; text: string; gray: number };
+  | {
+      t: "text";
+      x: number;
+      y: number;
+      size: number;
+      bold: boolean;
+      text: string;
+      gray: number;
+      /** Full-colour ink. Renderers prefer this over the gray text tone. */
+      rgb?: Rgb;
+    };
 
 export interface Page {
   w: number;
@@ -41,7 +51,18 @@ export const TAPES: { w: TapeWidth; printable: number; hint: string }[] = [
 
 export type DrawStyle = "shaded" | "line" | "color";
 export type SheetOutput = "a4" | "letter";
-export type StockId = "avery5167" | "avery5260" | "avery4150";
+export type StockId =
+  | "avery5167"
+  | "avery5195"
+  | "avery5366"
+  | "avery5160"
+  | "avery5260"
+  | "avery5161"
+  | "avery5162"
+  | "avery5163"
+  | "avery5164"
+  | "avery5126"
+  | "avery4150";
 export type Output = "tape" | SheetOutput | StockId;
 
 /** Physical label stock. All sizes/margins in millimetres. */
@@ -78,6 +99,10 @@ const inch = (v: number) => Math.round(v * 25.4 * 1e9) / 1e9;
  * Both grids are symmetric on US Letter: 2*margin + n*w + (n-1)*gap = 8.5in
  * horizontally and 11in vertically (no row gaps).
  *  - 4150: https://www.avery.com/templates/4150, 1-1/8in × 3-1/2in roll.
+ *
+ * Every other grid (5195, 5366, 5160, 5161, 5162, 5163, 5164, 5126) is taken
+ * from the gLabels US-Letter Avery template set, which encodes each sheet as
+ * nx × ny with an x0/y0 origin and a dx/dy pitch in inches.
  */
 export const STOCKS: Record<StockId, Stock> = {
   avery5167: {
@@ -93,6 +118,45 @@ export const STOCKS: Record<StockId, Stock> = {
     dx: inch(2.05),
     dy: inch(0.5),
   },
+  avery5195: {
+    name: "Avery 5195 · 1¾ × ⅔ in · 60/sheet",
+    w: inch(1.75),
+    h: inch(2 / 3),
+    cols: 4,
+    rows: 15,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.297),
+    y0: inch(0.531),
+    dx: inch(2.031),
+    dy: inch(2 / 3),
+  },
+  avery5366: {
+    name: "Avery 5366 · 3⁷⁄₁₆ × ⅔ in · 30/sheet",
+    w: inch(3.4375),
+    h: inch(2 / 3),
+    cols: 2,
+    rows: 15,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.53125),
+    y0: inch(0.5),
+    dx: inch(4),
+    dy: inch(2 / 3),
+  },
+  avery5160: {
+    name: "Avery 5160 · 2⅝ × 1 in · 30/sheet",
+    w: inch(2.625),
+    h: inch(1),
+    cols: 3,
+    rows: 10,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.1875),
+    y0: inch(0.5),
+    dx: inch(2.75),
+    dy: inch(1),
+  },
   avery5260: {
     name: "Avery 5260 · 2⅝ × 1 in · 30/sheet",
     w: inch(2.625),
@@ -106,6 +170,71 @@ export const STOCKS: Record<StockId, Stock> = {
     dx: inch(2.75),
     dy: inch(1),
   },
+  avery5161: {
+    name: "Avery 5161 · 4 × 1 in · 20/sheet",
+    w: inch(4),
+    h: inch(1),
+    cols: 2,
+    rows: 10,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.15625),
+    y0: inch(0.5),
+    dx: inch(4.1875),
+    dy: inch(1),
+  },
+  avery5162: {
+    name: "Avery 5162 · 4 × 1⅓ in · 14/sheet",
+    w: inch(4),
+    h: inch(4 / 3),
+    cols: 2,
+    rows: 7,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.15625),
+    y0: inch(0.833333333),
+    dx: inch(4.1875),
+    dy: inch(4 / 3),
+  },
+  avery5163: {
+    name: "Avery 5163 · 4 × 2 in · 10/sheet",
+    w: inch(4),
+    h: inch(2),
+    cols: 2,
+    rows: 5,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.1625),
+    y0: inch(0.5),
+    dx: inch(4.1875),
+    dy: inch(2),
+  },
+  avery5164: {
+    name: "Avery 5164 · 4 × 3⅓ in · 6/sheet",
+    w: inch(4),
+    h: inch(10 / 3),
+    cols: 2,
+    rows: 3,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: inch(0.15625),
+    y0: inch(0.5),
+    dx: inch(4.1875),
+    dy: inch(10 / 3),
+  },
+  avery5126: {
+    name: "Avery 5126 · 8½ × 5½ in · 2/sheet",
+    w: inch(8.5),
+    h: inch(5.5),
+    cols: 1,
+    rows: 2,
+    pageW: 215.9,
+    pageH: 279.4,
+    x0: 0,
+    y0: 0,
+    dx: inch(8.5),
+    dy: inch(5.5),
+  },
   avery4150: {
     name: "Avery 4150 · 3½ × 1⅛ in roll",
     w: inch(3.5),
@@ -113,6 +242,8 @@ export const STOCKS: Record<StockId, Stock> = {
     roll: true,
   },
 };
+
+export const STOCK_IDS = Object.keys(STOCKS) as StockId[];
 
 export type TapeLayout = "separate" | "continuous";
 
@@ -129,6 +260,11 @@ export interface Settings {
   shadeColor: string;
   lineColor: string;
   borderColor: string;
+  /** Apply `textColor` to the label text instead of the default black ink. */
+  customTextColor: boolean;
+  textColor: string;
+  /** QR module colour. Background stays white so the code keeps its contrast. */
+  qrColor: string;
   emphasis: "name" | "size" | "number";
   typePlacement: "left" | "right";
   showDrawing: boolean;
@@ -138,6 +274,7 @@ export interface Settings {
   showNumber: boolean;
   border: boolean;
   borderStyle: "solid" | "dotted" | "dashed" | "double";
+  borderCorners: "square" | "rounded";
   showQr: boolean;
   qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
@@ -164,6 +301,9 @@ export const DEFAULT_SETTINGS: Settings = {
   shadeColor: DEFAULT_PART_COLOR,
   lineColor: "#000000",
   borderColor: "#000000",
+  customTextColor: false,
+  textColor: "#000000",
+  qrColor: "#000000",
   emphasis: "name",
   typePlacement: "left",
   showDrawing: true,
@@ -172,6 +312,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showNumber: true,
   border: false,
   borderStyle: "solid",
+  borderCorners: "square",
   showQr: false,
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
@@ -201,14 +342,21 @@ export function bricklinkQr(partNumber: string) {
   return code;
 }
 
-/** Square QR with the required four-module quiet zone, shared by SVG/PDF/LBX. */
-export function qrPrims(partNumber: string, x: number, y: number, side: number): Prim[] {
+/**
+ * Square QR with the required four-module quiet zone, shared by SVG/PDF/LBX.
+ *
+ * The paper stays white and only the dark modules take `color`, so contrast
+ * for scanners is preserved. Thermal output rasterizes the ink in one colour.
+ */
+export function qrPrims(partNumber: string, x: number, y: number, side: number, color?: string): Prim[] {
   const code = bricklinkQr(partNumber);
   const n = code.getModuleCount();
   const cell = side / (n + 8);
-  const rect = (rx: number, ry: number, w: number, h: number, fill: number): Prim => ({
+  const ink = color ? parseHexColor(color) : null;
+  const rect = (rx: number, ry: number, w: number, h: number, fill: number, inkRgb?: Rgb | null): Prim => ({
     t: "path", pts: [[rx, ry], [rx + w, ry], [rx + w, ry + h], [rx, ry + h]],
     closed: true, fill, stroke: null, sw: 0, crisp: true,
+    ...(inkRgb ? { fillRgb: inkRgb } : {}),
   });
   const out: Prim[] = [rect(x, y, side, side, 1)];
   for (let row = 0; row < n; row++) {
@@ -216,14 +364,14 @@ export function qrPrims(partNumber: string, x: number, y: number, side: number):
       if (!code.isDark(row, col)) continue;
       const start = col;
       while (col + 1 < n && code.isDark(row, col + 1)) col++;
-      out.push(rect(x + (start + 4) * cell, y + (row + 4) * cell, (col - start + 1) * cell, cell, 0));
+      out.push(rect(x + (start + 4) * cell, y + (row + 4) * cell, (col - start + 1) * cell, cell, 0, ink));
     }
   }
   return out;
 }
 
 export function stockOf(output: Output): Stock | null {
-  return output === "avery5167" || output === "avery5260" || output === "avery4150" ? STOCKS[output] : null;
+  return output in STOCKS ? STOCKS[output as StockId] : null;
 }
 
 export interface QueueItem {
@@ -388,6 +536,15 @@ export function drawingPrims(
     out.push(prim);
   }
   return out;
+}
+
+export function rectPath(x: number, y: number, w: number, h: number): V2[] {
+  return [
+    [x, y],
+    [x + w, y],
+    [x + w, y + h],
+    [x, y + h],
+  ];
 }
 
 export function roundRect(x: number, y: number, w: number, h: number, r: number): V2[] {
@@ -596,9 +753,14 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     // Precut stock labels need the same 1 mm safe inset as their content.
     const inset = stockOf(s.output) ? 1 : Math.min(0.35, clamp(g.ph * 0.07, 0.35, 1.6) * 0.5);
     const sw = g.lineW * 1.1;
+    const square = s.borderCorners === "square";
+    // Equal corner rounding on both axes, so a wide label never looks elliptical.
+    const radius = Math.max(0.1, Math.min(g.ph * 0.14, 2));
     const border = (extra: number): Prim => ({
       t: "path",
-      pts: roundRect(inset + 0.2 + extra, g.y0 + inset + extra, length - inset * 2 - 0.4 - extra * 2, g.ph - inset * 2 - extra * 2, Math.max(0.1, Math.min(g.ph * 0.14, 2) - extra)),
+      pts: square
+        ? rectPath(inset + 0.2 + extra, g.y0 + inset + extra, length - inset * 2 - 0.4 - extra * 2, g.ph - inset * 2 - extra * 2)
+        : roundRect(inset + 0.2 + extra, g.y0 + inset + extra, length - inset * 2 - 0.4 - extra * 2, g.ph - inset * 2 - extra * 2, Math.max(0.1, radius - extra)),
       closed: true,
       fill: null,
       stroke: 0,
@@ -631,11 +793,15 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   }
   if (s.showQr) {
     const qrX = qrLeft ? g.padX : qrCenter ? textX : length - g.padX - qrSide;
-    prims.push(...qrPrims(r.number, qrX, top + (g.ih - qrSide) / 2, qrSide));
+    // Thermal output is single-ink: keep QR modules pure black there.
+    const qrColor = isThermalOutput(s.output) ? undefined : s.qrColor ?? "#000000";
+    prims.push(...qrPrims(r.number, qrX, top + (g.ih - qrSide) / 2, qrSide, qrColor));
     if (qrCenter) textX += qrSpace;
   }
   const tw = Math.max(0.1, contentEnd - textX);
   const rows = layoutText(r, s, tw, g.ih, g.ph);
+  // Optional custom ink for every text element; black stays the default.
+  const textRgb = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
   if (rows.length) {
     let base = g.y0 + g.ph / 2 - blockExtent(rows) / 2 + rowSize(rows[0]) * 0.72;
     rows.forEach((row, i) => {
@@ -643,7 +809,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
       let x = textX;
       row.forEach((sg, j) => {
         if (j) x += sg.size * ROW_GAP;
-        prims.push({ t: "text", x, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray });
+        prims.push({ t: "text", x, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray, ...(textRgb ? { rgb: textRgb } : {}) });
         x += textWidth(sg.text, sg.size, sg.bold);
       });
     });

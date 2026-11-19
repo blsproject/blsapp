@@ -42,8 +42,8 @@ import {
 import { pagesToPdf } from "@/lib/pdf";
 import { pagesToLbx } from "@/lib/lbx";
 import { PrimsSvg } from "@/components/PrimsSvg";
+import { PRINT_PROFILES, OTHER_PROFILE_GROUPS, PrintProfileThumb, isTileProfile } from "@/components/PrintProfileThumb";
 import { ColorField } from "@/components/ColorField";
-import { PRINT_PROFILES, PrintProfileThumb } from "@/components/PrintProfileThumb";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
@@ -99,11 +99,18 @@ const newUid = () => `${Date.now().toString(36)}-${(uidCounter++).toString(36)}`
 const norm = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/°/g, "");
 
 type BorderStyle = Settings["borderStyle"];
+type BorderCorners = Settings["borderCorners"];
 type QrPlacement = "left" | "center" | "right";
 type Emphasis = Settings["emphasis"];
 type TypePlacement = Settings["typePlacement"];
 type InkSettings = Settings;
-type LabelExtras = { borderStyle: BorderStyle; showQr: boolean; qrPlacement: QrPlacement };
+type LabelExtras = {
+  borderStyle: BorderStyle;
+  borderCorners: BorderCorners;
+  showQr: boolean;
+  qrPlacement: QrPlacement;
+  customTextColor: boolean;
+};
 
 const SHADE_DEFAULT = DEFAULT_SETTINGS.shadeColor ?? "#ffffff";
 const LINE_DEFAULT = "#000000";
@@ -349,6 +356,7 @@ export default function App() {
   const [mobileTab, setMobileTab] = useState<"catalog" | "labels">("catalog");
   const [showHelp, setShowHelp] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [showOtherProfiles, setShowOtherProfiles] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const flashTimer = useRef<number | undefined>(undefined);
   const downloadRef = useRef<HTMLAnchorElement>(null);
@@ -365,9 +373,11 @@ export default function App() {
   }, [queue]);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings((s) => ({ ...s, [k]: v }));
-  /** Ink fields are added to Settings by the renderer; write them without widening the public type. */
-  const setInk = (k: "drawingColor" | "shadeColor" | "lineColor" | "borderColor", v: string) =>
-    setSettings((s) => ({ ...s, [k]: v }) as Settings);
+  /** Ink fields live on Settings; write them through one narrow helper. */
+  const setInk = (
+    k: "drawingColor" | "shadeColor" | "lineColor" | "borderColor" | "textColor" | "qrColor",
+    v: string,
+  ) => setSettings((s) => ({ ...s, [k]: v }) as Settings);
   const sizes = elementSizesOf(settings);
   const setSize = (k: keyof ElementSizes, v: ElementSize) =>
     setSettings((s) => ({ ...s, elementSizes: { ...elementSizesOf(s), [k]: v } }));
@@ -450,7 +460,7 @@ export default function App() {
     [settings, isThermal],
   );
   const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }) as Settings);
-  const { borderStyle, showQr, qrPlacement } = settings;
+  const { borderStyle, borderCorners, showQr, qrPlacement, customTextColor } = settings;
 
   // Ink colours: each artwork style owns its own colour, so switching styles
   // never silently discards a choice. Thermal output hides all of them.
@@ -461,6 +471,8 @@ export default function App() {
     artworkColorKey === "drawingColor" ? DEFAULT_SETTINGS.drawingColor : artworkColorKey === "lineColor" ? LINE_DEFAULT : SHADE_DEFAULT;
   const artworkColor = ink[artworkColorKey] ?? artworkColorDefault;
   const borderColor = ink.borderColor ?? BORDER_DEFAULT;
+  const qrColor = ink.qrColor ?? BORDER_DEFAULT;
+  const textColor = ink.textColor ?? BORDER_DEFAULT;
 
   // "Start With" only makes sense for elements that are actually shown; the control
   // keeps a real selection by falling back to the first element that is visible.
@@ -476,6 +488,8 @@ export default function App() {
     emphasisRaw;
   const typePlacement: TypePlacement = ink.typePlacement ?? "left";
   const placementLocked = !settings.showName || !settings.showSize;
+  /** The type/size line order only needs a control when the part number leads. */
+  const placementVisible = effectiveEmphasis === "number";
 
   const chooseEmphasis = (v: Emphasis) =>
     setSettings((s) => {
@@ -489,15 +503,21 @@ export default function App() {
     setSettings((s) => {
       const cur = s as InkSettings;
       const patch: Record<string, unknown> = { typePlacement: v };
-      // A chosen part number keeps the lead; otherwise placement decides the lead.
+      // Legacy settings may still lead with the size; move them onto the type line.
       if (cur.emphasis !== "number") patch.emphasis = v === "left" ? "name" : "size";
       return { ...s, ...patch } as unknown as Settings;
     });
   /** Selecting a single-ink profile starts in Line Art; Shaded stays selectable afterwards. */
-  const chooseOutput = (v: Output) =>
+  const chooseOutput = (v: Output) => {
     setSettings((s) =>
       s.output === v ? s : isThermalOutput(v) ? { ...s, output: v, style: "line" } : { ...s, output: v },
     );
+  };
+  /** A tile choice puts the profile list back behind "Other". */
+  const chooseTile = (v: Output) => {
+    chooseOutput(v);
+    setShowOtherProfiles(false);
+  };
 
   const exportFormat = settings.output === "tape" ? "LBX" : "PDF";
 
@@ -634,43 +654,81 @@ export default function App() {
         </div>
         <div role="group" aria-label="Print Profile Thumbnails" className="grid grid-cols-3 gap-1.5">
           {PRINT_PROFILES.map((p) => {
-            const active = p.id === settings.output;
+            const active = p.id === settings.output || Boolean(p.aliases?.includes(settings.output));
+            const label = active && p.id !== settings.output ? STOCKS[settings.output as keyof typeof STOCKS].name.split(" · ")[0] : p.name;
             return (
               <button
                 key={p.id}
                 type="button"
                 aria-pressed={active}
                 aria-label={`${p.name} · ${p.spec}`}
-                onClick={() => chooseOutput(p.id)}
+                onClick={() => chooseTile(p.id)}
                 className={cn(
                   "flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
                   active
-                    ? "border-primary/50 bg-primary/[0.06] ring-1 ring-primary/20"
-                    : "border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50",
+                    ? "border-primary/60 bg-primary/[0.07] ring-1 ring-primary/25"
+                    : "border-zinc-300 bg-white hover:border-zinc-400 hover:bg-zinc-50",
                 )}
               >
                 <PrintProfileThumb id={p.id} />
                 <span className={cn("text-[11px] font-medium leading-tight", active ? "text-primary" : "text-zinc-700")}>
-                  {p.name}
+                  {label}
                 </span>
                 <span className="text-[10px] leading-tight text-zinc-500">{p.spec}</span>
               </button>
             );
           })}
+          {/* Other holds every remaining stock: the dropdown only appears once it is chosen. */}
+          <button
+            type="button"
+            aria-pressed={!isTileProfile(settings.output)}
+            aria-expanded={showOtherProfiles}
+            aria-controls="other-print-profiles"
+            aria-label="Other Print Profiles"
+            onClick={() => setShowOtherProfiles(true)}
+            className={cn(
+              "flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+              !isTileProfile(settings.output)
+                ? "border-primary/60 bg-primary/[0.07] ring-1 ring-primary/25"
+                : "border-zinc-300 bg-white hover:border-zinc-400 hover:bg-zinc-50",
+            )}
+          >
+            <svg viewBox="0 0 44 32" className="h-8 w-11" aria-hidden="true" focusable="false">
+              <rect x="6" y="2" width="32" height="28" rx="1" strokeWidth={0.45} className="fill-white stroke-zinc-500" />
+              <rect x="9" y="7" width="26" height="4" rx="0.5" strokeWidth={0.25} className="fill-zinc-100 stroke-zinc-400" />
+              <rect x="9" y="14" width="26" height="4" rx="0.5" strokeWidth={0.25} className="fill-zinc-100 stroke-zinc-400" />
+              <rect x="9" y="21" width="26" height="4" rx="0.5" strokeWidth={0.25} className="fill-zinc-100 stroke-zinc-400" />
+            </svg>
+            <span className={cn("text-[11px] font-medium leading-tight", !isTileProfile(settings.output) ? "text-primary" : "text-zinc-700")}>
+              Other
+            </span>
+            <span className="text-[10px] leading-tight text-zinc-500">All Avery Stocks</span>
+          </button>
         </div>
-        <select
-          aria-label="Select a Print Profile"
-          value={settings.output}
-          onChange={(e) => chooseOutput(e.target.value as Output)}
-          className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-800 shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
-        >
-          <option value="tape">Brother P-touch Tape · LBX</option>
-          <option value="avery5167">Avery 5167 · Small · 80 per Sheet · PDF</option>
-          <option value="avery5260">Avery 5260 · Large · 30 per Sheet · PDF</option>
-          <option value="avery4150">Avery 4150 · Direct Thermal Roll · PDF</option>
-          <option value="a4">A4 Sheet · PDF</option>
-          <option value="letter">Letter Sheet · PDF</option>
-        </select>
+        {(!isTileProfile(settings.output) || showOtherProfiles) && (
+          <select
+            id="other-print-profiles"
+            aria-label="Select a Print Profile"
+            value={settings.output}
+            onChange={(e) => {
+              const v = e.target.value as Output;
+              chooseOutput(v);
+              // Picking a profile that has its own tile returns the list to "Other".
+              if (PRINT_PROFILES.some((p) => p.id === v)) setShowOtherProfiles(false);
+            }}
+            className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-800 shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
+          >
+            {OTHER_PROFILE_GROUPS.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.options.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.text}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        )}
       </div>
       {!stock && <>
       <Field label="Tape Width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
@@ -764,6 +822,16 @@ export default function App() {
                   { value: "double", label: "Double" },
                 ]}
               />
+              <div className="text-[12px] font-medium text-zinc-500">Corners</div>
+              <Seg<BorderCorners>
+                ariaLabel="Border Corners"
+                value={borderCorners}
+                onChange={(v) => setExtra({ borderCorners: v })}
+                options={[
+                  { value: "square", label: "Square" },
+                  { value: "rounded", label: "Rounded" },
+                ]}
+              />
               {!isThermal && (
                 <ColorField
                   label="Border Color"
@@ -788,9 +856,38 @@ export default function App() {
                     { value: "right", label: "Right" },
                   ]}
                 />
+                {!isThermal && (
+                  <ColorField
+                    label="QR Code Color"
+                    palette="qr"
+                    value={qrColor}
+                    onChange={(hex) => setInk("qrColor", hex)}
+                    defaultValue={BORDER_DEFAULT}
+                    note="Modules keep a white background. Light colours are hidden here because scanners need dark modules; stick to dark inks for reliable scans."
+                  />
+                )}
                 <p className="text-[11px] leading-relaxed text-zinc-500">
                   Tiny or short labels may not scan reliably. Use 18 mm tape or wider, increase label length if needed, and test-scan an actual-size print.
                 </p>
+              </div>
+            )}
+          </div>
+          <div className="border-t border-zinc-200/70 py-0.5">
+            <Toggle label="Custom Text Color" checked={customTextColor} onChange={(v) => setExtra({ customTextColor: v })} />
+            {customTextColor && (
+              <div className="space-y-1.5 pb-2.5">
+                {isThermal ? (
+                  <p className="text-[11px] leading-relaxed text-zinc-500">
+                    {settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so custom text color is unavailable.
+                  </p>
+                ) : (
+                  <ColorField
+                    label="Text Color"
+                    value={textColor}
+                    onChange={(hex) => setInk("textColor", hex)}
+                    defaultValue={BORDER_DEFAULT}
+                  />
+                )}
               </div>
             )}
           </div>
@@ -822,28 +919,30 @@ export default function App() {
           </p>
         )}
       </Field>
-      <Field
-        label="Part Type Placement"
-        aside={<span className="text-zinc-400">{typePlacement === "left" ? "Before Size" : "After Size"}</span>}
-      >
-        <Seg<TypePlacement>
-          ariaLabel="Part Type Placement"
-          value={typePlacement}
-          onChange={chooseTypePlacement}
-          disabled={placementLocked}
-          options={[
-            { value: "left", label: "Left", ariaLabel: "Part type before size" },
-            { value: "right", label: "Right", ariaLabel: "Part type after size" },
-          ]}
-        />
-        <p className="text-[11px] leading-relaxed text-zinc-500">
-          {placementLocked
-            ? "Turn on Part Type and Size in Label Elements to place the type before or after the size."
-            : typePlacement === "left"
-              ? "Part type leads, e.g. “Brick 2 x 4”."
-              : "Size leads, e.g. “2 x 4 Brick”."}
-        </p>
-      </Field>
+      {placementVisible && (
+        <Field
+          label="Part Type Placement"
+          aside={<span className="text-zinc-400">{typePlacement === "left" ? "Before Size" : "After Size"}</span>}
+        >
+          <Seg<TypePlacement>
+            ariaLabel="Part Type Placement"
+            value={typePlacement}
+            onChange={chooseTypePlacement}
+            disabled={placementLocked}
+            options={[
+              { value: "left", label: "Left", ariaLabel: "Part type before size" },
+              { value: "right", label: "Right", ariaLabel: "Part type after size" },
+            ]}
+          />
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            {placementLocked
+              ? "Turn on Type and Size in Label Elements to place the type before or after the size."
+              : typePlacement === "left"
+                ? "Part type leads, e.g. “Brick 2 x 4”."
+                : "Size leads, e.g. “2 x 4 Brick”."}
+          </p>
+        </Field>
+      )}
       {settings.output === 'tape' && <Field label="Tape Print Layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate Tabs' }, { value: 'continuous', label: 'Single Tape Line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>}
       {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
       {settings.output === 'tape' && <div className="rounded-xl border border-zinc-200 bg-white">

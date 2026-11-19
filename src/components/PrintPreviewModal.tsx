@@ -9,6 +9,7 @@ import {
   expand,
   labelLength,
   settingsForOutput,
+  stockOf,
   type Output,
   type Page,
   type QueueItem,
@@ -26,8 +27,9 @@ const mm = (v: number) => `${Number(v.toFixed(1))} mm`;
 
 /** Die-cut outlines for every cell of a precut sheet, empty cells included. */
 function stockOutlines(output: Output) {
-  if (output !== "avery5167" && output !== "avery5260") return null;
+  if (!(output in STOCKS)) return null;
   const stock = STOCKS[output as StockId];
+  if (stock.roll) return null;
   const cols = stock.cols ?? 1;
   const rows = stock.rows ?? 1;
   const cells: { x: number; y: number; w: number; h: number }[] = [];
@@ -94,7 +96,9 @@ function PreviewDialog({
   const dialogRef = useRef<HTMLDivElement>(null);
   const restoreRef = useRef<HTMLElement | null>(null);
 
-  const profile = PRINT_PROFILES.find((p) => p.id === settings.output);
+  const profile =
+    PRINT_PROFILES.find((p) => p.id === settings.output) ??
+    PRINT_PROFILES.find((p) => p.aliases?.includes(settings.output));
   const outlines = useMemo(() => stockOutlines(settings.output), [settings.output]);
 
   // Build the real export pages, exactly like Export does (drawings first).
@@ -174,7 +178,7 @@ function PreviewDialog({
   }, [go]);
 
   const onPage = page ? labelsOnPage(index, settings, queue, totalLabels) : 0;
-  const mediaLabel = profile ? `${profile.name} · ${profile.spec}` : settings.output;
+  const mediaLabel = stockOf(settings.output)?.name ?? (profile ? `${profile.name} · ${profile.spec}` : settings.output);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">

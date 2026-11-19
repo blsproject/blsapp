@@ -3,6 +3,7 @@ import os
 import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from ui_helpers import select_profile, profile_options
 
 
 def colored_fills(page):
@@ -41,15 +42,18 @@ def main():
             expect(page.get_by_role('switch', name=name, exact=True)).to_be_visible()
         expect(page.get_by_role('radio', name='Line Art', exact=True)).to_be_checked()
 
-        output = page.get_by_label('Select a Print Profile', exact=True)
-        values = output.locator('option').evaluate_all('o => o.map(x => x.value)')
-        assert values == ['tape', 'avery5167', 'avery5260', 'avery4150', 'a4', 'letter'], values
+        values = profile_options(page)
+        expected = {
+            'tape', 'avery5167', 'avery5195', 'avery5366', 'avery5160', 'avery5260',
+            'avery5161', 'avery5162', 'avery5163', 'avery5164', 'avery5126', 'a4', 'letter',
+        }
+        assert set(values) == expected and len(values) == len(expected), values
 
         help_btn = page.get_by_role('button', name='Printing on a Brother P-touch')
         expect(help_btn).to_be_visible()
-        output.select_option('avery5260')
+        select_profile(page, 'avery5260')
         expect(help_btn).to_have_count(0)
-        output.select_option('a4')
+        select_profile(page, 'a4')
         expect(help_btn).to_have_count(0)
 
         picker = page.get_by_label('Artwork Color Custom', exact=True)
@@ -72,7 +76,7 @@ def main():
         page.reload()
         expect(page.get_by_label('Artwork Color Custom', exact=True)).to_have_value('#d01012')
 
-        page.get_by_label('Select a Print Profile', exact=True).select_option('tape')
+        select_profile(page, 'tape')
         expect(page.get_by_role('button', name='Printing on a Brother P-touch')).to_be_visible()
         expect(page.get_by_role('radio', name='Color', exact=True)).to_be_disabled()
         with page.expect_download(timeout=30000) as event:

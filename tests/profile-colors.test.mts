@@ -15,11 +15,13 @@ test('artwork ink colors are independent and retained in PDF',async()=>{
     assert.match(pdf,/\brg\b|\bRG\b/);
   }
 });
-test('border color applies on supported media only and QR stays black',()=>{
+test('border color applies on supported media only and QR takes its own ink',()=>{
   for(const output of ['a4','avery5167','tape','avery4150'] as const){
-    const p=labelPrims(r,{...DEFAULT_SETTINGS,output,border:true,borderColor:'#ff0000',showQr:true},42).filter(p=>p.t==='path');
+    const p=labelPrims(r,{...DEFAULT_SETTINGS,output,border:true,borderColor:'#ff0000',showQr:true,qrColor:'#0055bf'},42).filter(p=>p.t==='path');
     assert.deepEqual(p[0].strokeRgb,output==='tape'||output==='avery4150'?undefined:parseHexColor('#ff0000'));
-    assert.ok(p.filter(p=>p.crisp).every(p=>!p.fillRgb&&!p.strokeRgb));
+    const thermal=output==='tape'||output==='avery4150';
+    assert.ok(p.filter(p=>p.crisp).every(p=>thermal?!p.fillRgb&&!p.strokeRgb:!p.strokeRgb),`QR ink on ${output}`);
+    if(!thermal) assert.ok(p.filter(p=>p.crisp&&p.fill===0).every(p=>p.fillRgb?.join()==='0,0.3333333333333333,0.7490196078431373'));
   }
 });
 test('Start With falls back to an enabled type or number',()=>{

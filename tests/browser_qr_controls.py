@@ -3,6 +3,7 @@ import struct
 import os
 import zipfile
 from playwright.sync_api import sync_playwright, expect
+from ui_helpers import select_profile
 
 
 def main():
@@ -55,18 +56,17 @@ def main():
         page.add_script_tag(url='/node_modules/jsqr/dist/jsQR.js')
         decoded=page.evaluate('(im) => jsQR(new Uint8ClampedArray(im.pixels), im.w, im.h)?.data', {'pixels':pixels,'w':x1-x0,'h':y1-y0})
         assert decoded=='https://www.bricklink.com/v2/search.page?q=3001', decoded
-        output=page.get_by_role('combobox',name='Select a Print Profile')
-        output.select_option('avery4150')
+        select_profile(page,'avery4150')
         expect(page.get_by_role('radio',name='Color',exact=True)).to_be_disabled()
-        output.select_option('a4')
+        select_profile(page,'a4')
         page.get_by_role('radio',name='Color',exact=True).click()
         expect(page.get_by_label('Artwork Color Custom',exact=True)).to_be_visible()
-        output.select_option('tape')
+        select_profile(page,'tape')
         expect(page.get_by_role('radio',name='Line Art',exact=True)).to_be_checked()
         expect(page.get_by_label('Artwork Color Custom',exact=True)).not_to_be_visible()
         # The reset to Line Art sticks when leaving a single-ink profile, and the
         # user can still choose Shaded (or Color) afterwards.
-        output.select_option('a4')
+        select_profile(page,'a4')
         expect(page.get_by_role('radio',name='Line Art',exact=True)).to_be_checked()
         page.get_by_role('radio',name='Shaded',exact=True).click()
         expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()

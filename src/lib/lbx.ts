@@ -389,6 +389,12 @@ function grayHex(gray: number): string {
   return `#${h}${h}${h}`;
 }
 
+/** LBX text ink: the RGB colour when the renderer supplied one, else the gray tone. */
+function rgbHex(c: readonly [number, number, number]): string {
+  const ch = (v: number) => Math.round(Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0)) * 255).toString(16).padStart(2, "0");
+  return `#${ch(c[0])}${ch(c[1])}${ch(c[2])}`;
+}
+
 function textObject(p: Extract<Prim, { t: "text" }>, index: number): string {
   const size = p.size * PT_PER_MM;
   const lines = p.text.split("\n");
@@ -399,7 +405,7 @@ function textObject(p: Extract<Prim, { t: "text" }>, index: number): string {
     Math.max(...lines.map((l) => estimateWidthPt(l, size))) + size * 0.35,
   );
   const height = lineH * lines.length;
-  const color = grayHex(p.gray);
+  const color = p.rgb ? rgbHex(p.rgb) : grayHex(p.gray);
   const weight = p.bold ? 700 : 400;
 
   const logFont = tag("text:logFont", {

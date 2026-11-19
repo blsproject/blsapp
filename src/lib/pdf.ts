@@ -24,7 +24,9 @@ function pdfString(text: string) {
 
 function primOps(p: Prim): string {
   if (p.t === "text") {
-    return `BT /${p.bold ? "F2" : "F1"} 1 Tf ${f(p.gray)} g ${f(p.size)} 0 0 ${f(-p.size)} ${f(p.x)} ${f(p.y)} Tm ${pdfString(p.text)} Tj ET\n`;
+    const clamp = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+    const ink = p.rgb ? `${f(clamp(p.rgb[0]))} ${f(clamp(p.rgb[1]))} ${f(clamp(p.rgb[2]))} rg ` : `${f(p.gray)} g `;
+    return `BT /${p.bold ? "F2" : "F1"} 1 Tf ${ink}${f(p.size)} 0 0 ${f(-p.size)} ${f(p.x)} ${f(p.y)} Tm ${pdfString(p.text)} Tj ET\n`;
   }
   if (p.pts.length < 2 || (p.fill === null && p.stroke === null)) return "";
   const clamp = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);

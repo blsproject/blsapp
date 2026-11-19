@@ -6,6 +6,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from ui_helpers import select_profile
 
 NS = {'s': 'http://schemas.brother.info/ptouch/2007/lbx/style', 'pt': 'http://schemas.brother.info/ptouch/2007/lbx/main'}
 
@@ -42,9 +43,8 @@ def main():
             assert len([e for e in root.findall('.//pt:data', NS) if e.text == '3001']) == 2
             paper = root.find('.//s:paper', NS)
             assert abs(float(paper.attrib['height'][:-2]) - 87*72/25.4) < .01
-        output = page.get_by_label('Select a Print Profile', exact=True)
         for stock, expected_size in [('avery5167', (612, 792)), ('avery5260', (612, 792)), ('avery4150', (252, 81))]:
-            output.select_option(stock)
+            select_profile(page, stock)
             with page.expect_download(timeout=30000) as event:
                 page.get_by_role('button', name='Export PDF').filter(visible=True).first.click()
             data = Path(event.value.path()).read_bytes()

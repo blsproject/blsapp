@@ -5,6 +5,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
+from ui_helpers import select_profile
 
 
 def main():
@@ -38,7 +39,7 @@ def main():
             assert image[:2] == b'BM'
             assert b'\x00\x00\x00' in image[54:], 'Expected visible black drawing pixels'
             ET.fromstring(archive.read('prop.xml'))
-        page.get_by_label('Select a Print Profile', exact=True).select_option('a4')
+        select_profile(page, 'a4')
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export PDF').filter(visible=True).first.click()
         assert event.value.suggested_filename.endswith('.pdf')

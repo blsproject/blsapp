@@ -1,6 +1,7 @@
 """Print profiles, true media preview, ink palettes and mobile tab pinning."""
 import os
 from playwright.sync_api import sync_playwright, expect
+from ui_helpers import select_profile
 
 
 def main():
@@ -13,13 +14,12 @@ def main():
         page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT','3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
-        profile=page.get_by_role('combobox',name='Select a Print Profile')
         page.get_by_role('textbox',name='Search Parts').fill('3001')
         page.get_by_role('button',name='Add Brick 2×4 (3001) to labels',exact=True).click()
         # Repeat the same label 99 times to exercise a full sheet and overflow page.
         page.evaluate('''() => {const k='brick-label-studio.queue.v1';const q=JSON.parse(localStorage.getItem(k));q[0].qty=99;localStorage.setItem(k,JSON.stringify(q));}''')
         page.reload()
-        profile.select_option('avery5167')
+        select_profile(page,'avery5167')
         preview=page.get_by_role('button',name='Print Preview',exact=True).first
         preview.click()
         dialog=page.get_by_role('dialog',name='Print Preview')
@@ -49,12 +49,12 @@ def main():
         page.get_by_role('radiogroup',name='QR Code Placement').get_by_role('radio',name='Center',exact=True).click()
         page.get_by_role('switch',name='Border',exact=True).click()
         page.get_by_role('radiogroup',name='Border Style').get_by_role('radio',name='Double',exact=True).click()
-        page.get_by_role('group',name='Border Color Presets').get_by_role('button',name='Red #c91a09',exact=True).click()
+        page.get_by_role('group',name='Border Color Presets').get_by_role('button',name='Bright Red #c91a09',exact=True).click()
         page.get_by_role('radio',name='Line Art',exact=True).click()
-        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name='Blue #0055bf',exact=True).click()
+        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name='Bright Blue #0055bf',exact=True).click()
         expect(page.get_by_label('Artwork Color Hex',exact=True)).to_have_value('#0055bf')
         page.get_by_role('radio',name='Shaded',exact=True).click()
-        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name='Green #237841',exact=True).click()
+        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name='Dark Green #184632',exact=True).click()
         page.get_by_role('radio',name='Line Art',exact=True).click()
         expect(page.get_by_label('Artwork Color Hex',exact=True)).to_have_value('#0055bf')
         with page.expect_download() as result:
@@ -62,10 +62,10 @@ def main():
         with open(result.value.path(),'rb') as f:
             pdf=f.read()
         assert b' RG' in pdf
-        profile.select_option('avery4150')
+        select_profile(page,'avery4150')
         expect(page.get_by_label('Border Color Hex',exact=True)).not_to_be_visible()
         expect(page.get_by_label('Artwork Color Hex',exact=True)).not_to_be_visible()
-        profile.select_option('avery5260')
+        select_profile(page,'avery5260')
         page.get_by_role('button',name='Print Preview',exact=True).first.click()
         expect(dialog.get_by_text('Page 1 of 4',exact=True)).to_be_visible()
         assert dialog.locator('rect[stroke-dasharray]').count()==30
@@ -78,7 +78,7 @@ def main():
         preview_heading=page.get_by_role('heading',name='Preview',exact=True).filter(visible=True)
         expect(preview_heading).to_be_visible()
         assert 88 <= preview_heading.bounding_box()['y'] < 180
-        expect(page.get_by_role('group',name='Border Color Presets').get_by_text('Light Grey',exact=True)).to_be_visible()
+        expect(page.get_by_role('group',name='Border Color Presets').get_by_text('Light Bluish Gray',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert not errors, errors
         print('PASS: Avery sheet outlines/counts/pages, preview focus/close, Start With disabling, center QR, style colors/PDF, thermal hiding, mobile tab pinning and named colors')
