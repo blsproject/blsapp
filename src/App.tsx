@@ -747,7 +747,7 @@ export default function App() {
       </div>
       {/* Tape width/length only apply to P-touch tape; sheets and Avery stocks have fixed layouts. */}
       {settings.output === "tape" && <>
-      <Field label="Tape Width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
+      <Field label="Tape Width (mm)" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
         <Seg<TapeWidth>
           value={settings.tape}
           onChange={(v) => set("tape", v)}
