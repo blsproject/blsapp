@@ -298,7 +298,12 @@ function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: s
   return <PrimsSvg prims={prims} w={100} h={74} className="h-full w-full" title={PART_MAP.get(id)?.name} />;
 }
 
-function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings; className?: string }) {
+/**
+ * `nested` marks a LabelSvg rendered inside another interactive element (the queue
+ * row's preview button). Status messages then use phrasing-only, non-interactive
+ * markup, since <button>/<p> may not appear inside a <button>.
+ */
+function LabelSvg({ r, settings, className, nested = false }: { r: Resolved; settings: Settings; className?: string; nested?: boolean }) {
   const { partId, name, number } = r;
   const { status, retry } = useDrawing(partId);
   const { len, height, prims } = useMemo(() => {
@@ -309,6 +314,8 @@ function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings;
       : effectiveLabelSize(settings, res);
     return { len: size.w, height: size.h, prims: status === 'ready' || !settings.showDrawing ? labelPrims(res, localSettings, size.w) : [] };
   }, [partId, name, number, settings, status]);
+  if (nested && settings.showDrawing && !drawingAvailable(partId)) return <span className="flex h-11 items-center justify-center px-2 text-[11px] text-zinc-500">No Artwork · Text-Only Available</span>;
+  if (nested && settings.showDrawing && status !== 'ready') return <span className="flex h-11 items-center justify-center px-2 text-[11px] text-zinc-500">{status === 'error' ? 'Drawing Unavailable · Open to Retry' : 'Loading Artwork…'}</span>;
   if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching artwork for {number}. Turn off “Artwork” in Customize Your Labels to export a text-only label.</p>;
   if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing Unavailable — Retry' : 'Loading Artwork…'}</button>;
   return (
@@ -1013,7 +1020,7 @@ export default function App() {
                   className="min-w-0 flex-1 overflow-hidden rounded-md border border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
                   aria-label={`Preview ${r.name}`}
                 >
-                  <LabelSvg key={`${r.partId}-${catalogVersion}`} r={r} settings={displaySettings} className="h-11 w-full" />
+                  <LabelSvg key={`${r.partId}-${catalogVersion}`} r={r} settings={displaySettings} className="h-11 w-full" nested />
                 </button>
                 <div className="flex shrink-0 items-center rounded-lg bg-zinc-100">
                   <button
