@@ -35,7 +35,7 @@ def main():
         # They live in "Additional Options", below Start With and after the Label Elements rows.
         start_with = page.get_by_role("radiogroup", name="Start With")
         heading = page.get_by_text("Additional Options", exact=True)
-        part_number_row = page.get_by_role("switch", name="Part Number")
+        part_number_row = page.get_by_role("switch", name="Part Number", exact=True)
         assert y(part_number_row) < y(start_with) < y(heading) < y(text_color), "Additional Options below Start With"
 
         # Plural Type pluralizes the preview text.

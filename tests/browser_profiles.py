@@ -77,7 +77,9 @@ def main():
         page.get_by_label('Border Color Hex',exact=True).scroll_into_view_if_needed()
         preview_heading=page.get_by_role('heading',name='Preview',exact=True).filter(visible=True)
         expect(preview_heading).to_be_visible()
-        assert 88 <= preview_heading.bounding_box()['y'] < 180
+        card_top=preview_heading.locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]').bounding_box()['y']
+        assert 88 <= card_top < 180, card_top
+        assert preview_heading.bounding_box()['y'] < 844*0.4
         expect(page.get_by_role('group',name='Border Color Presets').get_by_text('Light Bluish Gray',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert not errors, errors

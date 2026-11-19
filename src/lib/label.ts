@@ -273,6 +273,8 @@ export interface Settings {
   /** Dimensions extracted from the part name, e.g. "2 x 4". */
   showSize: boolean;
   showNumber: boolean;
+  /** Hide label text and centre the artwork across the label. */
+  centerArtwork: boolean;
   numberBold: boolean;
   showNumberPrefix: boolean;
   numberPrefix: string;
@@ -323,6 +325,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showName: true,
   showSize: true,
   showNumber: true,
+  centerArtwork: false,
   numberBold: false,
   showNumberPrefix: false,
   numberPrefix: "Part #",
@@ -704,6 +707,8 @@ function blockExtent(rows: Row[]) {
  * until it fits, and single-line elements shrink further only if too wide.
  */
 function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number): Row[] {
+  // Center Artwork hides text without touching the individual element switches.
+  if (s.centerArtwork) return [];
   const sizes = elementSizesOf(s);
   const split = splitPartName(r.name);
   const name = s.showName ? (s.pluralType ? pluralizeType(split.name) : split.name) : "";
@@ -780,6 +785,13 @@ function drawingWidth(s: Settings, ih: number, length: number, padX: number) {
 export function labelLength(r: Resolved, s: Settings): number {
   if (s.lengthMode === "fixed") return s.length;
   const g = geom(s);
+  if (s.centerArtwork) {
+    // Artwork at its chosen size with an equal QR allowance on both sides,
+    // so the artwork can sit exactly on the label centre.
+    const art = s.showDrawing ? drawingWidth(s, g.ih, Infinity, g.padX) : 0;
+    const qrSide = s.showQr ? g.ih + Math.max(0.8, g.ih * 0.12) : 0;
+    return clamp(Math.ceil(g.padX * 2 + art + qrSide * 2 + 0.5), 14, 160);
+  }
   const img = s.showDrawing ? drawingWidth(s, g.ih, Infinity, g.padX) + g.ih * 0.2 : 0;
   const rows = layoutText(r, s, 10000, g.ih, 0);
   const tw = rows.length ? Math.max(...rows.map(rowWidth)) : 0;
@@ -819,18 +831,23 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   const qrGap = s.showQr ? Math.min(Math.max(0.8, g.ih * 0.12), (length - 2 * g.padX) * 0.06) : 0;
   const qrSpace = qrSide + qrGap;
   const qrLeft = s.qrPlacement === "left";
-  const qrCenter = s.qrPlacement === "center";
+  // Centred artwork owns the middle, so a middle QR moves to the right side.
+  const qrCenter = s.qrPlacement === "center" && !s.centerArtwork;
+  const qrRight = s.showQr && !qrLeft && !qrCenter;
   const contentX = g.padX + (qrLeft ? qrSpace : 0);
-  const contentEnd = length - g.padX - (s.showQr && s.qrPlacement === "right" ? qrSpace : 0);
+  const contentEnd = length - g.padX - (qrRight ? qrSpace : 0);
   let textX = contentX;
   if (s.showDrawing) {
     const d = DRAWING_SCALE[elementSizesOf(s).drawing];
-    const imgW = drawingWidth(s, g.ih, length - qrSpace, g.padX);
+    // Centred: reserve the QR space on both sides so the artwork hits the label centre.
+    const centerW = Math.max(0.1, length - 2 * g.padX - 2 * qrSpace);
+    const imgW = s.centerArtwork ? Math.min(g.ih * d.w, centerW) : drawingWidth(s, g.ih, length - qrSpace, g.padX);
+    const imgX = s.centerArtwork ? (length - imgW) / 2 : contentX;
     const imgH = g.ih * d.h;
     const thermal = isThermalOutput(s.output);
     const style = thermal && s.style === "color" ? "line" : s.style;
     const color = style === "line" ? s.lineColor ?? "#000000" : style === "shaded" ? s.shadeColor ?? DEFAULT_PART_COLOR : s.drawingColor;
-    prims.push(...drawingPrims(r.partId, { x: contentX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, color, !thermal));
+    prims.push(...drawingPrims(r.partId, { x: imgX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, color, !thermal));
     textX = contentX + imgW + Math.min(g.ih * 0.2, (contentEnd - contentX) * 0.1);
   }
   if (s.showQr) {

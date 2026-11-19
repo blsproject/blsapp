@@ -879,6 +879,16 @@ export default function App() {
       <Field label="Additional Options">
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <div className="py-0.5">
+            <Toggle label="Center Artwork" checked={settings.centerArtwork ?? false} onChange={(v) => set("centerArtwork", v)} />
+            {settings.centerArtwork && (
+              <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
+                {settings.showDrawing
+                  ? "Artwork is centered across the label and text is hidden. Turn this off to bring your text back."
+                  : "Turn on Artwork in Label Elements to show the centered artwork. Text is hidden while this is on."}
+              </p>
+            )}
+          </div>
+          <div className="border-t border-zinc-200/70 py-0.5">
             <Toggle label="Custom Text Color" checked={customTextColor} onChange={(v) => setExtra({ customTextColor: v })} />
             {customTextColor && (
               <div className="space-y-1.5 pb-2.5">

@@ -34,7 +34,7 @@ def main():
         for style in ['Solid','Dotted','Dashed','Double']:
             group.get_by_role('radio',name=style,exact=True).click()
             expect(group.get_by_role('radio',name=style,exact=True)).to_be_checked()
-        page.get_by_role('radio',name='36',exact=True).click()
+        page.get_by_role('radio',name='36 mm',exact=True).click()
         page.get_by_role('radiogroup',name='QR Code Placement').get_by_role('radio',name='Right',exact=True).click()
         with page.expect_download() as result:
             page.get_by_role('button',name='Export LBX',exact=True).first.click()
