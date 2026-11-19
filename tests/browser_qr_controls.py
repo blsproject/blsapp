@@ -55,7 +55,7 @@ def main():
                 pixels.extend((r,g,b,255))
         page.add_script_tag(url='/node_modules/jsqr/dist/jsQR.js')
         decoded=page.evaluate('(im) => jsQR(new Uint8ClampedArray(im.pixels), im.w, im.h)?.data', {'pixels':pixels,'w':x1-x0,'h':y1-y0})
-        assert decoded=='https://www.bricklink.com/v2/search.page?q=3001', decoded
+        assert decoded=='https://www.bricklink.com/v2/search.page?q=3001%20Brick#T=P', decoded
         select_profile(page,'avery4150')
         expect(page.get_by_role('radio',name='Color',exact=True)).to_be_disabled()
         select_profile(page,'a4')

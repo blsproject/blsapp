@@ -100,6 +100,8 @@ const norm = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/°/g, "
 
 type BorderStyle = Settings["borderStyle"];
 type BorderCorners = Settings["borderCorners"];
+type BorderWidth = Settings["borderWidth"];
+type BorderPadding = Settings["borderPadding"];
 type QrPlacement = "left" | "center" | "right";
 type Emphasis = Settings["emphasis"];
 type TypePlacement = Settings["typePlacement"];
@@ -107,6 +109,9 @@ type InkSettings = Settings;
 type LabelExtras = {
   borderStyle: BorderStyle;
   borderCorners: BorderCorners;
+  borderWidth: BorderWidth;
+  borderPadding: BorderPadding;
+  pluralType: boolean;
   showQr: boolean;
   qrPlacement: QrPlacement;
   customTextColor: boolean;
@@ -468,6 +473,9 @@ export default function App() {
   );
   const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }) as Settings);
   const { borderStyle, borderCorners, showQr, qrPlacement, customTextColor } = settings;
+  const borderWidth = settings.borderWidth ?? "regular";
+  const borderPadding = settings.borderPadding ?? "normal";
+  const pluralType = settings.pluralType ?? false;
 
   // Ink colours: each artwork style owns its own colour, so switching styles
   // never silently discards a choice. Thermal output hides all of them.
@@ -797,7 +805,7 @@ export default function App() {
       </Field>
       {isThermal && (
         <p className="-mt-2 text-[11px] text-zinc-500">
-          {settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so Color is unavailable — labels start as Line Art, with Shaded still available.
+          {settings.output === "tape" ? "Brother P-touch labels" : "Direct-thermal labels"} print in one ink color, so Color is unavailable — labels start as Line Art, with Shaded still available.
         </p>
       )}
       {!isThermal && (
@@ -814,7 +822,36 @@ export default function App() {
           <ElementRow label="Type" checked={settings.showName} onToggle={(v) => set("showName", v)} size={sizes.name} onSize={(v) => setSize("name", v)} />
           <ElementRow label="Size" checked={settings.showSize} onToggle={(v) => set("showSize", v)} size={sizes.size} onSize={(v) => setSize("size", v)} />
           <ElementRow label="Part Number" checked={settings.showNumber} onToggle={(v) => set("showNumber", v)} size={sizes.number} onSize={(v) => setSize("number", v)} />
-          <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
+          <div className="border-t border-zinc-200/70 py-0.5">
+            <Toggle label="Custom Text Color" checked={customTextColor} onChange={(v) => setExtra({ customTextColor: v })} />
+            {customTextColor && (
+              <div className="space-y-1.5 pb-2.5">
+                {isThermal ? (
+                  <p className="text-[11px] leading-relaxed text-zinc-500">
+                    {settings.output === "tape" ? "Brother P-touch labels" : "Direct-thermal labels"} print in one ink color, so custom text color is unavailable.
+                  </p>
+                ) : (
+                  <ColorField
+                    label="Text Color"
+                    value={textColor}
+                    onChange={(hex) => setInk("textColor", hex)}
+                    defaultValue={BORDER_DEFAULT}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+          <div className="border-t border-zinc-200/70 py-0.5">
+            <Toggle label="Plural Type" checked={pluralType} onChange={(v) => setExtra({ pluralType: v })} />
+            {pluralType && (
+              <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
+                Part types read as plurals for bins and drawers, e.g. “Plate” becomes “Plates” and “Technic Pin with Friction” becomes “Technic Pins with Friction”.
+              </p>
+            )}
+          </div>
+          <div className="border-t border-zinc-200/70">
+            <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
+          </div>
           {settings.border && (
             <div className="space-y-2 border-t border-zinc-200/70 py-2.5">
               <div className="text-[12px] font-medium text-zinc-500">Border Style</div>
@@ -829,6 +866,31 @@ export default function App() {
                   { value: "double", label: "Double" },
                 ]}
               />
+              <div className="text-[12px] font-medium text-zinc-500">Thickness</div>
+              <Seg<BorderWidth>
+                ariaLabel="Border Thickness"
+                value={borderWidth}
+                onChange={(v) => setExtra({ borderWidth: v })}
+                options={[
+                  { value: "thin", label: "Thin" },
+                  { value: "regular", label: "Regular" },
+                  { value: "thick", label: "Thick" },
+                ]}
+              />
+              <div className="text-[12px] font-medium text-zinc-500">Padding</div>
+              <Seg<BorderPadding>
+                ariaLabel="Border Padding"
+                value={borderPadding}
+                onChange={(v) => setExtra({ borderPadding: v })}
+                options={[
+                  { value: "tight", label: "Tight" },
+                  { value: "normal", label: "Normal" },
+                  { value: "roomy", label: "Roomy" },
+                ]}
+              />
+              <p className="-mt-0.5 text-[11px] leading-relaxed text-zinc-500">
+                Roomy adds space between the border and the artwork and text when they run together.
+              </p>
               <div className="text-[12px] font-medium text-zinc-500">Corners</div>
               <Seg<BorderCorners>
                 ariaLabel="Border Corners"
@@ -879,25 +941,6 @@ export default function App() {
               </div>
             )}
           </div>
-          <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Custom Text Color" checked={customTextColor} onChange={(v) => setExtra({ customTextColor: v })} />
-            {customTextColor && (
-              <div className="space-y-1.5 pb-2.5">
-                {isThermal ? (
-                  <p className="text-[11px] leading-relaxed text-zinc-500">
-                    {settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so custom text color is unavailable.
-                  </p>
-                ) : (
-                  <ColorField
-                    label="Text Color"
-                    value={textColor}
-                    onChange={(hex) => setInk("textColor", hex)}
-                    defaultValue={BORDER_DEFAULT}
-                  />
-                )}
-              </div>
-            )}
-          </div>
         </div>
       </Field>
       <Field label="Start With">
@@ -937,8 +980,8 @@ export default function App() {
             onChange={chooseTypePlacement}
             disabled={placementLocked}
             options={[
-              { value: "left", label: "Left", ariaLabel: "Part type before size" },
-              { value: "right", label: "Right", ariaLabel: "Part type after size" },
+              { value: "left", label: "Next", ariaLabel: "Part type before size" },
+              { value: "right", label: "Last", ariaLabel: "Part type after size" },
             ]}
           />
           <p className="text-[11px] leading-relaxed text-zinc-500">
@@ -970,7 +1013,7 @@ export default function App() {
               {tapeInfo.printable} mm printable band.
             </li>
             <li>
-              Choose <b>P-touch tape</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor. Select Separate Tabs or Single Tape Line to place all copies in one strip.
+              Choose <b>Brother P-touch</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor. Select Separate Tabs or Single Tape Line to place all copies in one strip.
             </li>
             <li>
               In P-touch Editor, select your actual printer and {settings.tape} mm tape. Check label length, margins and cutter settings before printing. The document uses a PT-P710BT preset; change it for other printers or tape wider than 24 mm.

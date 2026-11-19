@@ -4,7 +4,7 @@ from playwright.sync_api import expect
 
 # Profiles that own a one-tap tile in "Select a Print Profile".
 TILE_PROFILES = {
-    "tape": "P-touch Tape",
+    "tape": "Brother P-touch",
     "avery5167": "Avery 5167",
     "avery5195": "Avery 5195",
     "avery5160": "Avery 5160",

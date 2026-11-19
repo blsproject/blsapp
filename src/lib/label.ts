@@ -1,6 +1,7 @@
 import qrcode from "qrcode-generator";
 import { bbox, type V2 } from "./geometry";
 import { PART_MAP, getDrawing } from "./parts";
+import { pluralizeType, typeNoun } from "./plural";
 
 /** Normalised colour channels, 0 (black) .. 1 (white). */
 export type Rgb = [number, number, number];
@@ -275,6 +276,12 @@ export interface Settings {
   border: boolean;
   borderStyle: "solid" | "dotted" | "dashed" | "double";
   borderCorners: "square" | "rounded";
+  /** Border line weight preset. */
+  borderWidth: BorderWidth;
+  /** Space between the border and the label content. */
+  borderPadding: BorderPadding;
+  /** Show the part type in its plural form ("Plate" -> "Plates"). */
+  pluralType: boolean;
   showQr: boolean;
   qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
@@ -285,6 +292,9 @@ export interface Settings {
 }
 
 export type ElementSize = "small" | "medium" | "large";
+export type BorderWidth = "thin" | "regular" | "thick";
+export type BorderPadding = "tight" | "normal" | "roomy";
+const BORDER_WIDTH: Record<BorderWidth, number> = { thin: 0.6, regular: 1, thick: 1.8 };
 export interface ElementSizes {
   name: ElementSize;
   size: ElementSize;
@@ -313,6 +323,9 @@ export const DEFAULT_SETTINGS: Settings = {
   border: false,
   borderStyle: "solid",
   borderCorners: "square",
+  borderWidth: "regular",
+  borderPadding: "normal",
+  pluralType: false,
   showQr: false,
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
@@ -324,14 +337,21 @@ export function isThermalOutput(output: Output): boolean {
   return output === "tape" || output === "avery4150";
 }
 
-export function bricklinkSearchUrl(partNumber: string): string {
-  return `https://www.bricklink.com/v2/search.page?q=${encodeURIComponent(partNumber.trim())}`;
+/**
+ * BrickLink search for a part: number plus its singular type noun
+ * ("3001 Brick"), restricted to the Parts tab (`#T=P`) so sets, minifigs and
+ * books sharing the number don't crowd the results.
+ */
+export function bricklinkSearchUrl(partNumber: string, partName = ""): string {
+  const noun = partName ? typeNoun(splitPartName(partName).name) : "";
+  const q = [partNumber.trim(), noun].filter(Boolean).join(" ");
+  return `https://www.bricklink.com/v2/search.page?q=${encodeURIComponent(q)}#T=P`;
 }
 
 // Encode locally. No remote image service, tracking request or network dependency.
 const qrCache = new Map<string, ReturnType<typeof qrcode>>();
-export function bricklinkQr(partNumber: string) {
-  const url = bricklinkSearchUrl(partNumber);
+export function bricklinkQr(partNumber: string, partName = "") {
+  const url = bricklinkSearchUrl(partNumber, partName);
   const cached = qrCache.get(url);
   if (cached) return cached;
   const code = qrcode(0, "M");
@@ -348,8 +368,8 @@ export function bricklinkQr(partNumber: string) {
  * The paper stays white and only the dark modules take `color`, so contrast
  * for scanners is preserved. Thermal output rasterizes the ink in one colour.
  */
-export function qrPrims(partNumber: string, x: number, y: number, side: number, color?: string): Prim[] {
-  const code = bricklinkQr(partNumber);
+export function qrPrims(partNumber: string, x: number, y: number, side: number, color?: string, partName = ""): Prim[] {
+  const code = bricklinkQr(partNumber, partName);
   const n = code.getModuleCount();
   const cell = side / (n + 8);
   const ink = color ? parseHexColor(color) : null;
@@ -567,6 +587,11 @@ export function roundRect(x: number, y: number, w: number, h: number, r: number)
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
+/** Border stroke width (mm) for the chosen weight. */
+function borderStroke(s: Settings, lineW: number) {
+  return lineW * 1.1 * BORDER_WIDTH[s.borderWidth ?? "regular"];
+}
+
 function geom(s: Settings) {
   const known = TAPES.find((t) => t.w === s.tape);
   // Recognised tape widths use the printer's printable band. Any other value
@@ -577,10 +602,15 @@ function geom(s: Settings) {
   const pad = clamp(ph * 0.07, 0.35, 1.6);
   const lineW = clamp(ph * 0.022, 0.1, 0.32);
   const inset = stockOf(s.output) ? 1 : Math.min(0.35, pad * 0.5);
-  // Keep all content inside the innermost border, including double borders.
-  const clearance = s.border ? inset + lineW * 0.55 + (s.borderStyle === "double" ? lineW * 2.75 : 0) + 0.2 : 0;
-  const safePad = Math.max(pad, clearance);
-  const padX = Math.max(1.2, pad * 1.4, s.border ? clearance + 0.2 : 0);
+  // Keep all content inside the innermost border, including double borders,
+  // plus the chosen Tight / Normal / Roomy gap.
+  const sw = borderStroke(s, lineW);
+  const padding = s.borderPadding ?? "normal";
+  const gap = padding === "tight" ? 0.05 : padding === "roomy" ? 0.2 + clamp(ph * 0.08, 0.5, 2.5) : 0.2;
+  const clearance = s.border ? inset + sw * 0.5 + (s.borderStyle === "double" ? sw * 2.5 : 0) + gap : 0;
+  const shrink = s.border && padding === "tight" ? 0.75 : 1;
+  const safePad = Math.max(pad * shrink, clearance);
+  const padX = Math.max(1.2 * shrink, pad * 1.4 * shrink, s.border ? clearance + gap : 0);
   const ih = ph - safePad * 2;
   return { ph, y0, pad: safePad, padX, ih, lineW };
 }
@@ -670,7 +700,7 @@ function blockExtent(rows: Row[]) {
 function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number): Row[] {
   const sizes = elementSizesOf(s);
   const split = splitPartName(r.name);
-  const name = s.showName ? split.name : "";
+  const name = s.showName ? (s.pluralType ? pluralizeType(split.name) : split.name) : "";
   const size = s.showSize ? split.size : "";
   const number = s.showNumber ? r.number.trim() : "";
   if (!name && !size && !number) return [];
@@ -752,7 +782,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   if (s.border) {
     // Precut stock labels need the same 1 mm safe inset as their content.
     const inset = stockOf(s.output) ? 1 : Math.min(0.35, clamp(g.ph * 0.07, 0.35, 1.6) * 0.5);
-    const sw = g.lineW * 1.1;
+    const sw = borderStroke(s, g.lineW);
     const square = s.borderCorners === "square";
     // Equal corner rounding on both axes, so a wide label never looks elliptical.
     const radius = Math.max(0.1, Math.min(g.ph * 0.14, 2));
@@ -795,7 +825,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     const qrX = qrLeft ? g.padX : qrCenter ? textX : length - g.padX - qrSide;
     // Thermal output is single-ink: keep QR modules pure black there.
     const qrColor = isThermalOutput(s.output) ? undefined : s.qrColor ?? "#000000";
-    prims.push(...qrPrims(r.number, qrX, top + (g.ih - qrSide) / 2, qrSide, qrColor));
+    prims.push(...qrPrims(r.number, qrX, top + (g.ih - qrSide) / 2, qrSide, qrColor, r.name));
     if (qrCenter) textX += qrSpace;
   }
   const tw = Math.max(0.1, contentEnd - textX);

@@ -14,7 +14,7 @@ export interface ProfileEntry {
 
 /** Tile row: the profiles worth a one-tap tile. Everything else lives under Other. */
 export const PRINT_PROFILES: ProfileEntry[] = [
-  { id: "tape", name: "P-touch Tape", spec: "LBX · 6–36 mm" },
+  { id: "tape", name: "Brother P-touch", spec: "LBX · 6–36 mm" },
   { id: "avery5167", name: "Avery 5167", spec: "4 × 20 · 80/sheet" },
   { id: "avery5195", name: "Avery 5195", spec: "4 × 15 · 60/sheet" },
   { id: "avery5160", name: "Avery 5160", spec: "3 × 10 · 30/sheet", aliases: ["avery5260"] },
@@ -28,7 +28,7 @@ export const PRINT_PROFILES: ProfileEntry[] = [
 export const OTHER_PROFILE_GROUPS: { label: string; options: { id: Output; text: string }[] }[] = [
   {
     label: "Brother P-touch",
-    options: [{ id: "tape", text: "Brother P-touch Tape · LBX" }],
+    options: [{ id: "tape", text: "Brother P-touch · LBX" }],
   },
   {
     label: "Small Labels (Great for Storage Drawers & Bins)",

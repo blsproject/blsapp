@@ -119,7 +119,7 @@ test('coloured QR still decodes', () => {
         pixels[i + 2] = c[2];
       }
   }
-  assert.equal(jsQR(pixels, side, side)?.data, 'https://www.bricklink.com/v2/search.page?q=3001');
+  assert.equal(jsQR(pixels, side, side)?.data, 'https://www.bricklink.com/v2/search.page?q=3001#T=P');
 });
 
 test('label prims keep working for legacy settings without the new fields', () => {
