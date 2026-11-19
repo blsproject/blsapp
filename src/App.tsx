@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { CATEGORIES, PARTS, PART_MAP, STARTER_SET, type Category } from "@/lib/parts";
+import { PARTS, PART_MAP, STARTER_SET, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/parts";
 import {
   DEFAULT_SETTINGS,
   TAPES,
@@ -32,6 +32,7 @@ import {
   type TapeWidth,
 } from "@/lib/label";
 import { pagesToPdf } from "@/lib/pdf";
+import { pagesToLbx } from "@/lib/lbx";
 import { PrimsSvg } from "@/components/PrimsSvg";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
@@ -140,18 +141,35 @@ function Field({ label, children, aside }: { label: string; children: ReactNode;
 
 // ---------------- drawings & labels ----------------
 
+function useDrawing(id: string) {
+  const [status, setStatus] = useState(() => hasDrawing(id) ? 'ready' : 'loading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    ensureDrawing(id).then(() => { if (live) setStatus('ready'); }).catch(() => { if (live) setStatus('error'); });
+    return () => { live = false; };
+  }, [id, attempt]);
+  return { status, retry: () => { setStatus('loading'); setAttempt((n) => n + 1); } };
+}
+
 function PartThumb({ id, style }: { id: string; style: Settings["style"] }) {
-  const prims = useMemo(() => drawingPrims(id, { x: 6, y: 6, w: 88, h: 62 }, 1.15, style), [id, style]);
+  const { status, retry } = useDrawing(id);
+  const prims = useMemo(() => status === 'ready' ? drawingPrims(id, { x: 6, y: 6, w: 88, h: 62 }, 1.15, style) : [], [id, style, status]);
+  if (!drawingAvailable(id)) return <span className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs text-zinc-400"><span>No vector drawing</span><span className="text-[10px]">Text-only label available</span></span>;
+  if (status !== 'ready') return <span className="flex h-full items-center justify-center text-xs text-zinc-400" onClick={status === 'error' ? (event) => { event.stopPropagation(); retry(); } : undefined}>{status === 'error' ? 'Drawing unavailable · tap to retry' : 'Loading drawing…'}</span>;
   return <PrimsSvg prims={prims} w={100} h={74} className="h-full w-full" title={PART_MAP.get(id)?.name} />;
 }
 
 function LabelSvg({ r, settings, className }: { r: Resolved; settings: Settings; className?: string }) {
   const { partId, name, number } = r;
+  const { status, retry } = useDrawing(partId);
   const { len, prims } = useMemo(() => {
     const res = { partId, name, number };
     const l = labelLength(res, settings);
-    return { len: l, prims: labelPrims(res, settings, l) };
-  }, [partId, name, number, settings]);
+    return { len: l, prims: status === 'ready' || !settings.showDrawing ? labelPrims(res, settings, l) : [] };
+  }, [partId, name, number, settings, status]);
+  if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching vector drawing for {number}. Turn off “Drawing” in label settings to export a text-only label.</p>;
+  if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing unavailable — retry' : 'Loading accurate part drawing…'}</button>;
   return (
     <PrimsSvg
       prims={prims}
@@ -170,6 +188,28 @@ export default function App() {
   const [queue, setQueue] = useState<QueueItem[]>(loadQueue);
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<Category | "All">("All");
+  const [catalogVersion, setCatalogVersion] = useState(0);
+  const [catalogStatus, setCatalogStatus] = useState('loading');
+  const [catalogSource, setCatalogSource] = useState('');
+  const [drawingCount, setDrawingCount] = useState(0);
+  const [vectorOnly, setVectorOnly] = useState(false);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const [page, setPage] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  useEffect(() => {
+    let live = true;
+    loadFullCatalog().then((data) => {
+      if (!live) return;
+      setCatalogSource(data.source);
+      setDrawingCount(data.drawingCount ?? 0);
+      setCatalogStatus('ready');
+      setCatalogVersion((v) => v + 1);
+      setPage(0);
+      setCat('All');
+    }).catch(() => { if (live) setCatalogStatus('error'); });
+    return () => { live = false; };
+  }, [catalogAttempt]);
   const [previewUid, setPreviewUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<"catalog" | "labels">("catalog");
@@ -199,20 +239,27 @@ export default function App() {
   };
 
   const counts = useMemo(() => {
+    // The mutable catalog has just been replaced when this revision changes.
+    void catalogVersion;
     const m = new Map<string, number>();
     for (const p of PARTS) m.set(p.cat, (m.get(p.cat) ?? 0) + 1);
     return m;
-  }, []);
+  }, [catalogVersion]);
 
   const filtered = useMemo(() => {
+    void catalogVersion;
     const tokens = norm(query).split(/\s+/).filter(Boolean);
     return PARTS.filter((p) => {
       if (cat !== "All" && p.cat !== cat) return false;
+      if (vectorOnly && !drawingAvailable(p.id)) return false;
       if (!tokens.length) return true;
       const hay = norm(`${p.name} ${p.id} ${p.cat}`);
       return tokens.every((t) => hay.includes(t));
     });
-  }, [query, cat]);
+  }, [query, cat, catalogVersion, vectorOnly]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / 48));
+  const visibleParts = filtered.slice(page * 48, (page + 1) * 48);
+  const categories = [...counts.keys()].sort();
 
   const qtyById = useMemo(() => {
     const m = new Map<string, number>();
@@ -254,23 +301,41 @@ export default function App() {
 
   const pages = useMemo(() => (printing ? buildPages(queue, settings) : []), [printing, queue, settings]);
 
-  const exportPdf = () => {
-    if (!queue.length) return;
-    const blob = pagesToPdf(buildPages(queue, settings));
+  const prepareDrawings = async () => {
+    if (settings.showDrawing) await Promise.all([...new Set(queue.map((q) => q.partId))].map(ensureDrawing));
+  };
+
+  const exportFormat = settings.output === "tape" ? "LBX" : "PDF";
+  const exportPdf = async () => {
+    if (!queue.length || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+    await prepareDrawings();
+    const exportPages = buildPages(queue, settings);
+    const blob = settings.output === "tape" ? await pagesToLbx(exportPages) : pagesToPdf(exportPages);
     const url = URL.createObjectURL(blob);
     const fileName =
-      settings.output === "tape" ? `lego-labels-${settings.tape}mm.pdf` : `lego-labels-${settings.output}-sheet.pdf`;
+      settings.output === "tape" ? `lego-labels-${settings.tape}mm.lbx` : `lego-labels-${settings.output}-sheet.pdf`;
     flushSync(() => setDownload({ url, name: fileName }));
     downloadRef.current?.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-    notify(`PDF ready · ${totalLabels} label${totalLabels === 1 ? "" : "s"}`);
+    notify(`${exportFormat} ready · ${totalLabels} label${totalLabels === 1 ? "" : "s"}`);
+    } catch (error) { notify(error instanceof Error ? error.message : 'Could not export labels. Please retry.'); }
+    finally { busyRef.current = false; setBusy(false); }
   };
 
-  const print = () => {
-    if (!queue.length) return;
-    flushSync(() => setPrinting(true));
-    window.print();
-    setPrinting(false);
+  const print = async () => {
+    if (!queue.length || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await prepareDrawings();
+      flushSync(() => setPrinting(true));
+      window.print();
+      setPrinting(false);
+    } catch (error) { notify(error instanceof Error ? error.message : 'Could not print labels. Please retry.'); }
+    finally { busyRef.current = false; setBusy(false); }
   };
 
   const printCss = useMemo(() => {
@@ -309,7 +374,7 @@ export default function App() {
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setPage(0); }}
             placeholder="Search by name or part number — e.g. “2x4”, “slope”, “3001”"
             className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-10 text-[15px] shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
             aria-label="Search parts"
@@ -317,7 +382,7 @@ export default function App() {
           {query && (
             <button
               type="button"
-              onClick={() => setQuery("")}
+              onClick={() => { setQuery(''); setPage(0); }}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
               aria-label="Clear search"
             >
@@ -325,26 +390,14 @@ export default function App() {
             </button>
           )}
         </div>
-        <div className="no-scrollbar -mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
-          {(["All", ...CATEGORIES] as const).map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setCat(c)}
-              className={cn(
-                "shrink-0 rounded-full border px-3 py-1.5 text-[13px] font-medium transition",
-                cat === c
-                  ? "border-zinc-900 bg-zinc-900 text-white"
-                  : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 hover:text-zinc-900",
-              )}
-            >
-              {c}
-              <span className={cn("ml-1.5 text-[11px]", cat === c ? "text-white/60" : "text-zinc-400")}>
-                {c === "All" ? PARTS.length : counts.get(c)}
-              </span>
-            </button>
-          ))}
+        <div className="mt-3 flex items-center gap-3">
+          <select aria-label="Part category" value={cat} onChange={(e) => { setCat(e.target.value); setPage(0); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
+            <option value="All">All categories ({PARTS.length.toLocaleString()})</option>
+            {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
+          </select>
+          <span role="status" className="text-xs text-zinc-500">{catalogStatus === 'loading' ? 'Loading Rebrickable catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter catalog only'}{catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry full catalog</button>}</span>
         </div>
+        {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching vector drawings; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only parts with vector drawings</label></div>}
       </div>
 
       <div className="mb-3 mt-1 flex items-center justify-between gap-3">
@@ -355,14 +408,15 @@ export default function App() {
         {filtered.length > 0 && (
           <button
             type="button"
-            onClick={() => addMany(filtered.map((p) => p.id))}
+            onClick={() => addMany(visibleParts.map((p) => p.id))}
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-primary transition hover:bg-primary/10"
           >
-            <Layers className="h-3.5 w-3.5" /> Add all {filtered.length}
+            <Layers className="h-3.5 w-3.5" /> Add page ({visibleParts.length})
           </button>
         )}
       </div>
 
+      {pageCount > 1 && <nav aria-label="Catalog pages" className="mb-4 flex items-center justify-between text-sm text-zinc-600"><button disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Previous</button><span>Page {page + 1} of {pageCount} · {page * 48 + 1}–{Math.min((page + 1) * 48, filtered.length)}</span><button disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Next</button></nav>}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
           <p className="font-medium text-zinc-800">No parts match “{query}”.</p>
@@ -370,7 +424,7 @@ export default function App() {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 pb-28 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-          {filtered.map((p) => {
+          {visibleParts.map((p) => {
             const q = qtyById.get(p.id) ?? 0;
             return (
               <button
@@ -384,7 +438,7 @@ export default function App() {
                 aria-label={`Add ${p.name} (${p.id}) to labels`}
               >
                 <div className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
-                  <PartThumb id={p.id} style={settings.style} />
+                  <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={settings.style} />
                 </div>
                 <div className="flex items-end justify-between gap-2 border-t border-zinc-100 px-3 pb-2.5 pt-2">
                   <div className="min-w-0">
@@ -490,7 +544,7 @@ export default function App() {
         <Toggle label="Part number" checked={settings.showNumber} onChange={(v) => set("showNumber", v)} />
         <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
       </div>
-      <Field label="PDF layout">
+      <Field label="Export layout">
         <Seg
           value={settings.output}
           onChange={(v) => set("output", v)}
@@ -519,14 +573,12 @@ export default function App() {
               {tapeInfo.printable} mm printable band.
             </li>
             <li>
-              Choose <b>P-touch tape</b> layout and export the PDF — every page is exactly one label ({settings.tape} mm
-              tall).
+              Choose <b>P-touch tape</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor; each label copy has its own tab.
             </li>
             <li>
-              Open the PDF, print with the Brother driver (PT-P710BT, PT-D610BT, PT-P750W, QL…), set the media to{" "}
-              {settings.tape} mm, scale 100%, and enable <b>Auto cut</b> or <b>Chain printing</b>.
+              In P-touch Editor, select your actual printer and {settings.tape} mm tape. Check label length, margins and cutter settings before printing. The document uses a PT-P710BT preset; change it for other printers or tape wider than 24 mm.
             </li>
-            <li>Using P-touch Editor instead? Import the PDF pages or print sheets on any printer with A4/Letter layout.</li>
+            <li>Names and part numbers remain editable. Drawings and borders are embedded as monochrome images. A4/Letter exports remain PDF. Native Editor compatibility and physical output still need checking with your printer.</li>
           </ol>
         )}
       </div>
@@ -571,7 +623,7 @@ export default function App() {
                   className="min-w-0 flex-1 overflow-hidden rounded-md border border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
                   aria-label={`Preview ${r.name}`}
                 >
-                  <LabelSvg r={r} settings={settings} className="h-11 w-full" />
+                  <LabelSvg key={`${r.partId}-${catalogVersion}`} r={r} settings={settings} className="h-11 w-full" />
                 </button>
                 <div className="flex shrink-0 items-center rounded-lg bg-zinc-100">
                   <button
@@ -666,7 +718,7 @@ export default function App() {
               <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
               <div className="relative mx-auto flex justify-center">
                 <div className="w-full max-w-full overflow-hidden rounded-[3px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/10">
-                  <LabelSvg r={previewResolved} settings={settings} className="h-auto w-full" />
+                  <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={settings} className="h-auto w-full" />
                 </div>
               </div>
               <p className="relative mt-4 text-center text-[11.5px] text-white/50">
@@ -711,7 +763,7 @@ export default function App() {
           <button
             type="button"
             onClick={print}
-            disabled={!queue.length}
+            disabled={!queue.length || busy}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-[14px] font-medium text-zinc-800 transition hover:bg-zinc-50 disabled:opacity-40"
           >
             <Printer className="h-4 w-4" /> Print
@@ -719,10 +771,10 @@ export default function App() {
           <button
             type="button"
             onClick={exportPdf}
-            disabled={!queue.length}
+            disabled={!queue.length || busy}
             className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
           >
-            <Download className="h-4 w-4" /> Export PDF
+            <Download className="h-4 w-4" /> {busy ? 'Preparing…' : `Export ${exportFormat}`}
             {totalLabels > 0 && <span className="font-normal opacity-80">· {totalLabels}</span>}
           </button>
         </div>
@@ -763,10 +815,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={exportPdf}
-                disabled={!queue.length}
+                disabled={!queue.length || busy}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
               >
-                <Download className="h-4 w-4" /> <span className="hidden sm:inline">Export</span> PDF
+                <Download className="h-4 w-4" /> <span className="hidden sm:inline">{busy ? 'Preparing' : 'Export'}</span> {exportFormat}
               </button>
             </div>
           </div>
@@ -817,10 +869,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={exportPdf}
-                  disabled={!queue.length}
+                  disabled={!queue.length || busy}
                   className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-primary text-[14px] font-semibold text-primary-foreground disabled:opacity-40"
                 >
-                  <Download className="h-4 w-4" /> Export PDF
+                  <Download className="h-4 w-4" /> {busy ? 'Preparing…' : `Export ${exportFormat}`}
                 </button>
               </>
             )}
@@ -838,7 +890,7 @@ export default function App() {
           {flash}
         </div>
         <a ref={downloadRef} href={download?.url} download={download?.name} className="hidden" aria-hidden tabIndex={-1}>
-          Download PDF
+          Download labels
         </a>
       </div>
 
