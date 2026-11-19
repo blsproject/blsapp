@@ -822,7 +822,61 @@ export default function App() {
           <ElementRow label="Type" checked={settings.showName} onToggle={(v) => set("showName", v)} size={sizes.name} onSize={(v) => setSize("name", v)} />
           <ElementRow label="Size" checked={settings.showSize} onToggle={(v) => set("showSize", v)} size={sizes.size} onSize={(v) => setSize("size", v)} />
           <ElementRow label="Part Number" checked={settings.showNumber} onToggle={(v) => set("showNumber", v)} size={sizes.number} onSize={(v) => setSize("number", v)} />
-          <div className="border-t border-zinc-200/70 py-0.5">
+        </div>
+      </Field>
+      <Field label="Start With">
+        <Seg<Emphasis>
+          ariaLabel="Start With"
+          value={effectiveEmphasis}
+          onChange={chooseEmphasis}
+          options={[
+            { value: "name", label: "Part Type", disabled: !settings.showName },
+            { value: "size", label: "Part Size", disabled: !settings.showSize },
+            { value: "number", label: "Part #", disabled: !settings.showNumber },
+          ]}
+        />
+        {(!settings.showName || !settings.showSize || !settings.showNumber) && (
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            {!settings.showName && !settings.showSize && !settings.showNumber
+              ? "Turn on Part Type, Size or Part Number in Label Elements to choose what comes first."
+              : (() => {
+                  const shown = [
+                    settings.showName && "Part Type",
+                    settings.showSize && "Part Size",
+                    settings.showNumber && "Part Number",
+                  ].filter(Boolean) as string[];
+                  return `Only ${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} shown, so ${shown.length > 1 ? "they always come" : "it always comes"} first.`;
+                })()}
+          </p>
+        )}
+      </Field>
+      {placementVisible && (
+        <Field
+          label="Part Type Placement"
+          aside={<span className="text-zinc-400">{typePlacement === "left" ? "Before Size" : "After Size"}</span>}
+        >
+          <Seg<TypePlacement>
+            ariaLabel="Part Type Placement"
+            value={typePlacement}
+            onChange={chooseTypePlacement}
+            disabled={placementLocked}
+            options={[
+              { value: "left", label: "Next", ariaLabel: "Part type before size" },
+              { value: "right", label: "Last", ariaLabel: "Part type after size" },
+            ]}
+          />
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            {placementLocked
+              ? "Turn on Type and Size in Label Elements to place the type before or after the size."
+              : typePlacement === "left"
+                ? "Part type leads, e.g. “Brick 2 x 4”."
+                : "Size leads, e.g. “2 x 4 Brick”."}
+          </p>
+        </Field>
+      )}
+      <Field label="Additional Options">
+        <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
+          <div className="py-0.5">
             <Toggle label="Custom Text Color" checked={customTextColor} onChange={(v) => setExtra({ customTextColor: v })} />
             {customTextColor && (
               <div className="space-y-1.5 pb-2.5">
@@ -943,56 +997,6 @@ export default function App() {
           </div>
         </div>
       </Field>
-      <Field label="Start With">
-        <Seg<Emphasis>
-          ariaLabel="Start With"
-          value={effectiveEmphasis}
-          onChange={chooseEmphasis}
-          options={[
-            { value: "name", label: "Part Type", disabled: !settings.showName },
-            { value: "size", label: "Part Size", disabled: !settings.showSize },
-            { value: "number", label: "Part #", disabled: !settings.showNumber },
-          ]}
-        />
-        {(!settings.showName || !settings.showSize || !settings.showNumber) && (
-          <p className="text-[11px] leading-relaxed text-zinc-500">
-            {!settings.showName && !settings.showSize && !settings.showNumber
-              ? "Turn on Part Type, Size or Part Number in Label Elements to choose what comes first."
-              : (() => {
-                  const shown = [
-                    settings.showName && "Part Type",
-                    settings.showSize && "Part Size",
-                    settings.showNumber && "Part Number",
-                  ].filter(Boolean) as string[];
-                  return `Only ${shown.join(" and ")} ${shown.length > 1 ? "are" : "is"} shown, so ${shown.length > 1 ? "they always come" : "it always comes"} first.`;
-                })()}
-          </p>
-        )}
-      </Field>
-      {placementVisible && (
-        <Field
-          label="Part Type Placement"
-          aside={<span className="text-zinc-400">{typePlacement === "left" ? "Before Size" : "After Size"}</span>}
-        >
-          <Seg<TypePlacement>
-            ariaLabel="Part Type Placement"
-            value={typePlacement}
-            onChange={chooseTypePlacement}
-            disabled={placementLocked}
-            options={[
-              { value: "left", label: "Next", ariaLabel: "Part type before size" },
-              { value: "right", label: "Last", ariaLabel: "Part type after size" },
-            ]}
-          />
-          <p className="text-[11px] leading-relaxed text-zinc-500">
-            {placementLocked
-              ? "Turn on Type and Size in Label Elements to place the type before or after the size."
-              : typePlacement === "left"
-                ? "Part type leads, e.g. “Brick 2 x 4”."
-                : "Size leads, e.g. “2 x 4 Brick”."}
-          </p>
-        </Field>
-      )}
       {settings.output === 'tape' && <Field label="Tape Print Layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate Tabs' }, { value: 'continuous', label: 'Single Tape Line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>}
       {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
       {settings.output === 'tape' && <div className="rounded-xl border border-zinc-200 bg-white">
