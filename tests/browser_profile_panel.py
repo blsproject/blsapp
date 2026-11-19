@@ -33,6 +33,8 @@ def main():
 
         # Tape: Tape Width, then Tape Print Layout, then Label Length.
         select_profile(page, "tape")
+        for tape_width in (6, 9, 12, 18, 24, 36):
+            expect(page.get_by_role("radio", name=f"{tape_width} mm", exact=True)).to_be_visible()
         width = page.get_by_text("Tape Width (mm)", exact=True)
         layout = page.get_by_text("Tape Print Layout", exact=True)
         length = page.get_by_text("Label Length", exact=True)

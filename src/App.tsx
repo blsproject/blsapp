@@ -751,7 +751,7 @@ export default function App() {
         <Seg<TapeWidth>
           value={settings.tape}
           onChange={(v) => set("tape", v)}
-          options={TAPES.map((t) => ({ value: t.w, label: `${t.w}` }))}
+          options={TAPES.map((t) => ({ value: t.w, label: `${t.w} mm` }))}
         />
       </Field>
       <Field label="Tape Print Layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate Tabs' }, { value: 'continuous', label: 'Single Tape Line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>
