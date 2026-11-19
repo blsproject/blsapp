@@ -126,12 +126,23 @@ export interface Settings {
   emphasis: "name" | "number";
   showDrawing: boolean;
   showName: boolean;
+  /** Dimensions extracted from the part name, e.g. "2 x 4". */
+  showSize: boolean;
   showNumber: boolean;
   border: boolean;
-  textScale: number;
+  /** Small / Medium / Large per label element; always shrunk to fit the label. */
+  elementSizes: ElementSizes;
   output: Output;
   /** Tape only: one sheet per label, or a single continuous strip. */
   tapeLayout: TapeLayout;
+}
+
+export type ElementSize = "small" | "medium" | "large";
+export interface ElementSizes {
+  name: ElementSize;
+  size: ElementSize;
+  number: ElementSize;
+  drawing: ElementSize;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -143,9 +154,10 @@ export const DEFAULT_SETTINGS: Settings = {
   emphasis: "name",
   showDrawing: true,
   showName: true,
+  showSize: true,
   showNumber: true,
   border: false,
-  textScale: 1,
+  elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
   tapeLayout: "separate",
 };
@@ -364,29 +376,129 @@ export function effectiveLabelSize(s: Settings, r?: Resolved): { w: number; h: n
   return { w: sheet.w, h: sheet.h };
 }
 
-function textParts(r: Resolved, s: Settings) {
-  const nameOn = s.showName && r.name.trim().length > 0;
-  const numOn = s.showNumber && r.number.trim().length > 0;
-  let primary: string | null;
-  let secondary: string | null;
-  if (s.emphasis === "name") {
-    primary = nameOn ? r.name : numOn ? r.number : null;
-    secondary = nameOn && numOn ? r.number : null;
-  } else {
-    primary = numOn ? r.number : nameOn ? r.name : null;
-    secondary = nameOn && numOn ? r.name : null;
+// ---------- label elements ----------
+
+/** Dimension token such as "2", "1.5", "2/3" or "1 2/3". */
+const DIM = String.raw`\d+(?:\.\d+)?(?:\s+\d+\/\d+|\/\d+)?`;
+const SIZE_RE = new RegExp(String.raw`\b${DIM}(?:\s*[x×]\s*${DIM}){1,2}\b`, "i");
+
+/**
+ * Split a catalog name into the element name and its stud dimensions:
+ * "Plate 1 x 2 with Clip" -> { name: "Plate with Clip", size: "1 x 2" }.
+ */
+export function splitPartName(full: string): { name: string; size: string } {
+  const text = full.trim();
+  const m = SIZE_RE.exec(text);
+  if (!m) return { name: text, size: "" };
+  const size = m[0].replace(/\s*[x×]\s*/gi, " x ").replace(/\s+/g, " ").trim();
+  const name = `${text.slice(0, m.index)} ${text.slice(m.index + m[0].length)}`
+    .replace(/\s+,/g, ",")
+    .replace(/\s{2,}/g, " ")
+    .replace(/^[\s,]+|[\s,]+$/g, "");
+  return { name, size };
+}
+
+/** Font size as a fraction of the printable inner height, before fitting. */
+const TEXT_SCALE: Record<"name" | "size" | "number", Record<ElementSize, number>> = {
+  name: { small: 0.3, medium: 0.4, large: 0.52 },
+  size: { small: 0.3, medium: 0.4, large: 0.52 },
+  number: { small: 0.24, medium: 0.32, large: 0.42 },
+};
+/** Drawing width (x inner height), height fraction and max share of label length. */
+const DRAWING_SCALE: Record<ElementSize, { w: number; h: number; cap: number }> = {
+  small: { w: 1.0, h: 0.72, cap: 0.34 },
+  medium: { w: 1.45, h: 1, cap: 0.46 },
+  large: { w: 1.9, h: 1, cap: 0.58 },
+};
+
+export function elementSizesOf(s: Settings): ElementSizes {
+  return { ...DEFAULT_SETTINGS.elementSizes, ...(s.elementSizes ?? {}) };
+}
+
+interface Seg { text: string; size: number; bold: boolean; gray: number }
+type Row = Seg[];
+const ROW_GAP = 0.3; // space between inline segments, x segment size
+const rowWidth = (row: Row) =>
+  row.reduce((w, sg, i) => w + textWidth(sg.text, sg.size, sg.bold) + (i ? sg.size * ROW_GAP : 0), 0);
+const rowSize = (row: Row) => Math.max(...row.map((sg) => sg.size));
+const rowAdvance = (prev: number, cur: number) => prev * 0.3 + cur * 0.78;
+/** Cap height of the first row to descender of the last row. */
+function blockExtent(rows: Row[]) {
+  if (!rows.length) return 0;
+  let h = rowSize(rows[0]) * 0.72;
+  for (let i = 1; i < rows.length; i++) h += rowAdvance(rowSize(rows[i - 1]), rowSize(rows[i]));
+  return h + rowSize(rows[rows.length - 1]) * 0.22;
+}
+
+/**
+ * Lay out the enabled text elements so the block fits `tw` x `ih` (mm).
+ * Requested Small/Medium/Large ratios are kept; the whole block is scaled down
+ * until it fits, and single-line elements shrink further only if too wide.
+ */
+function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number): Row[] {
+  const sizes = elementSizesOf(s);
+  const split = splitPartName(r.name);
+  const name = s.showName ? split.name : "";
+  const size = s.showSize ? split.size : "";
+  const number = s.showNumber ? r.number.trim() : "";
+  if (!name && !size && !number) return [];
+  const emphName = s.emphasis === "name";
+  const base = {
+    name: ih * TEXT_SCALE.name[sizes.name],
+    size: ih * TEXT_SCALE.size[sizes.size],
+    number: ih * TEXT_SCALE.number[sizes.number],
+  };
+  const others = (size ? 1 : 0) + (number ? 1 : 0);
+  const maxLines = ph >= 8 ? (others ? 2 : 3) : 1;
+  const widthFit = (text: string, sz: number, bold: boolean) =>
+    Math.min(sz, (tw / Math.max(1e-6, textWidth(text, 1, bold))) * 0.999);
+  const nameSeg = (text: string, sz: number): Seg => ({ text, size: sz, bold: emphName, gray: emphName ? 0 : 0.1 });
+  const sizeSeg = (sz: number): Seg => ({ text: size, size: sz, bold: true, gray: 0 });
+  const order = (group: Row[], k: number) => {
+    const numRow: Row[] = number
+      ? [[{ text: number, size: widthFit(number, base.number * k, !emphName), bold: !emphName, gray: emphName ? 0.1 : 0 }]]
+      : [];
+    return emphName ? [...group, ...numRow] : [...numRow, ...group];
+  };
+
+  let k = 1;
+  for (let i = 0; i < 40; i++, k *= 0.93) {
+    const candidates: Row[][] = [];
+    if (name && size) {
+      const inline: Row = [nameSeg(name, base.name * k), sizeSeg(base.size * k)];
+      if (rowWidth(inline) <= tw) candidates.push(order([inline], k));
+    }
+    const lines = name ? wrap(name, tw, base.name * k, emphName, maxLines) : [];
+    if (lines) {
+      const group: Row[] = lines.map((t) => [nameSeg(t, base.name * k)]);
+      if (size) group.push([sizeSeg(widthFit(size, base.size * k, true))]);
+      candidates.push(order(group, k));
+    }
+    const fit = candidates.find((rows) => blockExtent(rows) <= ih);
+    if (fit) return fit;
   }
-  return { primary, secondary };
+  // Fallback: one ellipsized name line, then hard-scale everything into the band.
+  const group: Row[] = [];
+  if (name) group.push([nameSeg(ellipsize(name, tw, base.name * k, emphName), base.name * k)]);
+  if (size) group.push([sizeSeg(widthFit(size, base.size * k, true))]);
+  const rows = order(group, k);
+  const h = blockExtent(rows);
+  if (h <= ih) return rows;
+  const f = ih / h;
+  return rows.map((row) => row.map((sg) => ({ ...sg, size: sg.size * f })));
+}
+
+function drawingWidth(s: Settings, ih: number, length: number, padX: number) {
+  const d = DRAWING_SCALE[elementSizesOf(s).drawing];
+  return Number.isFinite(length) ? Math.min(ih * d.w, (length - padX * 2) * d.cap) : ih * d.w;
 }
 
 export function labelLength(r: Resolved, s: Settings): number {
   if (s.lengthMode === "fixed") return s.length;
   const g = geom(s);
-  const { primary, secondary } = textParts(r, s);
-  const img = s.showDrawing ? g.ih * 1.45 + g.ih * 0.2 : 0;
-  const P = g.ih * (secondary ? 0.4 : 0.52) * s.textScale;
-  const S = g.ih * 0.3 * s.textScale;
-  const tw = Math.max(primary ? textWidth(primary, P, true) : 0, secondary ? textWidth(secondary, S, false) : 0);
+  const img = s.showDrawing ? drawingWidth(s, g.ih, Infinity, g.padX) + g.ih * 0.2 : 0;
+  const rows = layoutText(r, s, 10000, g.ih, 0);
+  const tw = rows.length ? Math.max(...rows.map(rowWidth)) : 0;
   return clamp(Math.ceil(g.padX * 2 + img + tw + 0.5), 14, 160);
 }
 
@@ -408,57 +520,25 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   }
   let textX = g.padX;
   if (s.showDrawing) {
-    const imgW = Math.min(g.ih * 1.45, (length - g.padX * 2) * 0.46);
-    prims.push(...drawingPrims(r.partId, { x: g.padX, y: top, w: imgW, h: g.ih }, g.lineW, s.style, s.drawingColor));
+    const d = DRAWING_SCALE[elementSizesOf(s).drawing];
+    const imgW = drawingWidth(s, g.ih, length, g.padX);
+    const imgH = g.ih * d.h;
+    prims.push(...drawingPrims(r.partId, { x: g.padX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, s.style, s.drawingColor));
     textX = g.padX + imgW + g.ih * 0.2;
   }
   const tw = Math.max(1, length - g.padX - textX);
-  const { primary, secondary } = textParts(r, s);
-  if (primary) {
-    const Pmax = g.ih * (secondary ? 0.42 : 0.55) * s.textScale;
-    const Smax = g.ih * 0.3 * s.textScale;
-    const maxLines = g.ph >= 8 ? (secondary ? 2 : 3) : 1;
-    let P = Pmax;
-    let S = Smax;
-    let lines: string[] | null = null;
-    for (let i = 0; i < 24; i++) {
-      S = Math.min(Smax, P * 0.82);
-      if (secondary) S = Math.min(S, (tw / Math.max(1e-6, textWidth(secondary, 1, false))) * 0.98);
-      const L = wrap(primary, tw, P, true, maxLines);
-      const h = L ? P * 0.72 + (L.length - 1) * P * 1.08 + (secondary ? S * 1.4 : 0) : Infinity;
-      if (L && h <= g.ih * 1.02) {
-        lines = L;
-        break;
-      }
-      P *= 0.93;
-    }
-    if (!lines) {
-      P = Math.min(P, Pmax);
-      lines = [ellipsize(primary, tw, P, true)];
-      if (secondary) S = Math.min(Smax, P * 0.82);
-    }
-    // Vertical extent includes the secondary line's descender, so the block
-    // keeps >=1 mm inset inside small stock labels.
-    const extent = (p: number, sec: number) =>
-      p * 0.72 + (lines.length - 1) * p * 1.08 + (secondary ? sec * 1.4 + sec * 0.25 : 0);
-    let blockH = extent(P, S);
-    // Hard fit: with large textScale the block can exceed the printable band.
-    // Scale both sizes (never re-wrap, so the lines still fit horizontally).
-    if (blockH > g.ih) {
-      const f = g.ih / blockH;
-      P *= f;
-      S *= f;
-      blockH = extent(P, S);
-    }
-    let base = g.y0 + g.ph / 2 - blockH / 2 + P * 0.72;
-    for (const line of lines) {
-      prims.push({ t: "text", x: textX, y: base, size: P, bold: true, text: line, gray: 0 });
-      base += P * 1.08;
-    }
-    if (secondary) {
-      base += S * 1.4 - P * 1.08;
-      prims.push({ t: "text", x: textX, y: base, size: S, bold: false, text: ellipsize(secondary, tw, S, false), gray: 0.1 });
-    }
+  const rows = layoutText(r, s, tw, g.ih, g.ph);
+  if (rows.length) {
+    let base = g.y0 + g.ph / 2 - blockExtent(rows) / 2 + rowSize(rows[0]) * 0.72;
+    rows.forEach((row, i) => {
+      if (i) base += rowAdvance(rowSize(rows[i - 1]), rowSize(row));
+      let x = textX;
+      row.forEach((sg, j) => {
+        if (j) x += sg.size * ROW_GAP;
+        prims.push({ t: "text", x, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray });
+        x += textWidth(sg.text, sg.size, sg.bold);
+      });
+    });
   }
   if (!dx && !dy) return prims;
   return prims.map((p) =>

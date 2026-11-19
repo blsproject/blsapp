@@ -161,7 +161,11 @@ test("5260 paginates 30 per sheet and keeps content inside each label", () => {
 });
 
 test("5167 keeps drawings and text inside the 44.45 x 12.7 mm box", () => {
-  const s = withOutput("avery5167", { showDrawing: true, border: true, textScale: 1.4 });
+  const s = withOutput("avery5167", {
+    showDrawing: true,
+    border: true,
+    elementSizes: { name: "large", size: "large", number: "large", drawing: "large" },
+  });
   const stock = STOCKS.avery5167;
   const pages = buildPages([item(1)], s);
   assert.equal(pages.length, 1);

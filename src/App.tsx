@@ -34,6 +34,9 @@ import {
   type Resolved,
   type Settings,
   type TapeWidth,
+  type ElementSize,
+  type ElementSizes,
+  elementSizesOf,
 } from "@/lib/label";
 import { pagesToPdf } from "@/lib/pdf";
 import { pagesToLbx } from "@/lib/lbx";
@@ -90,20 +93,27 @@ function Seg<T extends string | number>({
   options,
   onChange,
   className,
+  ariaLabel,
+  disabled,
 }: {
   value: T;
-  options: { value: T; label: ReactNode }[];
+  options: { value: T; label: ReactNode; ariaLabel?: string }[];
   onChange: (v: T) => void;
   className?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
 }) {
   return (
-    <div className={cn("flex rounded-[10px] bg-zinc-200/70 p-0.5", className)} role="radiogroup">
+    <div className={cn("flex rounded-[10px] bg-zinc-200/70 p-0.5", disabled && "opacity-40", className)} role="radiogroup" aria-label={ariaLabel} aria-disabled={disabled || undefined}>
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
           role="radio"
           aria-checked={o.value === value}
+          aria-label={o.ariaLabel}
+          title={o.ariaLabel}
+          disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cn(
             "flex-1 rounded-[8px] px-2 py-1.5 text-[13px] font-medium transition-all",
@@ -141,6 +151,42 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
         />
       </span>
     </button>
+  );
+}
+
+const SIZE_OPTIONS: { value: ElementSize; label: string; ariaLabel: string }[] = [
+  { value: "small", label: "S", ariaLabel: "Small" },
+  { value: "medium", label: "M", ariaLabel: "Medium" },
+  { value: "large", label: "L", ariaLabel: "Large" },
+];
+
+function ElementRow({
+  label,
+  checked,
+  onToggle,
+  size,
+  onSize,
+}: {
+  label: string;
+  checked: boolean;
+  onToggle: (v: boolean) => void;
+  size: ElementSize;
+  onSize: (v: ElementSize) => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 border-b border-zinc-200/70 last:border-b-0">
+      <div className="min-w-0 flex-1">
+        <Toggle label={label} checked={checked} onChange={onToggle} />
+      </div>
+      <Seg<ElementSize>
+        ariaLabel={`${label} Size`}
+        className="w-[104px] shrink-0"
+        value={size}
+        onChange={onSize}
+        options={SIZE_OPTIONS}
+        disabled={!checked}
+      />
+    </div>
   );
 }
 
@@ -251,6 +297,9 @@ export default function App() {
   }, [queue]);
 
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings((s) => ({ ...s, [k]: v }));
+  const sizes = elementSizesOf(settings);
+  const setSize = (k: keyof ElementSizes, v: ElementSize) =>
+    setSettings((s) => ({ ...s, elementSizes: { ...elementSizesOf(s), [k]: v } }));
 
   const notify = (msg: string) => {
     setFlash(msg);
@@ -565,6 +614,15 @@ export default function App() {
       {settings.style === "color" && (settings.output === "tape" || settings.output === "avery4150") && (
         <p className="-mt-2 text-[11px] text-zinc-500">{settings.output === "tape" ? "P-touch tape" : "Direct-thermal labels"} print in one ink color, so color is converted to shaded monochrome when printed.</p>
       )}
+      <Field label="Label Elements" aside={<span className="text-zinc-400">Size · Fits Label Automatically</span>}>
+        <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
+          <ElementRow label="Part Drawing" checked={settings.showDrawing} onToggle={(v) => set("showDrawing", v)} size={sizes.drawing} onSize={(v) => setSize("drawing", v)} />
+          <ElementRow label="Part Name" checked={settings.showName} onToggle={(v) => set("showName", v)} size={sizes.name} onSize={(v) => setSize("name", v)} />
+          <ElementRow label="Part Size" checked={settings.showSize} onToggle={(v) => set("showSize", v)} size={sizes.size} onSize={(v) => setSize("size", v)} />
+          <ElementRow label="Part Number" checked={settings.showNumber} onToggle={(v) => set("showNumber", v)} size={sizes.number} onSize={(v) => setSize("number", v)} />
+          <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
+        </div>
+      </Field>
       <Field label="Emphasize">
         <Seg
           value={settings.emphasis}
@@ -575,24 +633,6 @@ export default function App() {
           ]}
         />
       </Field>
-      <Field label="Text Size" aside={<span className="tabular-nums text-zinc-700">{Math.round(settings.textScale * 100)}%</span>}>
-        <input
-          type="range"
-          min={0.7}
-          max={1.3}
-          step={0.05}
-          value={settings.textScale}
-          onChange={(e) => set("textScale", Number(e.target.value))}
-          className="w-full"
-          aria-label="Text Size"
-        />
-      </Field>
-      <div className="grid grid-cols-2 gap-x-5 rounded-xl bg-zinc-50 px-3 py-1.5">
-        <Toggle label="Part Drawing" checked={settings.showDrawing} onChange={(v) => set("showDrawing", v)} />
-        <Toggle label="Part Name" checked={settings.showName} onChange={(v) => set("showName", v)} />
-        <Toggle label="Part Number" checked={settings.showNumber} onChange={(v) => set("showNumber", v)} />
-        <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
-      </div>
       <Field label="Export Layout">
         <select aria-label="Export Layout" value={settings.output} onChange={(e) => set('output', e.target.value as Output)} className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm">
           <option value="tape">Brother P-touch Tape · LBX</option>
