@@ -23,7 +23,7 @@ def select_profile(page, value: str):
         tile.click()
         expect(tile).to_have_attribute("aria-pressed", "true")
         return
-    tiles.get_by_role("button", name="Other Print Profiles", exact=True).click()
+    tiles.get_by_role("button", name="More Print Profiles", exact=True).click()
     box = page.get_by_role("combobox", name="Select a Print Profile")
     expect(box).to_be_visible()
     box.select_option(value)
@@ -33,7 +33,7 @@ def select_profile(page, value: str):
 def profile_options(page):
     """Option values in the "Other" dropdown, opening it first."""
     tiles = page.get_by_role("group", name="Print Profile Thumbnails")
-    tiles.get_by_role("button", name="Other Print Profiles", exact=True).click()
+    tiles.get_by_role("button", name="More Print Profiles", exact=True).click()
     box = page.get_by_role("combobox", name="Select a Print Profile")
     expect(box).to_be_visible()
     return box.locator("option").evaluate_all("o => o.map(x => x.value)")

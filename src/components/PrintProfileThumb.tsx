@@ -35,31 +35,31 @@ export const OTHER_PROFILE_GROUPS: { label: string; options: { id: Output; text:
     options: [
       {
         id: "avery5167",
-        text: '5167 / 8167 — 1/2" × 1-3/4" (80 per sheet): Small return-address size, ideal for narrow LEGO organizer drawers.',
+        text: 'Avery 5167 / 8167 — 1/2" × 1-3/4" (80 per sheet): Small return-address size, ideal for narrow LEGO organizer drawers.',
       },
       {
         id: "avery5195",
-        text: '5195 / 8195 — 2/3" × 1-3/4" (60 per sheet): Slightly taller than 5167 for an extra line of text or part icon.',
+        text: 'Avery 5195 / 8195 — 2/3" × 1-3/4" (60 per sheet): Slightly taller than 5167 for an extra line of text or part icon.',
       },
       {
         id: "avery5366",
-        text: '5366 — 2/3" × 3-7/16" (30 per sheet): Standard file-folder size, great for wider bin fronts.',
+        text: 'Avery 5366 — 2/3" × 3-7/16" (30 per sheet): Standard file-folder size, great for wider bin fronts.',
       },
       {
         id: "avery5160",
-        text: '5160 / 8160 — 1" × 2-5/8" (30 per sheet): The most common everyday address label, great for medium bins and part images.',
+        text: 'Avery 5160 / 8160 — 1" × 2-5/8" (30 per sheet): The most common everyday address label, great for medium bins and part images.',
       },
-      { id: "avery5260", text: '5260 — 1" × 2-5/8" (30 per sheet): Inkjet version of 5160, same sheet geometry.' },
+      { id: "avery5260", text: 'Avery 5260 — 1" × 2-5/8" (30 per sheet): Inkjet version of 5160, same sheet geometry.' },
     ],
   },
   {
     label: "Medium & Large Labels (Great for Totes & Boxes)",
     options: [
-      { id: "avery5161", text: '5161 / 8161 — 1" × 4" (20 per sheet): Wide address label.' },
-      { id: "avery5162", text: '5162 / 8162 — 1-1/3" × 4" (14 per sheet): Large address / small shipping label.' },
-      { id: "avery5163", text: '5163 / 8163 — 2" × 4" (10 per sheet): Standard shipping label.' },
-      { id: "avery5164", text: '5164 / 8164 — 3-1/3" × 4" (6 per sheet): Large parcel / tote label.' },
-      { id: "avery5126", text: '5126 / 8126 — 5-1/2" × 8-1/2" (2 per sheet): Half-sheet shipping label.' },
+      { id: "avery5161", text: 'Avery 5161 / 8161 — 1" × 4" (20 per sheet): Wide address label.' },
+      { id: "avery5162", text: 'Avery 5162 / 8162 — 1-1/3" × 4" (14 per sheet): Large address / small shipping label.' },
+      { id: "avery5163", text: 'Avery 5163 / 8163 — 2" × 4" (10 per sheet): Standard shipping label.' },
+      { id: "avery5164", text: 'Avery 5164 / 8164 — 3-1/3" × 4" (6 per sheet): Large parcel / tote label.' },
+      { id: "avery5126", text: 'Avery 5126 / 8126 — 5-1/2" × 8-1/2" (2 per sheet): Half-sheet shipping label.' },
     ],
   },
   {
@@ -145,23 +145,37 @@ function StockThumb({ id }: { id: StockId }) {
   );
 }
 
-/** A4/Letter labels are placed by the app, not a fixed stock template. */
-function SheetGridThumb({ wide }: { wide: boolean }) {
+/**
+ * A4/Letter labels are placed by the app, not a fixed stock template: a
+ * representative 3 × 7 grid, centred on the page with equal margins.
+ */
+function SheetGridThumb({ w, h }: { w: number; h: number }) {
+  const k = Math.min(BOX.w / w, BOX.h / h);
+  const pw = w * k;
+  const ph = h * k;
+  const px = BOX.x + (BOX.w - pw) / 2;
+  const py = BOX.y + (BOX.h - ph) / 2;
+  const cols = 3;
+  const rows = 7;
+  const margin = pw * 0.12;
+  const gap = pw * 0.05;
+  const cw = (pw - margin * 2 - gap * (cols - 1)) / cols;
+  const rowGap = ph * 0.035;
+  const marginY = ph * 0.08;
+  const chh = (ph - marginY * 2 - rowGap * (rows - 1)) / rows;
   return (
-    <Sheet w={PAGE.w} h={PAGE.h}>
-      <g transform={wide ? "translate(8.4 2.6)" : "translate(9.2 2.6)"}>
-        {Array.from({ length: 21 }, (_, i) => (
-          <rect
-            key={i}
-            x={(i % 3) * (wide ? 6.4 : 5.6)}
-            y={Math.floor(i / 3) * 3.5}
-            width={wide ? 6 : 5.2}
-            height={2.6}
-            strokeWidth={0.2}
-            className={cn(CELL_FILL, CELL_STROKE)}
-          />
-        ))}
-      </g>
+    <Sheet w={w} h={h}>
+      {Array.from({ length: cols * rows }, (_, i) => (
+        <rect
+          key={i}
+          x={px + margin + (i % cols) * (cw + gap)}
+          y={py + marginY + Math.floor(i / cols) * (chh + rowGap)}
+          width={cw}
+          height={chh}
+          strokeWidth={0.2}
+          className={cn(CELL_FILL, CELL_STROKE)}
+        />
+      ))}
     </Sheet>
   );
 }
@@ -178,8 +192,8 @@ export function PrintProfileThumb({ id, className }: { id: Output; className?: s
         </>
       )}
       {stock && <StockThumb id={id as StockId} />}
-      {id === "a4" && <SheetGridThumb wide={false} />}
-      {id === "letter" && <SheetGridThumb wide />}
+      {id === "a4" && <SheetGridThumb w={210} h={297} />}
+      {id === "letter" && <SheetGridThumb w={PAGE.w} h={PAGE.h} />}
     </svg>
   );
 }
