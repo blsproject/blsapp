@@ -55,7 +55,7 @@ def main():
         picker = page.get_by_label('Part Color', exact=True)
         expect(picker).to_have_count(0)
         page.get_by_role('radio', name='Full Color', exact=True).click()
-        expect(picker).to_have_value('#000000')
+        expect(picker).to_have_value('#a0a5a9')
 
         page.get_by_role('textbox', name='Search Parts').fill('3001')
         page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
@@ -78,6 +78,22 @@ def main():
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
         assert Path(event.value.path()).read_bytes()[:2] == b'PK'
+
+        # Old saved settings carried the previous black default: migrate them once.
+        page.evaluate('''() => {
+          const k = 'brick-label-studio.settings.v1';
+          const s = JSON.parse(localStorage.getItem(k));
+          localStorage.setItem(k, JSON.stringify({ ...s, style: 'color', drawingColor: '#000000' }));
+          localStorage.removeItem('brick-label-studio.color-default.v2');
+        }''')
+        page.reload()
+        expect(page.get_by_label('Part Color', exact=True)).to_have_value('#a0a5a9')
+        # A black chosen after the migration is respected.
+        page.get_by_label('Part Color', exact=True).fill('#000000')
+        page.wait_for_timeout(200)
+        page.reload()
+        expect(page.get_by_label('Part Color', exact=True)).to_have_value('#000000')
+        expect(page.get_by_role('button', name='Reset to Light Grey')).to_be_visible()
 
         page.set_viewport_size({'width': 390, 'height': 844})
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Mobile overflow'

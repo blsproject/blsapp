@@ -142,9 +142,18 @@ test("labels pick up the selected drawing colour", () => {
   assert.notDeepEqual(redRgb[0].fillRgb, blueRgb[0].fillRgb);
 });
 
-test("default colour is black and still renders shaded faces", () => {
-  assert.equal(DEFAULT_SETTINGS.drawingColor, "#000000");
+test("default colour is light grey and renders distinguishable faces", () => {
+  assert.equal(DEFAULT_SETTINGS.drawingColor, "#a0a5a9");
   assert.equal(DEFAULT_SETTINGS.style, "shaded");
+  const grey = paths(labelPrims(part, withColor(DEFAULT_SETTINGS.drawingColor), 42)).filter((p) => p.fillRgb);
+  assert.ok(grey.length > 0);
+  const greyLumas = grey.map((p) => colorLuma(p.fillRgb!));
+  assert.ok(Math.min(...greyLumas) > 0.2, "light grey must not render as near-black");
+  assert.ok(Math.max(...greyLumas) - Math.min(...greyLumas) > 0.1, "grey faces must be distinguishable");
+  assert.ok(grey.every((p) => Math.abs(p.fillRgb![0] - p.fillRgb![2]) < 0.1), "grey stays neutral");
+});
+
+test("black remains readable with shaded faces", () => {
   const black = paths(labelPrims(part, withColor("#000000"), 42)).filter((p) => p.fillRgb);
   assert.ok(black.length > 0);
   const lumas = black.map((p) => colorLuma(p.fillRgb!));

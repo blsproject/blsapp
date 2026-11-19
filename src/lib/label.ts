@@ -113,6 +113,9 @@ export const STOCKS: Record<StockId, Stock> = {
 
 export type TapeLayout = "separate" | "continuous";
 
+/** Default Full Color part colour: LEGO Light Bluish Gray. */
+export const DEFAULT_PART_COLOR = "#a0a5a9";
+
 export interface Settings {
   tape: TapeWidth;
   lengthMode: "auto" | "fixed";
@@ -136,7 +139,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lengthMode: "fixed",
   length: 42,
   style: "shaded",
-  drawingColor: "#000000",
+  drawingColor: DEFAULT_PART_COLOR,
   emphasis: "name",
   showDrawing: true,
   showName: true,
@@ -260,7 +263,7 @@ export function drawingPrims(
   box: { x: number; y: number; w: number; h: number },
   lineW: number,
   style: DrawStyle,
-  color: string = "#000000",
+  color: string = DEFAULT_PART_COLOR,
 ): Prim[] {
   const base = parseHexColor(color);
   const d = getDrawing(partId);

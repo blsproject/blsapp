@@ -41,11 +41,24 @@ import { PrimsSvg } from "@/components/PrimsSvg";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
+const COLOR_DEFAULT_MIGRATED_KEY = "brick-label-studio.color-default.v2";
 
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) {
+      const stored = JSON.parse(raw) as Partial<Settings>;
+      // The Full Color default changed from black to light grey; move the old default once.
+      if (!localStorage.getItem(COLOR_DEFAULT_MIGRATED_KEY)) {
+        if (stored.drawingColor?.toLowerCase() === "#000000") {
+          stored.drawingColor = DEFAULT_SETTINGS.drawingColor;
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
+        }
+        localStorage.setItem(COLOR_DEFAULT_MIGRATED_KEY, "1");
+      }
+      return { ...DEFAULT_SETTINGS, ...stored };
+    }
+    localStorage.setItem(COLOR_DEFAULT_MIGRATED_KEY, "1");
   } catch {
     /* ignore */
   }
@@ -156,7 +169,7 @@ function useDrawing(id: string) {
   return { status, retry: () => { setStatus('loading'); setAttempt((n) => n + 1); } };
 }
 
-function PartThumb({ id, style, color = "#000000" }: { id: string; style: Settings["style"]; color?: string }) {
+function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: string; style: Settings["style"]; color?: string }) {
   const { status, retry } = useDrawing(id);
   const prims = useMemo(() => status === 'ready' ? drawingPrims(id, { x: 6, y: 6, w: 88, h: 62 }, 1.15, style, color) : [], [id, style, color, status]);
   if (!drawingAvailable(id)) return <span className="flex h-full flex-col items-center justify-center gap-1 text-center text-xs text-zinc-400"><span>No Vector Drawing</span><span className="text-[10px]">Text-Only Label Available</span></span>;
@@ -545,7 +558,7 @@ export default function App() {
             <div className="font-mono text-[11px] uppercase text-zinc-500">{settings.drawingColor}</div>
           </div>
           {settings.drawingColor.toLowerCase() !== DEFAULT_SETTINGS.drawingColor && (
-            <button type="button" onClick={() => set("drawingColor", DEFAULT_SETTINGS.drawingColor)} className="text-[12px] font-medium text-zinc-500 hover:text-zinc-900">Reset to Black</button>
+            <button type="button" onClick={() => set("drawingColor", DEFAULT_SETTINGS.drawingColor)} className="text-[12px] font-medium text-zinc-500 hover:text-zinc-900">Reset to Light Grey</button>
           )}
         </div>
       )}
