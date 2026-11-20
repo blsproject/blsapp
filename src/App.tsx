@@ -177,14 +177,16 @@ function Seg<T extends string | number>({
   );
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      disabled={disabled}
+      aria-disabled={disabled || undefined}
       onClick={() => onChange(!checked)}
-      className="group flex w-full items-center justify-between gap-3 rounded-lg py-1.5 text-left text-[13px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+      className="group flex w-full items-center justify-between gap-3 rounded-lg py-1.5 text-left text-[13px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-40"
     >
       <span>{label}</span>
       <span
@@ -902,7 +904,7 @@ export default function App() {
             {settings.centerArtwork && (
               <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
                 {settings.showDrawing
-                  ? "Artwork is centered across the label and text is hidden. Turn this off to bring your text back."
+                  ? "Artwork is centered across the label. Text and QR codes are disabled. Turn this off to restore your previous settings."
                   : "Turn on Artwork in Label Elements to show the centered artwork. Text is hidden while this is on."}
               </p>
             )}
@@ -1027,8 +1029,8 @@ export default function App() {
             </div>
           )}
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="BrickLink QR Code" checked={showQr} onChange={(v) => setExtra({ showQr: v })} />
-            {showQr && (
+            <Toggle label="BrickLink QR Code" checked={showQr && !settings.centerArtwork} disabled={settings.centerArtwork ?? false} onChange={(v) => setExtra({ showQr: v })} />
+            {showQr && !settings.centerArtwork && (
               <div className="space-y-1.5 pb-2.5">
                 <Seg<QrPlacement>
                   ariaLabel="QR Code Placement"

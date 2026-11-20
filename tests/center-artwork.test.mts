@@ -156,20 +156,38 @@ test("auto length ignores the hidden text", () => {
   assert.equal(labelLength(longName, s), labelLength(brick, s), "text content must not change centred length");
   assert.ok(auto({}) < withText(), `centred artwork (${auto({})} mm) should be shorter than text label (${withText()} mm)`);
 
-  // With a QR the label grows enough for equal space on both sides of the centred artwork.
-  for (const qrPlacement of ["left", "right", "center"] as const) {
-    const qs = centered({ lengthMode: "auto", tape: 12, showQr: true, qrPlacement });
-    const length = labelLength(brick, qs);
-    assert.ok(length > auto({}), `${qrPlacement}: QR adds length`);
-    const plain = assertCentered(labelPrims(brick, s, labelLength(brick, s)), labelLength(brick, s), 12, "auto plain");
-    const art = assertCentered(labelPrims(brick, qs, length), length, 12, `auto qr ${qrPlacement}`);
-    // Artwork keeps its chosen size instead of shrinking for the QR.
-    assert.ok(near(art.x1 - art.x0, plain.x1 - plain.x0, 1e-6), `${qrPlacement}: artwork keeps size with QR`);
+  // A saved QR reserves no space: auto length is identical with and without it.
+  const plainLength = auto({});
+  for (const qrPlacement of ["left", "center", "right"] as const) {
+    for (const showQr of [true, false]) {
+      const qs = centered({ lengthMode: "auto", tape: 12, showQr, qrPlacement });
+      assert.equal(labelLength(brick, qs), plainLength, `${qrPlacement}/${showQr}: QR must not change auto length`);
+      assert.equal(qs.showQr, showQr, "saved showQr must be preserved");
+      assert.equal(qs.qrPlacement, qrPlacement, "saved placement must be preserved");
+      const prims = labelPrims(brick, qs, plainLength);
+      assert.equal(qrOf(prims).length, 0, `${qrPlacement}/${showQr}: no QR modules at auto length`);
+      assertCentered(prims, plainLength, 12, `auto qr ${qrPlacement}/${showQr}`);
+    }
   }
 
   // The auto-sized label really holds the centred artwork.
   const length = labelLength(brick, s);
   assertCentered(labelPrims(brick, s, length), length, 12, "auto length");
+});
+
+test("border stays active while a saved QR is suppressed", () => {
+  for (const borderStyle of ["solid", "double"] as BorderStyle[]) {
+    const length = 60;
+    const plain = labelPrims(brick, centered({ tape: 18, lengthMode: "fixed", length, border: true, borderStyle }), length);
+    const s = centered({
+      tape: 18, lengthMode: "fixed", length, border: true, borderStyle, showQr: true, qrPlacement: "left",
+    });
+    const prims = labelPrims(brick, s, length);
+    assert.deepEqual(prims, plain, `${borderStyle}: saved QR must not change the bordered label`);
+    assert.equal(paths(prims).slice(0, borderCount(borderStyle)).length, borderCount(borderStyle), `${borderStyle}: border`);
+    assert.equal(qrOf(prims).length, 0, `${borderStyle}: no QR modules`);
+    assertCentered(prims, length, 18, `${borderStyle} + saved QR`, { borderStyle });
+  }
 });
 
 test("showDrawing off suppresses artwork even with centring on", () => {
@@ -202,35 +220,52 @@ test("border stays drawn and the artwork still hits the label centre", () => {
 
 // ------------------------------------------------------------------------- QR
 
-test("left/right QR keeps its side and the artwork stays exactly centred", () => {
-  for (const qrPlacement of ["left", "right"] as const) {
+test("a saved QR is suppressed and never moves the centred artwork", () => {
+  for (const qrPlacement of ["left", "center", "right"] as const) {
     for (const length of [50, 70]) {
+      const plain = labelPrims(brick, centered({ tape: 18, lengthMode: "fixed", length }), length);
       const s = centered({ tape: 18, lengthMode: "fixed", length, showQr: true, qrPlacement });
       const prims = labelPrims(brick, s, length);
-      assert.equal(texts(prims).length, 0);
-      const art = assertCentered(prims, length, 18, `qr ${qrPlacement}/${length}`);
-      const qr = bboxOf(qrOf(prims));
-      if (qrPlacement === "left") {
-        assert.ok(qr.x1 <= art.x0 + 1e-6, `left QR overlaps artwork (${qr.x1} > ${art.x0})`);
-        assert.ok(qr.cx < length / 2, "left QR must stay on the left half");
-      } else {
-        assert.ok(qr.x0 >= art.x1 - 1e-6, `right QR overlaps artwork (${qr.x0} < ${art.x1})`);
-        assert.ok(qr.cx > length / 2, "right QR must stay on the right half");
-      }
-      assert.equal(s.qrPlacement, qrPlacement);
+      assert.equal(texts(prims).length, 0, `${qrPlacement}/${length}: text must stay hidden`);
+      assert.equal(qrOf(prims).length, 0, `${qrPlacement}/${length}: no QR modules while Artwork Only is on`);
+      // Identical geometry to the same label with the QR switched off.
+      assert.deepEqual(prims, plain, `${qrPlacement}/${length}: saved QR must not change the label`);
+      assertCentered(prims, length, 18, `qr ${qrPlacement}/${length}`);
+      // The saved choice survives so it can come back when Artwork Only is off.
+      assert.equal(s.showQr, true, "saved showQr must be preserved");
+      assert.equal(s.qrPlacement, qrPlacement, "saved placement must be preserved");
     }
   }
 });
 
-test("centre QR renders on the right without overwriting the saved placement", () => {
+test("a saved QR colour does not leak into the centred label", () => {
   const length = 70;
-  const s = centered({ tape: 18, lengthMode: "fixed", length, showQr: true, qrPlacement: "center" });
-  const prims = labelPrims(brick, s, length);
-  const art = assertCentered(prims, length, 18, "centre QR");
-  const qr = bboxOf(qrOf(prims));
-  assert.ok(qr.cx > length / 2, "middle QR is temporarily drawn on the right");
-  assert.ok(qr.x0 >= art.x1 - 1e-6, "right-hand QR must clear the centred artwork");
-  assert.equal(s.qrPlacement, "center", "the saved placement must be preserved");
+  const plain = labelPrims(brick, centered({ tape: 18, lengthMode: "fixed", length }), length);
+  const s = centered({ tape: 18, lengthMode: "fixed", length, showQr: true, qrPlacement: "left", qrColor: "#c91a09" });
+  assert.deepEqual(labelPrims(brick, s, length), plain, "QR ink must not reach the label");
+  assert.equal(s.qrColor, "#c91a09", "the saved QR colour must be preserved");
+});
+
+test("turning Artwork Only off restores the saved QR exactly", () => {
+  for (const qrPlacement of ["left", "center", "right"] as const) {
+    const length = 70;
+    const saved = { showQr: true, qrPlacement };
+    const on = centered({ tape: 18, lengthMode: "fixed", length, ...saved });
+    assert.equal(qrOf(labelPrims(brick, on, length)).length, 0, `${qrPlacement}: suppressed while on`);
+
+    const off = { ...on, centerArtwork: false };
+    const prims = labelPrims(brick, off, length);
+    const qr = bboxOf(qrOf(prims));
+    assert.ok(qrOf(prims).length > 0, `${qrPlacement}: QR returns when Artwork Only is off`);
+    // Left and right keep their side; a middle QR is drawn at the content start.
+    if (qrPlacement === "left" || qrPlacement === "center") {
+      assert.ok(qr.cx < length / 2, `${qrPlacement} QR returns on the left half`);
+    } else {
+      assert.ok(qr.cx > length / 2, "right QR returns on the right half");
+    }
+    assert.equal(off.showQr, true);
+    assert.equal(off.qrPlacement, qrPlacement);
+  }
 });
 
 // ------------------------------------------------------------------- dx / dy
