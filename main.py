@@ -653,21 +653,36 @@ class Renderer:
         self._deadline = 0.0
         self._ticks = 0
         self.truncated = False
+        self.hi_res = True
+        self._timed_out = False
 
     # -- public ----------------------------------------------------------
     def render(self, member: str) -> list[dict[str, Any]]:
+        # Reserve half of the total budget for a complete lower-detail retry.
+        deadline = time.monotonic() + TIME_BUDGET
+        self._deadline = deadline - TIME_BUDGET / 2
+        self.hi_res = True
+        self._pass(member)
+        if self.truncated:
+            self._deadline = deadline
+            self.hi_res = False
+            self._pass(member)
+        self.ops.sort(key=lambda op: (op[0], op[1]))
+        shapes = [payload for _, _, payload in self.ops]
+        return _simplify(shapes)
+
+    def _pass(self, member: str) -> None:
         self.ops = []
         self.instances = 0
         self.truncated = False
-        self._deadline = time.monotonic() + TIME_BUDGET
+        self._timed_out = False
         self._ticks = 0
         try:
             self._walk(member, IDENTITY, 0, 1.0, False, ())
         except _BudgetExceeded:
             self.truncated = True
-        self.ops.sort(key=lambda op: (op[0], op[1]))
-        shapes = [payload for _, _, payload in self.ops]
-        return _simplify(shapes)
+            self._timed_out = True
+
 
     # -- traversal -------------------------------------------------------
     def _walk(
@@ -787,7 +802,10 @@ class Renderer:
                     "pts": pts2,
                     "closed": True,
                     "fill": round(gray, 4),
-                    "stroke": round(min(gray, 0.85), 4),
+                    # Same tone as the fill: the stroke only hides the seam
+                    # between neighbouring triangles. Real edges are LDraw
+                    # type 2 lines, so no dark outline is drawn on faces.
+                    "stroke": round(gray, 4),
                     "w": FACE_WEIGHT,
                     "face": face,
                 },
@@ -840,8 +858,8 @@ class Renderer:
         s1 = dx * (c1[1] - a[1]) - dy * (c1[0] - a[0])
         s2 = dx * (c2[1] - a[1]) - dy * (c2[0] - a[0])
         tol = 1e-7 * len2
-        if s1 * s2 > 0 and abs(s1) > tol and abs(s2) > tol:
-            return  # both control points on the same side: not a contour
+        if s1 * s2 < 0 and abs(s1) > tol and abs(s2) > tol:
+            return  # opposite-side control points: interior curve, not a contour
         depth = (pa[0] + pa[1] + pa[2] + pb[0] + pb[1] + pb[2]) / 2.0
         self.ops.append(
             (
@@ -899,8 +917,19 @@ class Renderer:
         return None
 
     def _with_lod(self, member: str) -> str | None:
-        """Prefer the p/8 low resolution variant of a p/48 primitive."""
-        if member.startswith(HI_RES_PREFIX):
+        """Pick the primitive resolution for the current pass.
+
+        High pass (``self.hi_res``): standard ``p/X`` and low ``p/8/X`` refs are
+        swapped for the ``p/48/X`` equivalent when the library ships one, so
+        curves keep 48 segments.  Fallback pass: explicit ``p/48`` refs drop to
+        ``p/8`` to bound the work after the high pass overflowed.
+        """
+        if self.hi_res:
+            if member.startswith(PRIM_PREFIX):
+                rest = member[len(PRIM_PREFIX) :].removeprefix("8/")
+                if "/" not in rest and self.source.exists(HI_RES_PREFIX + rest):
+                    return HI_RES_PREFIX + rest
+        elif member.startswith(HI_RES_PREFIX):
             low = LOW_RES_PREFIX + member[len(HI_RES_PREFIX) :]
             if self.source.exists(low):
                 return low
@@ -949,7 +978,11 @@ def _extent(shape: dict[str, Any]) -> float:
 
 
 def _simplify(shapes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Drop edges already drawn by a face outline, then cull tiny features."""
+    """Cull invisible features and fit the size budget.
+
+    LDraw edges are always kept: face strokes now share the face tone, so a
+    face never draws the outline that used to make an edge redundant.
+    """
     if not shapes:
         return shapes
     xs = [p[0] for s in shapes for p in s["pts"]]
@@ -958,29 +991,10 @@ def _simplify(shapes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if diag <= 0:
         return shapes
 
-    def key(p: Sequence[float]) -> tuple[float, float]:
-        return (round(p[0], 3), round(p[1], 3))
-
-    covered: set[tuple[tuple[float, float], tuple[float, float]]] = set()
-    for s in shapes:
-        if s["fill"] is None or not s["closed"] or len(s["pts"]) < 3:
-            continue
-        pts = [key(p) for p in s["pts"]]
-        for i in range(len(pts)):
-            a, b = pts[i], pts[(i + 1) % len(pts)]
-            covered.add((a, b) if a <= b else (b, a))
-
     min_extent = diag * MIN_FEATURE
 
-    # Pre-filter: drop edges covered by a face stroke, plus invisible features.
     kept: list[tuple[dict[str, Any], float]] = []
     for s in shapes:
-        pts = s["pts"]
-        if s["fill"] is None and not s["closed"] and len(pts) == 2:
-            a, b = key(pts[0]), key(pts[1])
-            k = (a, b) if a <= b else (b, a)
-            if k in covered:
-                continue  # the polygon stroke already renders this line
         ext = _extent(s)
         if ext < min_extent:
             continue
@@ -989,20 +1003,21 @@ def _simplify(shapes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if len(kept) <= MAX_SHAPES:
         return [s for s, _ in kept]
 
-    # Dense part (baseplate, mosaic, sticker sheet). Raise the visibility
-    # threshold just enough to fit the budget; the silhouette survives because
-    # its edges are long relative to the whole part.
-    lo, hi = min_extent, diag
-    best = [s for s, _ in kept]
-    for _ in range(12):
-        mid = (lo + hi) / 2
-        trial = [s for s, ext in kept if ext >= mid]
-        if len(trial) > MAX_SHAPES:
-            lo = mid
-        else:
-            best = trial
-            hi = mid
-    return best
+    # Dense part (baseplate, mosaic, sticker sheet): the budget is split so
+    # surfaces keep their shading and linework keeps its outline. Each group
+    # keeps its largest features; painter order is restored afterwards.
+    def by_size(indices: list[int]) -> list[int]:
+        return sorted(indices, key=lambda i: kept[i][1], reverse=True)
+
+    faces = by_size([i for i, (s, _) in enumerate(kept) if s["fill"] is not None])
+    lines = by_size([i for i, (s, _) in enumerate(kept) if s["fill"] is None])
+    face_quota = MAX_SHAPES // 2
+    face_take = faces[:face_quota]
+    line_take = lines[: MAX_SHAPES - len(face_take)]
+    spare = MAX_SHAPES - len(face_take) - len(line_take)
+    face_take += faces[len(face_take) : len(face_take) + spare]
+    keep = set(face_take) | set(line_take)
+    return [s for i, (s, _) in enumerate(kept) if i in keep]
 
 
 # ---------------------------------------------------------------------------

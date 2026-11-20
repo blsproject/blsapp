@@ -350,7 +350,7 @@ export default function App() {
   const [catalogStatus, setCatalogStatus] = useState('loading');
   const [catalogSource, setCatalogSource] = useState('');
   const [drawingCount, setDrawingCount] = useState(0);
-  const [vectorOnly, setVectorOnly] = useState(false);
+  const [vectorOnly, setVectorOnly] = useState(true);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);

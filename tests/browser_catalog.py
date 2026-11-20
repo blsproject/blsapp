@@ -37,6 +37,7 @@ def main():
         page.keyboard.press('Escape')
         select_profile(page, 'a4')
         expect(page.get_by_role('status')).to_contain_text('Rebrickable + LDraw', timeout=60000)
+        expect(page.get_by_role('checkbox', name='Only Parts With Artwork')).to_be_checked()
         assert page.get_by_label('Part category').locator('option').count() > 60
         expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()
         page.get_by_role('button', name='Next', exact=True).click()
@@ -57,6 +58,8 @@ def main():
         assert len(content) > 10000, 'Expected full vector geometry'
         search.fill('003381')
         unmatched = page.get_by_role('button', name='Add Sticker Sheet for Set 663-1 (003381) to labels', exact=True)
+        expect(unmatched).not_to_be_visible()
+        page.get_by_role('checkbox', name='Only Parts With Artwork').uncheck()
         expect(unmatched).to_be_visible(timeout=30000)
         expect(unmatched).to_contain_text('Text-Only Label Available')
         page.get_by_role('checkbox', name='Only Parts With Artwork').check()
