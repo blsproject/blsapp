@@ -50,6 +50,8 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from accounts import router as accounts_router
+
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("LEGO_DATA_DIR", BASE_DIR / "data"))
 ZIP_PATH = Path(os.environ.get("LDRAW_ZIP", DATA_DIR / "complete.zip"))
@@ -1229,6 +1231,7 @@ def _drawing_payload(part_id: str) -> bytes:
 
 
 app = FastAPI(title="LEGO Label Generator API", version="2.0.0")
+app.include_router(accounts_router)
 
 
 _catalog_gzip: dict[int, bytes] = {}

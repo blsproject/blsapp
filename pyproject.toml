@@ -5,7 +5,9 @@ requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.163.2",
     "httpx>=0.28.1",
+    "psycopg[binary]>=3.3.9",
     "pytest>=9.2.0",
+    "sqlalchemy>=2.1.9",
     "uvicorn>=0.54.0",
 ]
 

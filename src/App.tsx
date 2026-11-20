@@ -14,6 +14,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  UserRound,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,8 @@ import { PrimsSvg } from "@/components/PrimsSvg";
 import { PRINT_PROFILES, OTHER_PROFILE_GROUPS, PrintProfileThumb, isTileProfile } from "@/components/PrintProfileThumb";
 import { ColorField } from "@/components/ColorField";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
+import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
+import { useAccountSync } from "@/lib/useAccountSync";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
@@ -399,6 +402,17 @@ export default function App() {
     window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(() => setFlash(null), 1800);
   };
+
+  const [showAccount, setShowAccount] = useState(false);
+  /** Swap in labels and preferences from the member's account or a saved set. */
+  const applySaved = (s: Settings, q: QueueItem[]) => {
+    setSettings(s);
+    setQueue(q);
+    setEditing(null);
+    setPreviewUid(null);
+  };
+  const account = useAccountSync({ settings, queue, apply: applySaved, notify });
+
 
   const counts = useMemo(() => {
     // The mutable catalog has just been replaced when this revision changes.
@@ -1299,6 +1313,28 @@ export default function App() {
               </p>
             </div>
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              {account.enabled &&
+                (account.member ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowAccount(true)}
+                    aria-label={`Account: ${account.member.email}`}
+                    title={account.member.email}
+                    className="rounded-full ring-offset-2 transition hover:ring-2 hover:ring-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <AccountAvatar account={account} className="h-9 w-9 text-[13px]" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowAccount(true)}
+                    aria-label="Sign In"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 sm:px-3"
+                  >
+                    <UserRound className="h-4 w-4" />
+                    <span className="hidden sm:inline">Sign In</span>
+                  </button>
+                ))}
               <PreviewButton onClick={() => setShowPreview(true)} disabled={!queue.length} compact hideLabel />
               <button
                 type="button"
@@ -1387,6 +1423,15 @@ export default function App() {
         settings={settings}
         queue={queue}
         totalLabels={totalLabels}
+      />
+      <AccountDialog
+        open={showAccount}
+        onClose={() => setShowAccount(false)}
+        account={account}
+        settings={settings}
+        queue={queue}
+        onOpenSet={applySaved}
+        notify={notify}
       />
     </>
   );
