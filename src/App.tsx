@@ -581,7 +581,7 @@ export default function App() {
 
   const catalog = (
     <section className="min-w-0 flex-1">
-      <div className="sticky top-[88px] z-20 -mx-4 bg-background/85 px-4 pb-3 pt-4 backdrop-blur-xl sm:-mx-6 sm:px-6">
+      <div className="sticky top-[88px] z-20 -mx-4 bg-background/85 px-4 pb-3 pt-4 backdrop-blur-xl sm:top-[128px] sm:-mx-6 sm:px-6">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
@@ -1253,7 +1253,7 @@ export default function App() {
   );
 
   const sidePanel = (
-    <aside className="w-full lg:sticky lg:top-[88px] lg:h-[calc(100dvh-88px)] lg:w-[430px] lg:shrink-0 lg:border-l lg:border-zinc-200/80 lg:bg-white/70 lg:backdrop-blur-xl">
+    <aside className="w-full lg:sticky lg:top-[128px] lg:h-[calc(100dvh-128px)] lg:w-[430px] lg:shrink-0 lg:border-l lg:border-zinc-200/80 lg:bg-white/70 lg:backdrop-blur-xl">
       <div className="flex h-full flex-col">
         {/* Preview — pinned above the scrolling queue/settings on desktop. */}
         <div className="hidden shrink-0 px-5 pb-3 pt-4 lg:block">{previewCard}</div>
@@ -1308,7 +1308,7 @@ export default function App() {
     <>
       <div className="min-h-screen print:hidden">
         {/* Header */}
-        <header className="sticky top-0 z-30 h-[88px] border-b border-zinc-200/80 bg-white/75 backdrop-blur-xl">
+        <header className="sticky top-0 z-30 h-[88px] border-b border-zinc-200/80 bg-white/75 backdrop-blur-xl sm:h-[128px]">
           <div className="flex h-full items-center gap-3 px-4 sm:px-6">
             <h1 className="min-w-0 flex-1">
               <img
@@ -1316,7 +1316,7 @@ export default function App() {
                 alt="Brick Label Studio"
                 width={2560}
                 height={677}
-                className="h-auto max-h-[72px] w-full max-w-[280px] object-contain object-left"
+                className="h-auto max-h-[108px] w-full max-w-[420px] object-contain object-left"
               />
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -1369,7 +1369,7 @@ export default function App() {
 
         {/* Mobile preview — pinned only on the Labels to Print tab, never over the catalog. */}
         {mobileTab === "labels" && (
-          <div className="sticky top-[88px] z-20 border-b border-zinc-200/70 bg-background/90 px-4 pb-2.5 pt-3 backdrop-blur-xl sm:px-6 lg:hidden">
+          <div className="sticky top-[88px] z-20 border-b border-zinc-200/70 bg-background/90 px-4 pb-2.5 pt-3 backdrop-blur-xl sm:top-[128px] sm:px-6 lg:hidden">
             {mobilePreviewCard}
           </div>
         )}
