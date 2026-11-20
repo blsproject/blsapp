@@ -16,7 +16,7 @@ const part = { partId: '3001', name: 'Brick 2 x 4', number: '3001' };
 test('every Avery stock resolves to a physical label and paginates', () => {
   for (const id of STOCK_IDS) {
     const stock = STOCKS[id];
-    const s: Settings = { ...DEFAULT_SETTINGS, output: id };
+    const s: Settings = { ...DEFAULT_SETTINGS, output: id, brandLabel: false };
     assert.deepEqual(effectiveLabelSize(s), { w: stock.w, h: stock.h }, id);
     const per = stock.roll ? 1 : (stock.cols ?? 1) * (stock.rows ?? 1);
     const pages = buildPages([{ uid: 'a', partId: '3001', qty: per + 1 }], s);

@@ -10,6 +10,7 @@ import {
   labelLength,
   settingsForOutput,
   stockOf,
+  wantsBrandLabel,
   type Output,
   type Page,
   type QueueItem,
@@ -177,7 +178,9 @@ function PreviewDialog({
     return () => document.removeEventListener("keydown", onArrow);
   }, [go]);
 
-  const onPage = page ? labelsOnPage(index, settings, queue, totalLabels) : 0;
+  // The brand label occupies one extra slot after the last label.
+  const placed = totalLabels + (wantsBrandLabel(settings, totalLabels) ? 1 : 0);
+  const onPage = page ? labelsOnPage(index, settings, queue, placed) : 0;
   const mediaLabel = stockOf(settings.output)?.name ?? (profile ? `${profile.name} · ${profile.spec}` : settings.output);
 
   return (
@@ -317,7 +320,7 @@ function PreviewDialog({
             </div>
             <div className="flex items-center gap-1.5">
               <dt className="text-zinc-400">Total</dt>
-              <dd className="font-medium tabular-nums text-zinc-700">{totalLabels}</dd>
+              <dd className="font-medium tabular-nums text-zinc-700">{placed}</dd>
             </div>
           </dl>
 

@@ -6,7 +6,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from ui_helpers import auto_dismiss_thanks, select_profile
+from ui_helpers import auto_dismiss_thanks, select_profile, disable_brand_label
 
 NS = {'s': 'http://schemas.brother.info/ptouch/2007/lbx/style', 'pt': 'http://schemas.brother.info/ptouch/2007/lbx/main'}
 
@@ -22,6 +22,7 @@ def main():
         page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
+        disable_brand_label(page)
         pixels = page.evaluate('''async () => {
           const {renderPaths} = await import('/src/lib/lbx.ts');
           const box = (fill, stroke=null) => ({w:10,h:10,prims:[{t:'path',pts:[[1,1],[9,1],[9,9],[1,9]],closed:true,fill,stroke,sw:0.1}]});

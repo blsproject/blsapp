@@ -1,0 +1,84 @@
+"""Brand label: appended to LBX/PDF exports, visible in Print Preview, can be turned off.
+
+Run against the dev server: uv run python tests/browser_brand_label.py
+"""
+import io
+import os
+import zipfile
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+from ui_helpers import auto_dismiss_thanks, select_profile
+
+URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
+BRAND = 'BrickLabelStudio.com'
+
+
+def export(page, name):
+    with page.expect_download() as result:
+        page.get_by_role('button', name=name, exact=True).first.click()
+    return Path(result.value.path()).read_bytes()
+
+
+def lbx_text(content: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        return ''.join(archive.read(n).decode('utf-8', 'ignore') for n in archive.namelist() if n.endswith('.xml'))
+
+
+def main():
+    errors = []
+    out = Path('.cache/brand-test')
+    out.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=['--no-sandbox'])
+        page = browser.new_page(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
+        auto_dismiss_thanks(page)
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.goto(URL)
+        page.evaluate('localStorage.clear()')
+        page.reload()
+
+        page.get_by_role('textbox', name='Search Parts').fill('3001')
+        page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
+        toggle = page.get_by_role('switch', name='Brick Label Studio Label', exact=True)
+        expect(toggle).to_be_checked()
+
+        # Tape (LBX): brand text is in the label XML, and Print Preview's last page shows it.
+        lbx = export(page, 'Export LBX')
+        (out / 'tape.lbx').write_bytes(lbx)
+        xml = lbx_text(lbx)
+        assert BRAND in xml and 'Printed at' in xml, 'brand text missing from LBX'
+        page.get_by_role('button', name='Print Preview', exact=True).first.click()
+        dialog = page.get_by_role('dialog')
+        expect(dialog.get_by_text('Page 1 of 2')).to_be_visible()
+        dialog.get_by_role('button', name='Next Page').click()
+        expect(dialog.get_by_text('Page 2 of 2')).to_be_visible()
+        expect(dialog.locator('svg image')).to_have_count(1)
+        dialog.screenshot(path=str(out / 'tape-preview.png'))
+        page.keyboard.press('Escape')
+
+        # Avery 5167: brand takes the next slot on the sheet; PDF embeds the logo JPEG.
+        select_profile(page, 'avery5167')
+        pdf = export(page, 'Export PDF')
+        assert b'/DCTDecode' in pdf and BRAND.encode() in pdf, 'brand missing from Avery PDF'
+        page.get_by_role('button', name='Print Preview', exact=True).first.click()
+        dialog = page.get_by_role('dialog')
+        expect(dialog.get_by_text('Page 1 of 1')).to_be_visible()
+        dialog.screenshot(path=str(out / 'avery-preview.png'))
+        page.keyboard.press('Escape')
+
+        # Off: no brand anywhere, and the choice persists.
+        select_profile(page, 'tape')
+        toggle.click()
+        expect(toggle).not_to_be_checked()
+        assert BRAND not in lbx_text(export(page, 'Export LBX'))
+        page.reload()
+        expect(page.get_by_role('switch', name='Brick Label Studio Label', exact=True)).not_to_be_checked()
+
+        assert not errors, errors
+        print('PASS: brand label in LBX + preview, Avery PDF logo, toggle off persists, no JS errors')
+        browser.close()
+
+
+if __name__ == '__main__':
+    main()

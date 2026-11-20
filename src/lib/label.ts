@@ -3,6 +3,7 @@ import { bbox, type V2 } from "./geometry";
 import { PART_MAP, getDrawing } from "./artwork-catalog";
 import { getCustomArt, isCustomId } from "./custom-artwork";
 import { pluralizeType, typeNoun } from "./plural";
+import { BRAND_MARK } from "./brand-mark";
 
 /** Normalised colour channels, 0 (black) .. 1 (white). */
 export type Rgb = [number, number, number];
@@ -309,6 +310,8 @@ export interface Settings {
   output: Output;
   /** Tape only: one sheet per label, or a single continuous strip. */
   tapeLayout: TapeLayout;
+  /** Append one small "Printed at BrickLabelStudio.com" label after the last label. */
+  brandLabel: boolean;
 }
 
 export type ElementSize = "small" | "medium" | "large";
@@ -355,6 +358,7 @@ export const DEFAULT_SETTINGS: Settings = {
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
   tapeLayout: "separate",
+  brandLabel: true,
 };
 
 export function isThermalOutput(output: Output): boolean {
@@ -810,6 +814,11 @@ function drawingWidth(s: Settings, ih: number, length: number, padX: number) {
 }
 
 export function labelLength(r: Resolved, s: Settings): number {
+  // The brand label always keeps its own compact length on tape.
+  if (isBrandId(r.partId)) {
+    const g = geom(s);
+    return clamp(Math.ceil(g.padX * 2 + brandBlock(s, g.ih).w + 0.5), 14, 160);
+  }
   if (s.lengthMode === "fixed") return s.length;
   const g = geom(s);
   if (s.centerArtwork) {
@@ -851,6 +860,10 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     });
     prims.push(border(0));
     if (s.borderStyle === "double") prims.push(border(sw * 2.5));
+  }
+  if (isBrandId(r.partId)) {
+    prims.push(...brandPrims(s, g, length));
+    return !dx && !dy ? prims : prims.map((p) => shiftPrim(p, dx, dy));
   }
   // Reserve the QR square before dividing the remaining width between drawing/text.
   const showQr = s.showQr && !s.centerArtwork && !isCustomId(r.partId);
@@ -906,6 +919,60 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
 /** Translate any primitive by (dx, dy) mm. */
 export function shiftPrim(p: Prim, dx: number, dy: number): Prim {
   return p.t === "path" ? { ...p, pts: p.pts.map(([x, y]) => [x + dx, y + dy] as V2) } : { ...p, x: p.x + dx, y: p.y + dy };
+}
+
+// ---------- brand label ----------
+
+export const BRAND_ID = "brand-bricklabelstudio";
+export const BRAND_TEXT = "Printed at BrickLabelStudio.com";
+export const BRAND_LABEL: Resolved = { partId: BRAND_ID, name: BRAND_TEXT, number: "" };
+export const isBrandId = (id: string) => id === BRAND_ID;
+/** Whether exports append the brand label (on by default). */
+export const wantsBrandLabel = (s: Settings, labelCount: number) => labelCount > 0 && (s.brandLabel ?? true);
+
+/** Logo mark + two text rows at scale `k`; mark and text are capped so tall media stay compact. */
+function brandBlock(s: Settings, ih: number, k = 1) {
+  const markH = Math.min(ih, 14) * k;
+  const markW = (markH * BRAND_MARK.w) / BRAND_MARK.h;
+  const gap = markH * 0.18;
+  const t2 = Math.min(ih * 0.46, 4.5) * k;
+  const t1 = t2 * 0.8;
+  const thermal = isThermalOutput(s.output);
+  const rows: Row[] = [
+    [{ text: "Printed at", size: t1, bold: false, gray: thermal ? 0 : 0.35 }],
+    [{ text: "BrickLabelStudio.com", size: t2, bold: true, gray: 0 }],
+  ];
+  const tw = Math.max(...rows.map(rowWidth));
+  return { markW, markH, gap, rows, w: markW + gap + tw };
+}
+
+function brandPrims(s: Settings, g: ReturnType<typeof geom>, length: number): Prim[] {
+  const avail = Math.max(0.1, length - g.padX * 2);
+  let b = brandBlock(s, g.ih);
+  if (b.w > avail) b = brandBlock(s, g.ih, avail / b.w);
+  const x0 = (length - b.w) / 2;
+  const mid = g.y0 + g.ph / 2;
+  // Single-ink printers get crisp line art instead of a muddy dithered colour logo.
+  const mark = isThermalOutput(s.output) ? BRAND_MARK.thermal : BRAND_MARK.src;
+  const prims: Prim[] = [{
+    t: "image",
+    x: x0,
+    y: mid - b.markH / 2,
+    w: b.markW,
+    h: b.markH,
+    src: mark,
+    print: mark,
+    pw: BRAND_MARK.w,
+    ph: BRAND_MARK.h,
+  }];
+  const textRgb = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
+  let base = mid - blockExtent(b.rows) / 2 + rowSize(b.rows[0]) * 0.72;
+  b.rows.forEach((row, i) => {
+    if (i) base += rowAdvance(rowSize(b.rows[i - 1]), rowSize(row));
+    const sg = row[0];
+    prims.push({ t: "text", x: x0 + b.markW + b.gap, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray, ...(textRgb ? { rgb: textRgb } : {}) });
+  });
+  return prims;
 }
 
 export function expand(items: QueueItem[]): Resolved[] {
@@ -964,6 +1031,8 @@ function sheetPage(stock: Stock, labels: Resolved[], s: Settings): Page {
 export function buildPages(items: QueueItem[], settings: Settings): Page[] {
   const s = settingsForOutput(settings);
   const labels = expand(items);
+  const brand = wantsBrandLabel(s, labels.length);
+  if (brand) labels.push(BRAND_LABEL);
   if (s.output === "tape") {
     const pages = labels.map((r) => {
       const len = labelLength(r, s);
@@ -985,7 +1054,8 @@ export function buildPages(items: QueueItem[], settings: Settings): Page[] {
   }
 
   const sheet = SHEETS[s.output as SheetOutput];
-  const len = Math.min(sheet.w - 20, labels.reduce((m, r) => Math.max(m, labelLength(r, settings)), 14));
+  // The brand label shrinks to the sheet's shared length instead of widening it.
+  const len = Math.min(sheet.w - 20, labels.reduce((m, r) => (isBrandId(r.partId) ? m : Math.max(m, labelLength(r, settings))), 14));
   const margin = 10;
   const gap = 3;
   const cols = Math.max(1, Math.floor((sheet.w - margin * 2 + gap) / (len + gap)));

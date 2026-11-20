@@ -43,3 +43,13 @@ def auto_dismiss_thanks(page):
     """Close the post-export donation dialog whenever it blocks an action."""
     dialog = page.get_by_role('dialog', name='Your labels are ready!')
     page.add_locator_handler(dialog, lambda: dialog.get_by_role('button', name='Maybe Later').click())
+
+
+def disable_brand_label(page):
+    """Turn off the appended brand label so tests can assert exact label counts."""
+    page.evaluate("""() => {
+      const key = 'brick-label-studio.settings.v1';
+      const cur = JSON.parse(localStorage.getItem(key) || '{}');
+      localStorage.setItem(key, JSON.stringify({ ...cur, brandLabel: false }));
+    }""")
+    page.reload()

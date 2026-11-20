@@ -15,7 +15,7 @@ const JPEG =
 const art: CustomArt = { id: 'custom-test1', name: 'My Logo', fileName: 'my-logo.png', src: JPEG, print: JPEG, w: 200, h: 100 };
 registerCustomArt(art);
 
-const settings: Settings = { ...DEFAULT_SETTINGS, output: 'a4', showQr: true } as Settings;
+const settings: Settings = { ...DEFAULT_SETTINGS, output: 'a4', showQr: true, brandLabel: false } as Settings;
 
 test('custom artwork resolves, renders as an aspect-fitted image and skips the BrickLink QR', () => {
   assert.ok(isCustomId(art.id));

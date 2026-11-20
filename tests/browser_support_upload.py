@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from ui_helpers import select_profile
+from ui_helpers import select_profile, disable_brand_label
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 THANKS = ('Brick Label Studio is a free, independent tool. If it saved you time today, '
@@ -48,6 +48,7 @@ def main():
         page.goto(URL)
         page.evaluate('localStorage.clear()')
         page.reload()
+        disable_brand_label(page)
 
         # 1/3: P-touch help sits directly under Tape Width, which has no "(mm)".
         select_profile(page, 'tape')

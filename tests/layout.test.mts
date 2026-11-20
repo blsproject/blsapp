@@ -24,6 +24,7 @@ const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
 const item = (qty: number, partId = "3001", uid = "a"): QueueItem => ({ uid, partId, qty });
 const withOutput = (o: Settings["output"], extra: Partial<Settings> = {}): Settings => ({
   ...DEFAULT_SETTINGS,
+  brandLabel: false,
   showDrawing: false,
   border: false,
   ...extra,
