@@ -355,10 +355,40 @@ export default function App() {
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<number | undefined>(undefined);
+  const notify = (msg: string) => {
+    setFlash(msg);
+    window.clearTimeout(flashTimer.current);
+    flashTimer.current = window.setTimeout(() => setFlash(null), 1800);
+  };
+  const [showAccount, setShowAccount] = useState(false);
+  /** Swap in labels and preferences from the member's account or a saved set. */
+  const applySaved = (s: Settings, q: QueueItem[]) => {
+    setSettings(s);
+    setQueue(q);
+    setEditing(null);
+    setPreviewUid(null);
+  };
+  const account = useAccountSync({ settings, queue, apply: applySaved, notify });
+  // Free tier: guests browse and label the built-in starter parts. The full
+  // catalog loads only for signed-in members.
+  const memberCatalogQuery = account.probed && account.member ? 1 : 0;
+  const hadMemberCatalog = useRef(false);
   useEffect(() => {
+    if (memberCatalogQuery) hadMemberCatalog.current = true;
+    else if (hadMemberCatalog.current) {
+      // Drop the mutable catalog and downloaded member artwork on sign-out.
+      // Labels/preferences are already persisted locally and are not removed.
+      window.location.reload();
+    }
+  }, [memberCatalogQuery]);
+  useEffect(() => {
+    if (!memberCatalogQuery) return;
     let live = true;
     loadFullCatalog().then((data) => {
       if (!live) return;
+      if (data.count < 1000) throw new Error('Sign in to load the full catalog.');
       setCatalogSource(data.source);
       setDrawingCount(data.drawingCount ?? 0);
       setCatalogStatus('ready');
@@ -367,15 +397,13 @@ export default function App() {
       setCat('All');
     }).catch(() => { if (live) setCatalogStatus('error'); });
     return () => { live = false; };
-  }, [catalogAttempt]);
+  }, [catalogAttempt, memberCatalogQuery]);
   const [previewUid, setPreviewUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<"catalog" | "labels">("catalog");
   const [showHelp, setShowHelp] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showOtherProfiles, setShowOtherProfiles] = useState(false);
-  const [flash, setFlash] = useState<string | null>(null);
-  const flashTimer = useRef<number | undefined>(undefined);
   const downloadRef = useRef<HTMLAnchorElement>(null);
   const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
 
@@ -398,23 +426,6 @@ export default function App() {
   const sizes = elementSizesOf(settings);
   const setSize = (k: keyof ElementSizes, v: ElementSize) =>
     setSettings((s) => ({ ...s, elementSizes: { ...elementSizesOf(s), [k]: v } }));
-
-  const notify = (msg: string) => {
-    setFlash(msg);
-    window.clearTimeout(flashTimer.current);
-    flashTimer.current = window.setTimeout(() => setFlash(null), 1800);
-  };
-
-  const [showAccount, setShowAccount] = useState(false);
-  /** Swap in labels and preferences from the member's account or a saved set. */
-  const applySaved = (s: Settings, q: QueueItem[]) => {
-    setSettings(s);
-    setQueue(q);
-    setEditing(null);
-    setPreviewUid(null);
-  };
-  const account = useAccountSync({ settings, queue, apply: applySaved, notify });
-
 
   const counts = useMemo(() => {
     // The mutable catalog has just been replaced when this revision changes.
@@ -553,6 +564,9 @@ export default function App() {
   const exportFormat = settings.output === "tape" ? "LBX" : "PDF";
 
   const prepareDrawings = async () => {
+    if (queue.some((item) => !PART_MAP.has(item.partId))) {
+      throw new Error(account.member ? 'Wait for the full catalog to load before exporting these labels.' : 'Sign in to restore full-catalog parts before exporting these labels.');
+    }
     if (settings.showDrawing) await Promise.all([...new Set(queue.map((q) => q.partId))].map(ensureDrawing));
   };
 
@@ -607,8 +621,13 @@ export default function App() {
             <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
-          <span role="status" className="text-xs text-zinc-500">{catalogStatus === 'loading' ? 'Loading Rebrickable Catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter Catalog Only'}{catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
+          <span role="status" className="text-xs text-zinc-500">{!account.member ? 'Starter Catalog' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter Catalog Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
         </div>
+        {account.probed && !account.member && account.enabled && (
+          <p className="mt-2 text-[12px] leading-snug text-zinc-500">
+            Free starter parts. <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in for the full catalog</button> of 80,000+ parts.
+          </p>
+        )}
         {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only Parts With Artwork</label></div>}
       </div>
 

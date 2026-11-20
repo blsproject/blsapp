@@ -58,6 +58,7 @@ export function useAccountSync(opts: {
 }) {
   const { settings, queue } = opts;
   const [enabled, setEnabled] = useState(false);
+  const [probed, setProbed] = useState(false);
   const [member, setMember] = useState<Member | null>(null);
   const [status, setStatus] = useState<SyncStatus>("idle");
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -81,13 +82,20 @@ export function useAccountSync(opts: {
     accountsEnabled().then(async (on) => {
       if (!live) return;
       setEnabled(on);
-      if (!on) return;
+      if (!on) {
+        setProbed(true);
+        return;
+      }
       try {
         const me = await currentMember();
         if (live) setMember(me);
       } catch {
         /* offline: stay signed out locally */
+      } finally {
+        if (live) setProbed(true);
       }
+    }).catch(() => {
+      if (live) setProbed(true);
     });
     return () => {
       live = false;
@@ -227,6 +235,7 @@ export function useAccountSync(opts: {
 
   return {
     enabled,
+    probed,
     member,
     status,
     savedAt,

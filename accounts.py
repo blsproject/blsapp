@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
 ENV_PREFIX = "DB05E23778_"
 SESSION_COOKIES = ("__Secure-neon-auth.session_token", "neon-auth.session_token")
@@ -113,6 +114,19 @@ def require_member(request: Request) -> dict[str, str]:
     if not row:
         raise HTTPException(status_code=401, detail="Sign in required")
     return {"id": str(row.id), "email": row.email or "", "name": row.name or ""}
+
+
+def optional_member(request: Request) -> dict[str, str] | None:
+    """The signed-in member, or ``None`` for guests (free tier applies).
+
+    Unlike :func:`require_member` this never raises: an invalid session and an
+    unreachable accounts database both mean "not a member right now", so the
+    free starter catalog keeps working even when accounts are down.
+    """
+    try:
+        return require_member(request)
+    except (HTTPException, SQLAlchemyError, OSError):
+        return None
 
 
 # -- validation -----------------------------------------------------------------

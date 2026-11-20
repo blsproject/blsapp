@@ -1,7 +1,15 @@
-"""Run against the dev server: uv run python tests/browser_catalog.py."""
+"""Run against the dev server: uv run python tests/browser_catalog.py.
+
+Full-catalog expectations need a signed-in member, so the run signs in first on
+http://localhost (Neon Auth only trusts localhost). Set BLS_TEST_EMAIL and
+BLS_TEST_PASSWORD to sign in to an existing account; without them the
+browser_accounts identity is created once per run.
+"""
 import os
 from pathlib import Path
-from playwright.sync_api import sync_playwright, expect
+
+from browser_accounts import sign_in
+from playwright.sync_api import expect, sync_playwright
 from ui_helpers import select_profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,13 +17,24 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     errors = []
+    email = os.environ.get('BLS_TEST_EMAIL')
+    password = os.environ.get('BLS_TEST_PASSWORD')
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
         page = browser.new_page(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT', '3001')}")
+        page.goto(f"http://localhost:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
+        expect(page.get_by_role('status')).to_contain_text('Starter Catalog')
+        expect(page.get_by_role('button', name='Sign in for the full catalog')).to_be_visible()
+        guest = page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/catalog")
+        assert guest.ok and guest.json()['tier'] == 'starter'
+        if email and password:
+            sign_in(page, email=email, password=password)
+        else:
+            sign_in(page, create=True)
+        page.keyboard.press('Escape')
         select_profile(page, 'a4')
         expect(page.get_by_role('status')).to_contain_text('Rebrickable + LDraw', timeout=60000)
         assert page.get_by_label('Part category').locator('option').count() > 60
@@ -49,6 +68,13 @@ def main():
             page.get_by_role('button', name='Export PDF').filter(visible=True).first.click()
         page.set_viewport_size({'width': 390, 'height': 844})
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Mobile horizontal overflow'
+        page.get_by_role('button', name='Account:', exact=False).click()
+        page.get_by_role('dialog').get_by_role('button', name='Sign Out', exact=True).click()
+        expect(page.get_by_role('button', name='Sign In', exact=True)).to_be_visible(timeout=15000)
+        expect(page.get_by_role('status')).to_contain_text('Starter Catalog')
+        search.fill('003381')
+        expect(unmatched).not_to_be_visible()
+        assert page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/drawings/2357").status == 401
         assert not errors, errors
         print(f'Browser passed: full Rebrickable catalog, pagination, search, vector-only filter, queue, vector PDF ({len(content)} bytes), unmatched text-only PDF, mobile, no runtime errors')
         browser.close()

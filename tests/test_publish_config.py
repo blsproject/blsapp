@@ -34,8 +34,10 @@ def test_production_app_serves_catalog_and_frontend():
         assert response.status_code == 200
         assert response.headers['content-type'].startswith('application/json')
         payload = response.json()
-        assert len(payload['parts']) >= 80000
-        assert len({part['cat'] for part in payload['parts']}) > 20
+        # Guests get the free starter set; the full catalog needs a signed-in member.
+        ids = {part['id'] for part in payload['parts']}
+        assert {'3001', '3068b'} <= ids
+        assert len(payload['parts']) < 100
         health = client.get('/api/health').json()
         assert health['ok'] and health['parts'] >= 80000
         assert client.get('/').status_code == 200

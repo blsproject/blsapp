@@ -214,6 +214,7 @@ function AuthForm({ account }: { account: Account }) {
   };
 
   const benefits: [string, string][] = [
+    ["Full catalog", "Browse and label 80,000+ parts, with artwork where available."],
     ["Saved automatically", "Your labels and print preferences follow you to any device."],
     ["Saved Sets", "Keep a set of labels for each bin, drawer or project and reopen it anytime."],
   ];

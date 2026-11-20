@@ -10,6 +10,10 @@ extraction).  Two endpoints:
                                the LDraw drawing id when one exists
 * ``GET /api/drawings/{id}`` -> isometric vector geometry for one LDraw part
 
+The catalog has two tiers. Signed-in members get the full catalog; guests
+(free tier) get the starter set only, and the drawing endpoint mirrors that
+by serving starter parts to anyone and asking guests to sign in for the rest.
+
 A part only carries a ``drawingId`` when the LDraw archive holds an exact top
 level part file for that part number, or an explicit ``~Moved to`` redirect /
 single reference ``Alias`` file that points at one.  Rebrickable print and mold
@@ -50,13 +54,13 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from accounts import router as accounts_router
+from accounts import optional_member, router as accounts_router
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("LEGO_DATA_DIR", BASE_DIR / "data"))
 ZIP_PATH = Path(os.environ.get("LDRAW_ZIP", DATA_DIR / "complete.zip"))
 CATALOG_CACHE = DATA_DIR / "catalog.json"
-CATALOG_SCHEMA = 3
+CATALOG_SCHEMA = 4
 DIST_DIR = BASE_DIR / "dist"
 
 # Rebrickable public daily bulk downloads (no API key required).
@@ -1062,6 +1066,8 @@ class Catalog:
         self._lock = threading.Lock()
         self._entries: tuple[CatalogPart, ...] = ()
         self._payload: bytes = b""
+        self._by_id: dict[str, CatalogPart] = {}
+        self._starter_ids: frozenset[str] | None = None
 
     # -- build -----------------------------------------------------------
     def _stamp(self) -> str:
@@ -1078,6 +1084,7 @@ class Catalog:
                 if not self._entries:
                     if not self._load_disk_cache():
                         self._build()
+            self._by_id = {entry.id: entry for entry in self._entries}
         return self._entries
 
     def _build(self) -> None:
@@ -1107,7 +1114,7 @@ class Catalog:
         self._payload = self._serialise(stats)
         self._write_disk_cache()
 
-    def _serialise(self, stats: CatalogStats) -> bytes:
+    def _serialise(self, stats: CatalogStats, entries: tuple[CatalogPart, ...] | None = None) -> bytes:
         parts = [
             {
                 "id": entry.id,
@@ -1116,7 +1123,7 @@ class Catalog:
                 "drawingId": entry.drawing_id,
                 "source": entry.source,
             }
-            for entry in self._entries
+            for entry in (self._entries if entries is None else entries)
         ]
         document = {
             "parts": parts,
@@ -1125,6 +1132,7 @@ class Catalog:
             "catalogCount": stats.catalog_count,
             "drawingCount": stats.drawing_count,
             "supplementaryCount": stats.supplementary_count,
+            "tier": "starter" if entries is not None else "full",
             "catalogUrl": CATALOG_URL,
             "downloadedAt": self.rebrickable.downloaded_at(),
             "geometry": {
@@ -1186,6 +1194,44 @@ class Catalog:
         self.entries()
         return self._payload
 
+    def starter_ids(self) -> frozenset[str]:
+        """Free-tier ids: the starter set plus its direct letter variants.
+
+        Rebrickable replaced some classic part numbers with suffixed ids (the
+        plain ``3068`` row is obsolete; the brick now ships as ``3068b``), so
+        the guest tier follows the same substitution.
+        """
+        self.entries()
+        if self._starter_ids is None:
+            picked: set[str] = set()
+            for part_id in STARTER_IDS:
+                if part_id in self._by_id:
+                    picked.add(part_id)
+                    continue
+                for suffix in ("b", "a", "c", "d"):
+                    if part_id + suffix in self._by_id:
+                        picked.add(part_id + suffix)
+                        break
+            self._starter_ids = frozenset(picked)
+        return self._starter_ids
+
+    def starter_payload(self) -> bytes:
+        """Free tier: just the starter parts, derived from the full catalog."""
+        self.entries()
+        starter_ids = self.starter_ids()
+        picked = list(dict.fromkeys(
+            [i for i in STARTER_IDS if i in self._by_id]
+            + sorted(starter_ids - {i for i in STARTER_IDS if i in self._by_id})
+        ))
+        starter = tuple(self._by_id[i] for i in picked)
+        stats = CatalogStats(
+            count=len(starter),
+            catalog_count=len(starter),
+            drawing_count=sum(1 for entry in starter if entry.drawing_id),
+            supplementary_count=0,
+        )
+        return self._serialise(stats, starter)
+
     def stats(self) -> CatalogStats:
         self.entries()
         return CatalogStats(
@@ -1213,6 +1259,15 @@ rebrickable = RebrickableCatalog()
 catalog = Catalog(rebrickable, source)
 cache = DrawingCache()
 
+# Free tier: the classic bricks and plates a guest can label without an
+# account. Mirrors STARTER_SET in src/lib/parts.ts (the frontend keeps its
+# own built-in parts and drawings, so it can label these offline too).
+STARTER_IDS = (
+    "3005", "3004", "3010", "3003", "3001", "3024", "3023", "3710", "3022",
+    "3020", "3070", "3069", "3068", "3040", "3039", "11477", "4073", "32523",
+    "4519", "2780",
+)
+
 
 def _drawing_payload(part_id: str) -> bytes:
     drawing_id = catalog.drawing_for(part_id)
@@ -1234,13 +1289,13 @@ app = FastAPI(title="LEGO Label Generator API", version="2.0.0")
 app.include_router(accounts_router)
 
 
-_catalog_gzip: dict[int, bytes] = {}
+_catalog_gzip: dict[bytes, bytes] = {}
 _catalog_gzip_lock = threading.Lock()
 
 
 def _gzipped_catalog(payload: bytes) -> bytes:
     """Compress the ~12 MB catalog once; it shrinks roughly 10x."""
-    key = id(payload)
+    key = payload
     with _catalog_gzip_lock:
         cached = _catalog_gzip.get(key)
         if cached is None:
@@ -1254,8 +1309,12 @@ def _gzipped_catalog(payload: bytes) -> bytes:
 def get_catalog(request: Request) -> Response:
     if not rebrickable.available and not source.available:
         raise HTTPException(status_code=503, detail="Part catalog data is not available")
-    payload = catalog.payload()
-    headers = {"Cache-Control": "public, max-age=86400", "Vary": "Accept-Encoding"}
+    member = optional_member(request)
+    payload = catalog.payload() if member else catalog.starter_payload()
+    headers = {
+        "Cache-Control": "private, no-store",
+        "Vary": "Accept-Encoding, Cookie",
+    }
     if "gzip" in request.headers.get("accept-encoding", "").lower():
         headers["Content-Encoding"] = "gzip"
         return Response(content=_gzipped_catalog(payload), media_type="application/json", headers=headers)
@@ -1263,14 +1322,20 @@ def get_catalog(request: Request) -> Response:
 
 
 @app.get("/api/drawings/{part_id:path}")
-def get_drawing(part_id: str) -> JSONResponse:
+def get_drawing(part_id: str, request: Request) -> JSONResponse:
     if not source.available:
         raise HTTPException(status_code=503, detail="LDraw library archive is not available")
     if not _VALID_ID.match(part_id):
         raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+    member = optional_member(request)
+    if member is None and part_id not in catalog.starter_ids():
+        # Genuinely unknown ids stay a 404 so guests cannot probe the catalog.
+        if catalog.drawing_for(part_id) is None:
+            raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+        raise HTTPException(status_code=401, detail="Sign in to use the full catalog")
     return JSONResponse(
         content=json.loads(_drawing_payload(part_id)),
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "private, no-store", "Vary": "Cookie"},
     )
 
 

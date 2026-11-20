@@ -46,16 +46,16 @@ def part_ids(state: dict) -> list[str]:
     return sorted(i["partId"] for i in (state.get("queue") or []))
 
 
-def sign_in(page: Page, create: bool = False) -> None:
+def sign_in(page: Page, create: bool = False, email: str = EMAIL, password: str = PASSWORD) -> None:
     page.get_by_role("button", name="Sign In", exact=True).click()
     dialog = page.get_by_role("dialog")
     if create:
         dialog.get_by_role("tab", name="Create Account").click()
         dialog.get_by_label("Name").fill("Test Builder")
-    dialog.get_by_label("Email").fill(EMAIL)
-    dialog.get_by_label("Password").fill(PASSWORD)
+    dialog.get_by_label("Email").fill(email)
+    dialog.get_by_label("Password").fill(password)
     dialog.get_by_role("button", name="Create Account" if create else "Sign In", exact=True).last.click()
-    expect(dialog.get_by_text(EMAIL, exact=True)).to_be_visible(timeout=15000)
+    expect(dialog.get_by_text(email, exact=True)).to_be_visible(timeout=15000)
 
 
 def main() -> None:
