@@ -835,11 +835,14 @@ export default function App() {
       <Field label="Label Elements" aside={<span className="text-zinc-400">Size · Fits Label Automatically</span>}>
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <ElementRow label="Artwork" checked={settings.showDrawing} onToggle={(v) => set("showDrawing", v)} size={sizes.drawing} onSize={(v) => setSize("drawing", v)} />
+          {!settings.centerArtwork && <>
           <ElementRow label="Type" checked={settings.showName} onToggle={(v) => set("showName", v)} size={sizes.name} onSize={(v) => setSize("name", v)} />
           <ElementRow label="Size" checked={settings.showSize} onToggle={(v) => set("showSize", v)} size={sizes.size} onSize={(v) => setSize("size", v)} />
           <ElementRow label="Part Number" checked={settings.showNumber} onToggle={(v) => set("showNumber", v)} size={sizes.number} onSize={(v) => setSize("number", v)} />
+          </>}
         </div>
       </Field>
+      {!settings.centerArtwork && <>
       <Field label="Start With">
         <Seg<Emphasis>
           ariaLabel="Start With"
@@ -877,7 +880,7 @@ export default function App() {
             onChange={chooseTypePlacement}
             disabled={placementLocked}
             options={[
-              { value: "left", label: "Next", ariaLabel: "Part type before size" },
+              { value: "left", label: "First", ariaLabel: "Part type before size" },
               { value: "right", label: "Last", ariaLabel: "Part type after size" },
             ]}
           />
@@ -890,10 +893,11 @@ export default function App() {
           </p>
         </Field>
       )}
+      </>}
       <Field label="Additional Options">
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <div className="py-0.5">
-            <Toggle label="Center Artwork" checked={settings.centerArtwork ?? false} onChange={(v) => set("centerArtwork", v)} />
+            <Toggle label="Artwork Only" checked={settings.centerArtwork ?? false} onChange={(v) => set("centerArtwork", v)} />
             {settings.centerArtwork && (
               <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
                 {settings.showDrawing
@@ -902,8 +906,9 @@ export default function App() {
               </p>
             )}
           </div>
+          {!settings.centerArtwork && <>
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Custom Text Color" checked={customTextColor} onChange={(v) => setExtra({ customTextColor: v })} />
+            <Toggle label="Change Text Color" checked={customTextColor} onChange={(v) => setExtra({ customTextColor: v })} />
             {customTextColor && (
               <div className="space-y-1.5 pb-2.5">
                 {isThermal ? (
@@ -922,7 +927,7 @@ export default function App() {
             )}
           </div>
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Plural Type" checked={pluralType} onChange={(v) => setExtra({ pluralType: v })} />
+            <Toggle label="Use Plural for Parts" checked={pluralType} onChange={(v) => setExtra({ pluralType: v })} />
             {pluralType && (
               <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
                 Part types read as plurals for bins and drawers, e.g. “Plate” becomes “Plates” and “Technic Pin with Friction” becomes “Technic Pins with Friction”.
@@ -943,13 +948,13 @@ export default function App() {
                     value={settings.numberPrefix ?? "Part #"}
                     onChange={(e) => set("numberPrefix", e.target.value)}
                     maxLength={40}
-                    placeholder="Part # or ID"
+                    placeholder="Part # or ID:"
                     className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-[12px] text-zinc-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
                   />
                 </label>
                 <div className="flex items-center gap-1.5">
                   <span className="mr-1 text-[11px] text-zinc-500">Suggestions</span>
-                  {["Part #", "ID"].map((prefix) => (
+                  {["Part #", "ID:"].map((prefix) => (
                     <button key={prefix} type="button" onClick={() => set("numberPrefix", prefix)} className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">{prefix}</button>
                   ))}
                 </div>
@@ -957,6 +962,7 @@ export default function App() {
               </div>
             )}
           </div>
+          </>}
           <div className="border-t border-zinc-200/70">
             <Toggle label="Border" checked={settings.border} onChange={(v) => set("border", v)} />
           </div>
@@ -1141,7 +1147,7 @@ export default function App() {
                     <Plus className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <button
+                {!settings.centerArtwork && <button
                   type="button"
                   onClick={() => {
                     setEditing(isEditing ? null : item.uid);
@@ -1154,7 +1160,7 @@ export default function App() {
                   aria-label="Edit Label Text"
                 >
                   <Pencil className="h-3.5 w-3.5" />
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => removeItem(item.uid)}
@@ -1164,7 +1170,7 @@ export default function App() {
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
-              {isEditing && (
+              {isEditing && !settings.centerArtwork && (
                 <div className="mt-2 grid grid-cols-[1fr_110px] gap-2 border-t border-zinc-100 pt-2">
                   <label className="text-[11px] font-medium text-zinc-500">
                     Name

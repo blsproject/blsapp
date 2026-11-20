@@ -104,8 +104,9 @@ def main():
         expect(prefix_input).to_have_value("Part #")
         expect(prefix_input).to_have_attribute("maxlength", "40")
         # Suggestion buttons prefill the field.
-        page.get_by_role("button", name="ID", exact=True).click()
-        expect(prefix_input).to_have_value("ID")
+        expect(page.get_by_role("button", name="ID", exact=True)).to_have_count(0)
+        page.get_by_role("button", name="ID:", exact=True).click()
+        expect(prefix_input).to_have_value("ID:")
         page.get_by_role("button", name="Part #", exact=True).click()
         expect(prefix_input).to_have_value("Part #")
 
@@ -174,15 +175,15 @@ def main():
         assert_fits()
 
         # --- Persistence of the new fields. ---
-        prefix_input.fill("ID")
+        prefix_input.fill("ID:")
         bold_toggle.click()
         page.reload()
         expect(bold_toggle).to_be_checked()
         expect(prefix_toggle).to_be_checked()
-        expect(page.get_by_role("textbox", name="Prefix Text")).to_have_value("ID")
+        expect(page.get_by_role("textbox", name="Prefix Text")).to_have_value("ID:")
         preview = page.locator('aside svg[role="img"]').first
         texts = [s["text"] for s in segs()]
-        assert "ID" in texts and texts.index("ID") == texts.index("3001") - 1, texts
+        assert "ID:" in texts and texts.index("ID:") == texts.index("3001") - 1, texts
         assert pick("3001")["weight"] == 700
         assert_fits()
 

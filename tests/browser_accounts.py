@@ -92,7 +92,7 @@ def main() -> None:
 
         # Edits auto-save: a new label and a preference.
         add_part(page, "3003", "Brick 2×2")
-        page.get_by_role("switch", name="Center Artwork", exact=True).click()
+        page.get_by_role("switch", name="Artwork Only", exact=True).click()
         state = wait_saved(page, lambda s: part_ids(s) == ["3001", "3003"] and s["settings"].get("centerArtwork") is True)
 
         # Save the current labels as a named set.
@@ -113,13 +113,13 @@ def main() -> None:
 
         # Clear the labels, then reopen the set.
         page.get_by_role("button", name="Clear All").click()
-        page.get_by_role("switch", name="Center Artwork", exact=True).click()
+        page.get_by_role("switch", name="Artwork Only", exact=True).click()
         wait_saved(page, lambda s: part_ids(s) == [] and s["settings"].get("centerArtwork") is False)
         page.get_by_role("button", name=f"Account: {EMAIL}").click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("listitem", name="Drawer A").get_by_role("button", name="Open").click()
         expect(dialog).to_have_count(0)
-        expect(page.get_by_role("switch", name="Center Artwork", exact=True)).to_be_checked()
+        expect(page.get_by_role("switch", name="Artwork Only", exact=True)).to_be_checked()
         wait_saved(page, lambda s: part_ids(s) == ["3001", "3003"] and s["settings"].get("centerArtwork") is True)
 
         # Opening over existing labels asks first.
@@ -135,9 +135,9 @@ def main() -> None:
         assert page.request.get(f"{URL}/api/account/state").status == 401
         page.evaluate("localStorage.clear()")
         page.reload()
-        expect(page.get_by_role("switch", name="Center Artwork", exact=True)).not_to_be_checked()
+        expect(page.get_by_role("switch", name="Artwork Only", exact=True)).not_to_be_checked()
         sign_in(page)
-        expect(page.get_by_role("switch", name="Center Artwork", exact=True)).to_be_checked()
+        expect(page.get_by_role("switch", name="Artwork Only", exact=True)).to_be_checked()
         page.keyboard.press("Escape")
         expect(page.get_by_text("Brick 2×2").first).to_be_visible()
 
@@ -177,12 +177,12 @@ def main() -> None:
         # A change on device B reaches device A after a reload.
         page_b.keyboard.press("Escape")
         page_b.get_by_role("radio", name="Labels to Print").click()
-        center_b = page_b.get_by_role("switch", name="Center Artwork", exact=True)
+        center_b = page_b.get_by_role("switch", name="Artwork Only", exact=True)
         expect(center_b).to_be_checked()
         center_b.click()
         wait_saved(page_b, lambda s: s["settings"].get("centerArtwork") is False)
         page.reload()
-        expect(page.get_by_role("switch", name="Center Artwork", exact=True)).not_to_be_checked(timeout=10000)
+        expect(page.get_by_role("switch", name="Artwork Only", exact=True)).not_to_be_checked(timeout=10000)
 
         page.get_by_role("button", name=f"Account: {EMAIL}").click()
         page.screenshot(path="/tmp/account-desktop.png")

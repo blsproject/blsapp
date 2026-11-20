@@ -1,4 +1,4 @@
-"""Label Elements order, border thickness/padding, Plural Type, Next/Last, Brother P-touch tile."""
+"""Label Elements order, border thickness/padding, Use Plural for Parts, First/Last, Brother P-touch tile."""
 import os
 
 from playwright.sync_api import sync_playwright, expect
@@ -27,18 +27,18 @@ def main():
 
         select_profile(page, "avery5163")
 
-        text_color = page.get_by_role("switch", name="Custom Text Color")
-        plural = page.get_by_role("switch", name="Plural Type")
+        text_color = page.get_by_role("switch", name="Change Text Color")
+        plural = page.get_by_role("switch", name="Use Plural for Parts")
         border = page.get_by_role("switch", name="Border")
         qr = page.get_by_role("switch", name="BrickLink QR Code")
-        assert y(text_color) < y(plural) < y(border) < y(qr), "Custom Text Color, Plural Type, Border, QR order"
+        assert y(text_color) < y(plural) < y(border) < y(qr), "Change Text Color, Use Plural for Parts, Border, QR order"
         # They live in "Additional Options", below Start With and after the Label Elements rows.
         start_with = page.get_by_role("radiogroup", name="Start With")
         heading = page.get_by_text("Additional Options", exact=True)
         part_number_row = page.get_by_role("switch", name="Part Number", exact=True)
         assert y(part_number_row) < y(start_with) < y(heading) < y(text_color), "Additional Options below Start With"
 
-        # Plural Type pluralizes the preview text.
+        # Use Plural for Parts pluralizes the preview text.
         preview = page.locator('aside svg[role="img"]').first
         expect(preview).to_contain_text("Brick")
         assert "Bricks" not in preview.text_content()
@@ -86,12 +86,12 @@ def main():
         page.reload()
         expect(page.get_by_role("radiogroup", name="Border Thickness").get_by_role("radio", name="Thin")).to_be_checked()
         expect(page.get_by_role("radiogroup", name="Border Padding").get_by_role("radio", name="Tight")).to_be_checked()
-        expect(page.get_by_role("switch", name="Plural Type")).to_be_checked()
+        expect(page.get_by_role("switch", name="Use Plural for Parts")).to_be_checked()
 
-        # Part Type Placement reads Next / Last.
+        # Part Type Placement reads First / Last, keeping the aria labels.
         page.get_by_role("radiogroup", name="Start With").get_by_role("radio", name="Part #").click()
         placement = page.get_by_role("radiogroup", name="Part Type Placement")
-        expect(placement.get_by_role("radio", name="Part type before size")).to_have_text("Next")
+        expect(placement.get_by_role("radio", name="Part type before size")).to_have_text("First")
         expect(placement.get_by_role("radio", name="Part type after size")).to_have_text("Last")
 
         page.screenshot(path="/tmp/border-plural.png", full_page=False)
