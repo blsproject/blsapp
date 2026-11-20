@@ -5,13 +5,14 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from ui_helpers import select_profile
+from ui_helpers import auto_dismiss_thanks, select_profile
 
 
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
         page = browser.new_page(viewport={'width': 1440, 'height': 1100}, accept_downloads=True)
+        auto_dismiss_thanks(page)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         # Use the built-in starter catalog to keep this export test independent of data downloads.

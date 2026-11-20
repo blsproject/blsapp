@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
   Check,
   ChevronDown,
   Download,
   FileSearch,
+  Heart,
   Info,
   Layers,
   Minus,
@@ -14,6 +15,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -48,6 +50,18 @@ import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
 import { useAccountSync } from "@/lib/useAccountSync";
 import minifigHead from "@/assets/minifig-head.svg";
+import { ACCESS_SCALE_LABELS, DONATE_URL, applyAccessScale, clearLocalData, loadAccessScale, pageReload, type AccessScale } from "@/lib/support";
+import {
+  ARTWORK_ACCEPT,
+  addCustomArt,
+  getCustomArt,
+  isCustomId,
+  listCustomArt,
+  processArtworkFile,
+  removeCustomArt,
+} from "@/lib/custom-artwork";
+import { ThanksDialog } from "@/components/SupportDialogs";
+import { signOut as endSession } from "@/lib/account";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
@@ -404,6 +418,15 @@ export default function App() {
   const [showHelp, setShowHelp] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showOtherProfiles, setShowOtherProfiles] = useState(false);
+  const [showThanks, setShowThanks] = useState(false);
+  const closeThanks = useCallback(() => setShowThanks(false), []);
+  const [accessScale, setAccessScale] = useState<AccessScale>(loadAccessScale);
+  useEffect(() => applyAccessScale(accessScale), [accessScale]);
+  // Uploaded artwork lives in a module-level library; bump to re-read it.
+  const [, setArtVersion] = useState(0);
+  const customArt = listCustomArt();
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
   const downloadRef = useRef<HTMLAnchorElement>(null);
   const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
 
@@ -468,7 +491,41 @@ export default function App() {
       setQueue((q) => [...q, { uid, partId: id, qty: 1 }]);
       setPreviewUid(uid);
     }
-    notify(`Added ${PART_MAP.get(id)?.name ?? id}`);
+    notify(`Added ${(isCustomId(id) ? getCustomArt(id)?.name : PART_MAP.get(id)?.name) ?? id}`);
+  };
+
+  const uploadArtwork = async (file: File | undefined) => {
+    if (!file || uploading) return;
+    setUploading(true);
+    try {
+      const art = await processArtworkFile(file);
+      addCustomArt(art);
+      setArtVersion((v) => v + 1);
+      addPart(art.id);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not upload that artwork.");
+    } finally {
+      setUploading(false);
+      if (uploadRef.current) uploadRef.current.value = "";
+    }
+  };
+
+  const deleteArtwork = (id: string) => {
+    const name = getCustomArt(id)?.name ?? "artwork";
+    if (queue.some((q) => q.partId === id) && !window.confirm(`Remove “${name}” and its labels from your list?`)) return;
+    removeCustomArt(id);
+    setQueue((q) => q.filter((i) => i.partId !== id));
+    setArtVersion((v) => v + 1);
+    notify(`Removed ${name}`);
+  };
+
+  /** Start over as a first-time visitor: sign out, clear stored data and reload. */
+  const resetEverything = async () => {
+    if (!window.confirm("Reset Brick Label Studio to its defaults? This signs you out and clears your labels, settings and uploaded artwork on this device. Labels saved to your account stay in your account.")) return;
+    clearLocalData();
+    if (account.member) await endSession().catch(() => undefined);
+    clearLocalData();
+    pageReload();
   };
 
   const addMany = (ids: string[]) => {
@@ -564,7 +621,10 @@ export default function App() {
   const exportFormat = settings.output === "tape" ? "LBX" : "PDF";
 
   const prepareDrawings = async () => {
-    if (queue.some((item) => !PART_MAP.has(item.partId))) {
+    if (queue.some((item) => isCustomId(item.partId) && !getCustomArt(item.partId))) {
+      throw new Error('Some uploaded artwork is not on this device. Upload it again or remove those labels.');
+    }
+    if (queue.some((item) => !isCustomId(item.partId) && !PART_MAP.has(item.partId))) {
       throw new Error(account.member ? 'Wait for the full catalog to load before exporting these labels.' : 'Sign in to restore full-catalog parts before exporting these labels.');
     }
     if (settings.showDrawing) await Promise.all([...new Set(queue.map((q) => q.partId))].map(ensureDrawing));
@@ -585,6 +645,7 @@ export default function App() {
     downloadRef.current?.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     notify(`${exportFormat} ready · ${totalLabels} label${totalLabels === 1 ? "" : "s"}`);
+    setShowThanks(true);
     } catch (error) { notify(error instanceof Error ? error.message : 'Could not export labels. Please retry.'); }
     finally { busyRef.current = false; setBusy(false); }
   };
@@ -630,6 +691,67 @@ export default function App() {
         )}
         {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only Parts With Artwork</label></div>}
       </div>
+
+      <section aria-labelledby="your-artwork-title" className="mb-4 mt-1 rounded-2xl border border-zinc-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 id="your-artwork-title" className="text-[14px] font-semibold text-zinc-900">Your Own Artwork</h2>
+            <p className="text-[12px] leading-snug text-zinc-500">Upload an image or SVG vector to make a custom label. Saved on this device only.</p>
+          </div>
+          <input
+            ref={uploadRef}
+            type="file"
+            accept={ARTWORK_ACCEPT}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden
+            onChange={(e) => uploadArtwork(e.target.files?.[0])}
+            data-testid="artwork-upload-input"
+          />
+          <button
+            type="button"
+            onClick={() => uploadRef.current?.click()}
+            disabled={uploading}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-[13px] font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-50"
+          >
+            <Upload className="h-4 w-4" /> {uploading ? "Uploading…" : "Upload Artwork"}
+          </button>
+        </div>
+        {customArt.length > 0 && (
+          <ul className="mt-3 flex gap-2 overflow-x-auto pb-1">
+            {customArt.map((art) => {
+              const q = qtyById.get(art.id) ?? 0;
+              return (
+                <li key={art.id} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => addPart(art.id)}
+                    aria-label={`Add ${art.name} (uploaded artwork) to labels`}
+                    title={art.fileName}
+                    className={cn(
+                      "flex w-28 flex-col overflow-hidden rounded-xl border bg-white text-left transition hover:shadow-md",
+                      q ? "border-primary/50 ring-2 ring-primary/15" : "border-zinc-200",
+                    )}
+                  >
+                    <span className="flex aspect-[100/74] w-full items-center justify-center bg-zinc-50 p-2">
+                      <img src={art.src} alt="" className="max-h-full max-w-full object-contain" />
+                    </span>
+                    <span className="truncate border-t border-zinc-100 px-2 py-1.5 text-[12px] font-medium text-zinc-800">{art.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteArtwork(art.id)}
+                    aria-label={`Delete uploaded artwork ${art.name}`}
+                    className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-zinc-500 shadow ring-1 ring-zinc-200 transition hover:text-red-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <div className="mb-3 mt-1 flex items-center justify-between gap-3">
         <p className="text-[13px] text-zinc-500">
@@ -782,7 +904,7 @@ export default function App() {
       </div>
       {/* Tape width/length only apply to P-touch tape; sheets and Avery stocks have fixed layouts. */}
       {settings.output === "tape" && <>
-      <Field label="Tape Width (mm)" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
+      <Field label="Tape Width" aside={<span className="text-zinc-400">{tapeInfo.hint}</span>}>
         <Seg<TapeWidth>
           value={settings.tape}
           onChange={(v) => set("tape", v)}
@@ -790,6 +912,33 @@ export default function App() {
           options={TAPES.map((t) => ({ value: t.w, label: `${t.w}mm`, ariaLabel: `${t.w} mm` }))}
         />
       </Field>
+      <div className="rounded-xl border border-zinc-200 bg-white">
+        <button
+          type="button"
+          onClick={() => setShowHelp((v) => !v)}
+          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] font-medium text-zinc-700"
+          aria-expanded={showHelp}
+        >
+          <Info className="h-4 w-4 text-sky-500" />
+          Printing on a Brother P-touch
+          <ChevronDown className={cn("ml-auto h-4 w-4 text-zinc-400 transition", showHelp && "rotate-180")} />
+        </button>
+        {showHelp && (
+          <ol className="list-decimal space-y-1.5 border-t border-zinc-100 py-3 pl-8 pr-3 text-[12.5px] leading-relaxed text-zinc-600">
+            <li>
+              Pick the tape loaded in your printer ({settings.tape} mm TZe/HGe). Content is kept inside the{" "}
+              {tapeInfo.printable} mm printable band.
+            </li>
+            <li>
+              Choose <b>Brother P-touch</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor. Select Separate Tabs or Single Tape Line to place all copies in one strip.
+            </li>
+            <li>
+              In P-touch Editor, select your actual printer and {settings.tape} mm tape. Check label length, margins and cutter settings before printing. The document uses a PT-P710BT preset; change it for other printers or tape wider than 24 mm.
+            </li>
+            <li>Names and part numbers remain editable. Artwork and borders are embedded as monochrome images. A4/Letter exports remain PDF. Native Editor compatibility and physical output still need checking with your printer.</li>
+          </ol>
+        )}
+      </div>
       <Field label="Tape Print Layout"><Seg value={settings.tapeLayout} onChange={(v) => set('tapeLayout', v)} options={[{ value: 'separate', label: 'Separate Tabs' }, { value: 'continuous', label: 'Single Tape Line' }]} /><p className="text-[11px] text-zinc-500">{settings.tapeLayout === 'continuous' ? 'All label copies in one continuous strip with 3 mm gaps. Maximum 1000 mm; cut between labels manually.' : 'One tab per label copy in P-touch Editor.'}</p></Field>
       <Field
         label="Label Length"
@@ -1080,33 +1229,30 @@ export default function App() {
         </div>
       </Field>
       {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
-      {settings.output === 'tape' && <div className="rounded-xl border border-zinc-200 bg-white">
+      <Field label="Interface Text Size" aside={<span className="text-zinc-400">Accessibility</span>}>
+        <Seg<AccessScale>
+          ariaLabel="Interface Text Size"
+          value={accessScale}
+          onChange={setAccessScale}
+          className="[&>button]:px-1 [&>button]:text-[12px]"
+          options={ACCESS_SCALE_LABELS.map((label, i) => ({ value: i as AccessScale, label }))}
+        />
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          Enlarges this app's text and controls. Printed label text is unchanged — set it under Label Elements.
+        </p>
+      </Field>
+      <div className="border-t border-zinc-200 pt-4">
         <button
           type="button"
-          onClick={() => setShowHelp((v) => !v)}
-          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] font-medium text-zinc-700"
-          aria-expanded={showHelp}
+          onClick={resetEverything}
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-red-800 px-4 text-[14px] font-semibold text-white shadow-sm transition hover:bg-red-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700 focus-visible:ring-offset-2"
         >
-          <Info className="h-4 w-4 text-sky-500" />
-          Printing on a Brother P-touch
-          <ChevronDown className={cn("ml-auto h-4 w-4 text-zinc-400 transition", showHelp && "rotate-180")} />
+          <RotateCcw className="h-4 w-4" /> Reset to Default
         </button>
-        {showHelp && (
-          <ol className="list-decimal space-y-1.5 border-t border-zinc-100 py-3 pl-8 pr-3 text-[12.5px] leading-relaxed text-zinc-600">
-            <li>
-              Pick the tape loaded in your printer ({settings.tape} mm TZe/HGe). Content is kept inside the{" "}
-              {tapeInfo.printable} mm printable band.
-            </li>
-            <li>
-              Choose <b>Brother P-touch</b> and <b>Export LBX</b>. Open the .lbx document in Brother P-touch Editor. Select Separate Tabs or Single Tape Line to place all copies in one strip.
-            </li>
-            <li>
-              In P-touch Editor, select your actual printer and {settings.tape} mm tape. Check label length, margins and cutter settings before printing. The document uses a PT-P710BT preset; change it for other printers or tape wider than 24 mm.
-            </li>
-            <li>Names and part numbers remain editable. Artwork and borders are embedded as monochrome images. A4/Letter exports remain PDF. Native Editor compatibility and physical output still need checking with your printer.</li>
-          </ol>
-        )}
-      </div>}
+        <p className="mt-1.5 text-center text-[11px] leading-relaxed text-zinc-500">
+          Starts fresh like a first visit: signs out and clears labels, settings and uploads on this device.
+        </p>
+      </div>
     </div>
   );
 
@@ -1203,7 +1349,7 @@ export default function App() {
                     />
                   </label>
                   <label className="text-[11px] font-medium text-zinc-500">
-                    Part Number
+                    {isCustomId(item.partId) ? "Label Code" : "Part Number"}
                     <input
                       value={r.number}
                       onChange={(e) => updateItem(item.uid, { number: e.target.value })}
@@ -1339,6 +1485,17 @@ export default function App() {
               />
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              <a
+                href={DONATE_URL}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Donate"
+                title="Support Brick Label Studio"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50 sm:px-3"
+              >
+                <Heart className="h-4 w-4 fill-current" />
+                <span className="hidden sm:inline">Donate</span>
+              </a>
               {account.enabled &&
                 (account.member ? (
                   <button
@@ -1451,6 +1608,7 @@ export default function App() {
         queue={queue}
         totalLabels={totalLabels}
       />
+      <ThanksDialog open={showThanks} onClose={closeThanks} />
       <AccountDialog
         open={showAccount}
         onClose={() => setShowAccount(false)}

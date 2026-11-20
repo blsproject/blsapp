@@ -10,7 +10,7 @@ from pathlib import Path
 
 from browser_accounts import sign_in
 from playwright.sync_api import expect, sync_playwright
-from ui_helpers import select_profile
+from ui_helpers import auto_dismiss_thanks, select_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,6 +22,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
         page = browser.new_page(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
+        auto_dismiss_thanks(page)
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f"http://localhost:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')

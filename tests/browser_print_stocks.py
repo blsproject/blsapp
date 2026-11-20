@@ -6,7 +6,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
-from ui_helpers import select_profile
+from ui_helpers import auto_dismiss_thanks, select_profile
 
 NS = {'s': 'http://schemas.brother.info/ptouch/2007/lbx/style', 'pt': 'http://schemas.brother.info/ptouch/2007/lbx/main'}
 
@@ -15,6 +15,7 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
         page = browser.new_page(viewport={'width': 1440, 'height': 1200}, accept_downloads=True)
+        auto_dismiss_thanks(page)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.route('**/api/catalog', lambda r: r.fulfill(status=503, body='offline'))

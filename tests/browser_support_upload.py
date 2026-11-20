@@ -1,0 +1,139 @@
+"""Run against the dev server: uv run python tests/browser_support_upload.py.
+
+Covers the settings-panel reorder, donation entry points, post-export thanks
+dialog, interface text size, uploaded artwork (PNG + SVG) through preview and
+PDF/LBX export, and Reset to Default.
+"""
+import os
+import struct
+import zlib
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+from ui_helpers import select_profile
+
+URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
+THANKS = ('Brick Label Studio is a free, independent tool. If it saved you time today, '
+          'consider buying me a cocoa to support hosting and new features.')
+
+
+def png(w: int, h: int) -> bytes:
+    """White canvas with a dark-red rectangle in the middle (forces a crop)."""
+    rows = b''
+    for y in range(h):
+        row = b'\x00'
+        for x in range(w):
+            inside = w // 4 <= x < 3 * w // 4 and h // 3 <= y < 2 * h // 3
+            row += b'\x99\x11\x11' if inside else b'\xff\xff\xff'
+        rows += row
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+
+
+SVG = b'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><circle cx="30" cy="30" r="28" fill="#1f6feb"/><rect x="62" y="2" width="56" height="56" fill="#111"/></svg>'
+
+
+def main():
+    errors = []
+    out = Path('.cache/support-test')
+    out.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=['--no-sandbox'])
+        page = browser.new_page(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.goto(URL)
+        page.evaluate('localStorage.clear()')
+        page.reload()
+
+        # 1/3: P-touch help sits directly under Tape Width, which has no "(mm)".
+        select_profile(page, 'tape')
+        expect(page.get_by_text('Tape Width (mm)')).to_have_count(0)
+        order = page.evaluate("""() => {
+          const labels = [...document.querySelectorAll('aside *')].filter(e => e.children.length === 0 || e.tagName === 'BUTTON');
+          const idx = t => labels.findIndex(e => e.textContent.trim() === t);
+          return [idx('Tape Width'), idx('Printing on a Brother P-touch'), idx('Tape Print Layout')];
+        }""")
+        assert order[0] >= 0 and order[0] < order[1] < order[2], order
+
+        # 2: donate link in header.
+        donate = page.locator('header a[aria-label="Donate"]')
+        expect(donate).to_be_visible()
+        assert donate.get_attribute('target') == '_blank'
+
+        # 7: interface text size zooms UI only and persists.
+        page.get_by_role('radiogroup', name='Interface Text Size').get_by_role('radio', name='Largest').click()
+        assert page.evaluate('document.documentElement.style.zoom') == '1.4'
+        assert page.evaluate("localStorage.getItem('brick-label-studio.access-scale.v1')") == '3'
+        page.reload()
+        assert page.evaluate('document.documentElement.style.zoom') == '1.4'
+        page.get_by_role('radiogroup', name='Interface Text Size').get_by_role('radio', name='Default').click()
+        assert page.evaluate('document.documentElement.style.zoom') == ''
+
+        # 8: upload PNG and SVG artwork.
+        upload = page.locator('[data-testid="artwork-upload-input"]')
+        upload.set_input_files({'name': 'my_bin-logo.png', 'mimeType': 'image/png', 'buffer': png(200, 120)})
+        tile = page.get_by_role('button', name='Add my bin logo (uploaded artwork) to labels')
+        expect(tile).to_be_visible()
+        upload.set_input_files({'name': 'shapes.svg', 'mimeType': 'image/svg+xml', 'buffer': SVG})
+        expect(page.get_by_role('button', name='Add shapes (uploaded artwork) to labels')).to_be_visible()
+        # Cropped PNG: 100x40 content + 2% pad on each side.
+        dims = page.evaluate("JSON.parse(localStorage.getItem('brick-label-studio.custom-artwork.v1')).map(a => [a.w, a.h, a.src.slice(0, 20)])")
+        assert dims[0][0] in range(100, 106) and dims[0][1] in range(40, 46), dims
+        assert dims[1][2].startswith('data:image/svg+xml'), dims  # uncropped SVG stays vector on screen
+        expect(page.locator('aside svg image')).not_to_have_count(0)
+        page.get_by_role('button', name='Remove Label').first.wait_for()
+
+        # Invalid upload is rejected with a message, not a crash.
+        upload.set_input_files({'name': 'notes.txt', 'mimeType': 'text/plain', 'buffer': b'hello'})
+        expect(page.get_by_text('Choose an image')).to_be_visible()
+
+        # 6: export LBX (tape) → thanks dialog.
+        with page.expect_download() as dl:
+            page.locator('aside').get_by_role('button', name='Export LBX').click()
+        dl.value.save_as(out / 'labels.lbx')
+        dialog = page.get_by_role('dialog', name='Your labels are ready!')
+        expect(dialog).to_be_visible()
+        expect(dialog).to_contain_text(THANKS)
+        expect(dialog.get_by_role('link', name='Buy Me a Cocoa')).to_be_visible()
+        page.keyboard.press('Escape')
+        expect(dialog).to_have_count(0)
+        assert (out / 'labels.lbx').stat().st_size > 1000
+
+        # PDF export embeds the images.
+        select_profile(page, 'letter')
+        with page.expect_download() as dl:
+            page.locator('aside').get_by_role('button', name='Export PDF').click()
+        dl.value.save_as(out / 'labels.pdf')
+        pdf = (out / 'labels.pdf').read_bytes()
+        assert pdf.count(b'/Subtype /Image') == 2, pdf.count(b'/Subtype /Image')
+        page.get_by_role('button', name='Maybe Later').click()
+
+        # Dialogs still fit the viewport at the largest interface size.
+        page.get_by_role('radiogroup', name='Interface Text Size').get_by_role('radio', name='Largest').click()
+        page.locator('aside').get_by_role('button', name='Export PDF').click()
+        box = page.get_by_role('dialog', name='Your labels are ready!').bounding_box()
+        assert box and box['y'] >= 0 and box['y'] + box['height'] <= 1000 * 1.0 + 1, box
+        page.screenshot(path=str(out / 'thanks-largest.png'))
+        page.get_by_role('button', name='Maybe Later').click()
+
+        # 4: Reset to Default clears everything after confirmation.
+        page.once('dialog', lambda d: d.accept())
+        page.get_by_role('button', name='Reset to Default').click()
+        page.wait_for_load_state('load')
+        expect(page.get_by_text('No Labels Yet')).to_be_visible()
+        keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('brick-label-studio.') && k !== 'brick-label-studio.settings.v1' && k !== 'brick-label-studio.queue.v1' && k !== 'brick-label-studio.color-default.v3')")
+        assert keys == [], keys
+        assert page.evaluate('document.documentElement.style.zoom') == ''
+        expect(page.get_by_role('button', name='Add my bin logo (uploaded artwork) to labels')).to_have_count(0)
+
+        browser.close()
+    assert not errors, errors
+    print('browser_support_upload: ok')
+
+
+if __name__ == '__main__':
+    main()

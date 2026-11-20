@@ -1,6 +1,7 @@
 import qrcode from "qrcode-generator";
 import { bbox, type V2 } from "./geometry";
 import { PART_MAP, getDrawing } from "./artwork-catalog";
+import { getCustomArt, isCustomId } from "./custom-artwork";
 import { pluralizeType, typeNoun } from "./plural";
 
 /** Normalised colour channels, 0 (black) .. 1 (white). */
@@ -32,6 +33,20 @@ export type Prim =
       gray: number;
       /** Full-colour ink. Renderers prefer this over the gray text tone. */
       rgb?: Rgb;
+    }
+  | {
+      /** Uploaded artwork, placed in a mm box (already aspect-fitted). */
+      t: "image";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      /** Screen source (may be an SVG data URL). */
+      src: string;
+      /** Print source: JPEG data URL on white, natural pixel size pw × ph. */
+      print: string;
+      pw: number;
+      ph: number;
     };
 
 export interface Page {
@@ -418,6 +433,10 @@ export interface Resolved {
 }
 
 export function resolve(item: QueueItem): Resolved {
+  const custom = isCustomId(item.partId) ? getCustomArt(item.partId) : undefined;
+  if (isCustomId(item.partId)) {
+    return { partId: item.partId, name: item.name ?? custom?.name ?? "Custom Label", number: item.number ?? "" };
+  }
   const p = PART_MAP.get(item.partId);
   return {
     partId: item.partId,
@@ -515,6 +534,14 @@ export function drawingPrims(
   color: string = DEFAULT_PART_COLOR,
   tint = false,
 ): Prim[] {
+  if (isCustomId(partId)) {
+    const art = getCustomArt(partId);
+    if (!art) return [];
+    const k = Math.min(box.w / art.w, box.h / art.h);
+    const w = art.w * k;
+    const h = art.h * k;
+    return [{ t: "image", x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h, src: art.src, print: art.print, pw: art.w, ph: art.h }];
+  }
   const base = parseHexColor(color);
   const d = getDrawing(partId);
   const bb = bbox(d.shapes);
@@ -793,7 +820,8 @@ export function labelLength(r: Resolved, s: Settings): number {
   const img = s.showDrawing ? drawingWidth(s, g.ih, Infinity, g.padX) + g.ih * 0.2 : 0;
   const rows = layoutText(r, s, 10000, g.ih, 0);
   const tw = rows.length ? Math.max(...rows.map(rowWidth)) : 0;
-  const qr = s.showQr ? g.ih + Math.max(0.8, g.ih * 0.12) : 0;
+  // BrickLink QR codes only exist for catalog parts, never uploaded artwork.
+  const qr = s.showQr && !isCustomId(r.partId) ? g.ih + Math.max(0.8, g.ih * 0.12) : 0;
   return clamp(Math.ceil(g.padX * 2 + img + tw + qr + 0.5), 14, 160);
 }
 
@@ -825,7 +853,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     if (s.borderStyle === "double") prims.push(border(sw * 2.5));
   }
   // Reserve the QR square before dividing the remaining width between drawing/text.
-  const showQr = s.showQr && !s.centerArtwork;
+  const showQr = s.showQr && !s.centerArtwork && !isCustomId(r.partId);
   const qrSide = showQr ? Math.min(g.ih, (length - 2 * g.padX) * 0.38) : 0;
   const qrGap = showQr ? Math.min(Math.max(0.8, g.ih * 0.12), (length - 2 * g.padX) * 0.06) : 0;
   const qrSpace = qrSide + qrGap;
@@ -872,9 +900,12 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     });
   }
   if (!dx && !dy) return prims;
-  return prims.map((p) =>
-    p.t === "text" ? { ...p, x: p.x + dx, y: p.y + dy } : { ...p, pts: p.pts.map(([x, y]) => [x + dx, y + dy] as V2) },
-  );
+  return prims.map((p) => shiftPrim(p, dx, dy));
+}
+
+/** Translate any primitive by (dx, dy) mm. */
+export function shiftPrim(p: Prim, dx: number, dy: number): Prim {
+  return p.t === "path" ? { ...p, pts: p.pts.map(([x, y]) => [x + dx, y + dy] as V2) } : { ...p, x: p.x + dx, y: p.y + dy };
 }
 
 export function expand(items: QueueItem[]): Resolved[] {
@@ -913,9 +944,7 @@ export function composeTapePages(pages: Page[]): Page[] {
   let x = 0;
   for (const page of pages) {
     for (const p of page.prims) {
-      prims.push(
-        p.t === "text" ? { ...p, x: p.x + x } : { ...p, pts: p.pts.map(([px, py]) => [px + x, py] as V2) },
-      );
+      prims.push(shiftPrim(p, x, 0));
     }
     x += page.w + TAPE_GAP;
   }

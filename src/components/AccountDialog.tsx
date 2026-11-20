@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { TipJar } from "@/components/SupportDialogs";
 import { DEFAULT_SETTINGS, type QueueItem, type Settings } from "@/lib/label";
 import {
   AccountError,
@@ -484,6 +485,8 @@ function MemberView({
       </div>
 
       <SyncLine account={account} />
+
+      <TipJar />
 
       <section aria-labelledby="sets-title">
         <div className="mb-2 flex items-baseline justify-between">

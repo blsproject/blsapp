@@ -22,7 +22,9 @@ export const PrimLayer = memo(function PrimLayer({ prims }: { prims: Prim[] }) {
   return (
     <>
       {prims.map((p, i) =>
-        p.t === "text" ? (
+        p.t === "image" ? (
+          <image key={i} href={p.src} x={n(p.x)} y={n(p.y)} width={n(p.w)} height={n(p.h)} preserveAspectRatio="xMidYMid meet" />
+        ) : p.t === "text" ? (
           <text
             key={i}
             x={n(p.x)}

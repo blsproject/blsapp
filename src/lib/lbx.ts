@@ -656,6 +656,26 @@ export interface RasterOptions {
   maxPixels?: number;
   /** Optional hard threshold; by default ordered dithering preserves shading. */
   inkThreshold?: number;
+  /** Decoded uploaded artwork keyed by its print data URL (see loadPageImages). */
+  images?: Map<string, CanvasImageSource>;
+}
+
+/** Decode every uploaded-artwork image used on the pages, for synchronous rasterizing. */
+export async function loadPageImages(pages: Page[]): Promise<Map<string, CanvasImageSource>> {
+  const srcs = new Set(pages.flatMap((pg) => pg.prims.flatMap((p) => (p.t === "image" ? [p.print] : []))));
+  const out = new Map<string, CanvasImageSource>();
+  await Promise.all(
+    [...srcs].map(
+      (src) =>
+        new Promise<void>((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => { out.set(src, img); resolve(); };
+          img.onerror = () => reject(new Error("Uploaded artwork could not be decoded for export."));
+          img.src = src;
+        }),
+    ),
+  );
+  return out;
 }
 
 export interface Raster {
@@ -716,6 +736,13 @@ export function renderPaths(page: Page, opts: RasterOptions = {}): Raster {
   ctx.lineCap = "round";
 
   for (const p of page.prims) {
+    if (p.t === "image") {
+      const img = opts.images?.get(p.print);
+      if (!img) throw new Error("Uploaded artwork was not loaded before export.");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, p.x * sx, p.y * sy, p.w * sx, p.h * sy);
+      continue;
+    }
     if (p.t !== "path") continue;
     if (p.pts.length < 2 || (p.fill === null && p.stroke === null)) continue;
     ctx.beginPath();
@@ -771,10 +798,13 @@ export function ditherToInk(rgba: Uint8Array, width: number, threshold?: number)
  * sheet. Pages are already quantity-expanded by `buildPages`.
  */
 export async function pagesToLbx(pages: Page[], opts: RasterOptions & LbxOptions = {}): Promise<Blob> {
+  const decoded = opts.images ?? (await loadPageImages(pages));
   const images = pages.map((page) => {
-    const hasPaths = page.prims.some((p) => p.t === "path" && p.pts.length >= 2 && (p.fill !== null || p.stroke !== null));
+    const hasPaths = page.prims.some(
+      (p) => p.t === "image" || (p.t === "path" && p.pts.length >= 2 && (p.fill !== null || p.stroke !== null)),
+    );
     if (!hasPaths) return null;
-    const raster = renderPaths(page, opts);
+    const raster = renderPaths(page, { ...opts, images: decoded });
     return encodeBmp24(raster.rgba, raster.width, raster.height);
   });
   const bytes = buildLbxArchive(pages, { images, now: opts.now, creator: opts.creator });

@@ -33,6 +33,12 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
+
+/* Accessibility UI scale (support.ts): zooms the whole interface. Printed
+   output must stay at physical size, so print resets it. */
+@media print {
+  html { zoom: 1 !important; }
+}
 button, input, textarea, select { font: inherit; }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }

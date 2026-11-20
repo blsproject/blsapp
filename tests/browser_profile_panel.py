@@ -35,7 +35,7 @@ def main():
         select_profile(page, "tape")
         for tape_width in (6, 9, 12, 18, 24, 36):
             expect(page.get_by_role("radio", name=f"{tape_width} mm", exact=True)).to_be_visible()
-        width = page.get_by_text("Tape Width (mm)", exact=True)
+        width = page.get_by_text("Tape Width", exact=True)
         layout = page.get_by_text("Tape Print Layout", exact=True)
         length = page.get_by_text("Label Length", exact=True)
         y = lambda loc: loc.bounding_box()["y"]
@@ -44,7 +44,7 @@ def main():
         # Sheets and Avery stocks hide all tape-only controls.
         for profile in ("a4", "letter", "avery5160"):
             select_profile(page, profile)
-            for label in ("Tape Width (mm)", "Label Length", "Tape Print Layout"):
+            for label in ("Tape Width", "Label Length", "Tape Print Layout"):
                 expect(page.get_by_text(label, exact=True)).to_have_count(0)
 
         # A4 / Letter icon grids are centred on their page outline.

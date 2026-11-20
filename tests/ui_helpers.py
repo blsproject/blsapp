@@ -37,3 +37,9 @@ def profile_options(page):
     box = page.get_by_role("combobox", name="Select a Print Profile")
     expect(box).to_be_visible()
     return box.locator("option").evaluate_all("o => o.map(x => x.value)")
+
+
+def auto_dismiss_thanks(page):
+    """Close the post-export donation dialog whenever it blocks an action."""
+    dialog = page.get_by_role('dialog', name='Your labels are ready!')
+    page.add_locator_handler(dialog, lambda: dialog.get_by_role('button', name='Maybe Later').click())

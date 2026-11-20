@@ -3,20 +3,21 @@ import struct
 import os
 import zipfile
 from playwright.sync_api import sync_playwright, expect
-from ui_helpers import select_profile
+from ui_helpers import auto_dismiss_thanks, select_profile
 
 
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--no-sandbox'])
         page = browser.new_page(viewport={'width':1440,'height':1000}, accept_downloads=True)
+        auto_dismiss_thanks(page)
         errors=[]
         page.on('pageerror',lambda e: errors.append(str(e)))
         page.route('**/api/catalog', lambda r:r.fulfill(status=503,body='offline'))
         page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT','3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
-        expect(page.get_by_text('Print. Peel. Sort. Build. Printable Brick Labels.',exact=True)).to_be_visible()
+        expect(page.get_by_role('img',name='Brick Label Studio')).to_be_visible()
         assert page.get_by_role('button',name='Print',exact=True).count()==0
         expect(page.get_by_role('radio',name='Color',exact=True)).to_be_disabled()
         page.get_by_role('textbox',name='Search Parts').fill('3001')
@@ -83,7 +84,7 @@ def main():
         page.get_by_role('radio',name='Labels to Print').click()
         page.get_by_role('switch',name='BrickLink QR Code',exact=True).scroll_into_view_if_needed()
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        visible_preview=page.locator('svg[role="img"]:visible').nth(1).bounding_box()
+        visible_preview=page.locator('.sticky svg[role="img"]:visible').first.bounding_box()
         assert visible_preview['y']>=88 and visible_preview['y']<200, visible_preview
         assert not errors, errors
         print('PASS: pinned preview desktop/mobile, header, no Print buttons, thermal color rules, border styles, QR LBX decoded, PDF export, persistence')

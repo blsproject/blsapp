@@ -32,7 +32,7 @@ def main():
         page.reload()
 
         header = page.locator('header')
-        expect(header).to_contain_text('Print. Peel. Sort. Build. Printable Brick Labels.')
+        expect(header.get_by_role('img', name='Brick Label Studio')).to_be_visible()
         expect(header).not_to_contain_text('Brother')
         assert not re.search(r'\d+ mm tape', header.inner_text(), re.I), header.inner_text()
         assert 'Brother' not in page.title()
