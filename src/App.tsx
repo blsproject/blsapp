@@ -4,17 +4,16 @@ import {
   Check,
   ChevronDown,
   Download,
+  FileSearch,
   Info,
   Layers,
   Minus,
   Pencil,
   Plus,
-  Printer,
   RotateCcw,
   Search,
   Sparkles,
   Trash2,
-  UserRound,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -48,6 +47,7 @@ import { ColorField } from "@/components/ColorField";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
 import { useAccountSync } from "@/lib/useAccountSync";
+import minifigHead from "@/assets/minifig-head.svg";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
@@ -281,7 +281,7 @@ function PreviewButton({
         className,
       )}
     >
-      <Printer className="h-4 w-4 shrink-0" />
+      <FileSearch className="h-4 w-4 shrink-0" />
       <span className={hideLabel ? "hidden sm:inline" : undefined}>Print Preview</span>
     </button>
   );
@@ -1243,7 +1243,7 @@ export default function App() {
           </div>
         </div>
         <p className="relative mt-3 text-center text-[11.5px] text-white/50 lg:mt-3">
-          {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
+          {queue.length ? previewResolved.name : "Sample Label · Add Parts to Begin"} · {stock ? stock.name : `${settings.tape} mm Tape`}
         </p>
       </div>
     </>
@@ -1266,7 +1266,7 @@ export default function App() {
         </span>
       </div>
       <p className="mt-0.5 truncate px-0.5 text-[11.5px] leading-snug text-white/50">
-        {queue.length ? previewResolved.name : "Sample Label · Add Parts to Start"} · {stock ? stock.name : `${settings.tape} mm Tape`}
+        {queue.length ? previewResolved.name : "Sample Label · Add Parts to Begin"} · {stock ? stock.name : `${settings.tape} mm Tape`}
       </p>
     </div>
   );
@@ -1331,10 +1331,10 @@ export default function App() {
           <div className="flex h-full items-center gap-3 px-4 sm:px-6">
             <h1 className="min-w-0 flex-1">
               <img
-                src="/bls-logo.jpg"
+                src="/bls-logo.png"
                 alt="Brick Label Studio"
-                width={2560}
-                height={677}
+                width={1280}
+                height={338}
                 className="h-auto max-h-[108px] w-full max-w-[420px] object-contain object-left"
               />
             </h1>
@@ -1357,7 +1357,8 @@ export default function App() {
                     aria-label="Sign In"
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 sm:px-3"
                   >
-                    <UserRound className="h-4 w-4" />
+                    {/* Minifig head 3626bp01, rendered from the catalog's LDraw geometry. */}
+                    <img src={minifigHead} alt="" width={20} height={20} className="h-5 w-5" />
                     <span className="hidden sm:inline">Sign In</span>
                   </button>
                 ))}

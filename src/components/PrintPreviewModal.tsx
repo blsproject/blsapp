@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Printer, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileSearch, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PrimsSvg } from "@/components/PrimsSvg";
 import { PRINT_PROFILES } from "@/components/PrintProfileThumb";
@@ -199,7 +199,7 @@ function PreviewDialog({
         {/* Header */}
         <div className="flex items-start gap-3 border-b border-zinc-200/80 px-4 py-3 sm:px-5">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <Printer className="h-4 w-4" />
+            <FileSearch className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1">
             <h2 id="print-preview-title" className="text-[15px] font-semibold leading-tight text-zinc-900">
