@@ -1310,17 +1310,15 @@ export default function App() {
         {/* Header */}
         <header className="sticky top-0 z-30 h-[88px] border-b border-zinc-200/80 bg-white/75 backdrop-blur-xl">
           <div className="flex h-full items-center gap-3 px-4 sm:px-6">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] bg-primary p-1 shadow-sm sm:h-11 sm:w-11">
-              <div className="h-full w-full rounded-[6px] bg-white/95 p-0.5">
-                <PartThumb id="3003" style="line" />
-              </div>
-            </div>
-            <div className="min-w-0 flex-1">
-              <h1 className="truncate text-[17px] font-semibold leading-tight tracking-tight sm:text-[20px]">Brick Label Studio</h1>
-              <p className="mt-0.5 text-[11px] leading-snug text-zinc-500 sm:text-[12.5px]">
-                Print. Peel. Sort. Build. Printable Brick Labels.
-              </p>
-            </div>
+            <h1 className="min-w-0 flex-1">
+              <img
+                src="/bls-logo.jpg"
+                alt="Brick Label Studio"
+                width={2560}
+                height={677}
+                className="h-auto max-h-[72px] w-full max-w-[280px] object-contain object-left"
+              />
+            </h1>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {account.enabled &&
                 (account.member ? (
