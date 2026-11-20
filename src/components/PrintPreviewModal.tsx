@@ -16,7 +16,7 @@ import {
   type Settings,
   type StockId,
 } from "@/lib/label";
-import { ensureDrawing } from "@/lib/parts";
+import { ensureDrawing } from "@/lib/artwork-catalog";
 
 const SHEET_SIZES: Record<"a4" | "letter", { w: number; h: number }> = {
   a4: { w: 210, h: 297 },

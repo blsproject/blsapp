@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PARTS, PART_MAP, STARTER_SET, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/parts";
+import { PARTS, PART_MAP, STARTER_SET, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
 import {
   DEFAULT_SETTINGS,
   TAPES,

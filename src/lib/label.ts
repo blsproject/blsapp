@@ -1,6 +1,6 @@
 import qrcode from "qrcode-generator";
 import { bbox, type V2 } from "./geometry";
-import { PART_MAP, getDrawing } from "./parts";
+import { PART_MAP, getDrawing } from "./artwork-catalog";
 import { pluralizeType, typeNoun } from "./plural";
 
 /** Normalised colour channels, 0 (black) .. 1 (white). */
