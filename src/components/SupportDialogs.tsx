@@ -1,28 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Coffee, Info, X } from "lucide-react";
+import { Coffee, Info, Settings as SettingsIcon, X } from "lucide-react";
 import { ACCESS_SCALE_LABELS, DONATE_URL, SUPPORT_EMAIL, type AccessScale, type UiInk } from "@/lib/support";
-
-/** "Large T, little t" text-size glyph, drawn in lucide style (lucide has none). */
-export function TextSizeIcon({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <path d="M2.5 5h11" />
-      <path d="M8 5v14" />
-      <path d="M17.5 9v8a2 2 0 0 0 2 2h1" />
-      <path d="M15 12.5h5" />
-    </svg>
-  );
-}
 
 const INK_OPTIONS: { value: UiInk; label: string; swatch: [string, string] }[] = [
   { value: "default", label: "Default", swatch: ["#27272a", "#71717a"] },
@@ -194,7 +172,7 @@ export function TextSizeDialog({
       checked ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
     }`;
   return (
-    <Modal open={open} onClose={onClose} id="text-size" icon={<TextSizeIcon className="h-6 w-6" />} title="Interface Text Size">
+    <Modal open={open} onClose={onClose} id="text-size" icon={<SettingsIcon className="h-6 w-6" />} title="Interface Text & Accessibility Settings">
       <p id="text-size-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">
         Changes the size and color of this app's text. Printed label text is unchanged — set it under Label Elements.
       </p>

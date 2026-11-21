@@ -20,9 +20,12 @@ ABOUT = ("I'm open to feedback and suggestions which you can send to bricklabels
 DONATE_URL = 'https://buymeacoffee.com/bricklabelstudio'
 
 
+SETTINGS = 'Interface Text & Accessibility Settings'
+
+
 def set_text_size(page, name, group='Interface Text Size'):
-    page.locator('header').get_by_role('button', name='Text Size', exact=True).click()
-    dialog = page.get_by_role('dialog', name='Interface Text Size')
+    page.locator('header').get_by_role('button', name=SETTINGS, exact=True).click()
+    dialog = page.get_by_role('dialog', name=SETTINGS)
     dialog.get_by_role('radiogroup', name=group, exact=True).get_by_role('radio', name=name, exact=True).click()
     dialog.get_by_role('button', name='Done').click()
     expect(dialog).to_have_count(0)
@@ -71,11 +74,11 @@ def main():
         }""")
         assert order[0] >= 0 and order[0] < order[1] < order[2], order
 
-        # Header: Home (icon only), About This Project, Text Size (icon), Donate, Sign In last.
+        # Header: Home (icon only), About This Project, Settings (icon), Donate, Sign In last.
         header = page.locator('header')
         names = header.locator('a[aria-label], button[aria-label]').evaluate_all(
             "els => els.filter(e => e.offsetParent).map(e => e.getAttribute('aria-label'))")
-        assert names == ['Home', 'About This Project', 'Text Size', 'Donate', 'Sign In'], names
+        assert names == ['Home', 'About This Project', SETTINGS, 'Donate', 'Sign In'], names
         expect(header.get_by_role('button', name='Export', exact=False)).to_have_count(0)
         expect(header.get_by_role('button', name='Print Preview')).to_have_count(0)
         assert header.get_by_role('link', name='Home').inner_text().strip() == ''
@@ -127,10 +130,10 @@ def main():
         set_text_size(page, 'Default')
         assert page.evaluate('document.documentElement.style.zoom') == ''
 
-        # Text Size header button is icon-only (large T, little t glyph).
-        ts_btn = header.get_by_role('button', name='Text Size', exact=True)
+        # Settings header button is icon-only (lucide sprocket).
+        ts_btn = header.get_by_role('button', name=SETTINGS, exact=True)
         assert ts_btn.inner_text().strip() == '', ts_btn.inner_text()
-        expect(ts_btn.locator('svg path')).to_have_count(4)
+        expect(ts_btn.locator('svg.lucide-settings')).to_have_count(1)
 
         # Interface Text Color: Default (greys) or Black; persists, UI only.
         grey = page.locator('aside .text-zinc-500:visible').first
@@ -145,8 +148,8 @@ def main():
         page.screenshot(path=str(out / 'ink-black.png'))
         page.reload()
         assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
-        header.get_by_role('button', name='Text Size', exact=True).click()
-        dialog = page.get_by_role('dialog', name='Interface Text Size')
+        header.get_by_role('button', name=SETTINGS, exact=True).click()
+        dialog = page.get_by_role('dialog', name=SETTINGS)
         expect(dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Black')).to_have_attribute('aria-checked', 'true')
         page.screenshot(path=str(out / 'text-dialog.png'))
         dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Default', exact=True).click()

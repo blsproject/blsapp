@@ -10,6 +10,7 @@ import {
   House,
   Menu,
   Info,
+  Settings as SettingsIcon,
   Layers,
   Minus,
   Pencil,
@@ -62,7 +63,7 @@ import {
   processArtworkFile,
   removeCustomArt,
 } from "@/lib/custom-artwork";
-import { AboutDialog, DonateDialog, TextSizeDialog, TextSizeIcon, ThanksDialog } from "@/components/SupportDialogs";
+import { AboutDialog, DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
 import { signOut as endSession } from "@/lib/account";
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
@@ -1512,8 +1513,8 @@ export default function App() {
                 <Info className="h-4 w-4" />
                 <span className="hidden lg:inline">About This Project</span>
               </button>
-              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Text Size" title="Text Size and Color" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
-                <TextSizeIcon className="h-[18px] w-[18px]" />
+              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface Text & Accessibility Settings" title="Interface Text & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <SettingsIcon className="h-[18px] w-[18px]" />
               </button>
               <div className="relative md:hidden">
                 <button type="button" onClick={() => setShowMenu((v) => !v)} aria-haspopup="menu" aria-expanded={showMenu} aria-label="Menu" className={HEADER_BTN}>
@@ -1525,7 +1526,7 @@ export default function App() {
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowAbout(true); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About This Project</button>
-                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><TextSizeIcon className="h-4 w-4" /> Text Size</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Accessibility Settings</button>
                     </div>
                   </>
                 )}
