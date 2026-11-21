@@ -1,0 +1,372 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowUpRight, Coffee, ExternalLink } from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  DONATE_URL,
+  HOME_URL,
+  SUPPORT_EMAIL,
+  applyAccessScale,
+  applyUiInk,
+  loadAccessScale,
+  loadUiInk,
+} from "@/lib/support";
+
+/** The long-form project story. Standalone page: owns its header, article and footer. */
+
+// Local copy of the supplied artwork avoids third-party hotlink failures.
+const ABOUT_IMAGE = "/bls-about-logo.png";
+
+const HEADER_BTN =
+  "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:px-3 sm:text-[14px]";
+
+const FOOTER_LINK =
+  "rounded text-[13px] font-medium text-zinc-600 transition hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2";
+
+/** Inline body link: azure ink, quiet underline that firms up on hover. */
+function A({
+  href,
+  children,
+  external = false,
+  className,
+}: {
+  href: string;
+  children: ReactNode;
+  external?: boolean;
+  className?: string;
+}) {
+  return (
+    <a
+      href={href}
+      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+      className={cn(
+        "font-medium text-primary underline decoration-primary/30 decoration-1 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+        className,
+      )}
+    >
+      {children}
+      {external && (
+        <>
+          <ExternalLink aria-hidden className="ml-1 inline-block h-3.5 w-3.5 align-[-2px] opacity-70" />
+          <span className="sr-only"> (opens in a new tab)</span>
+        </>
+      )}
+    </a>
+  );
+}
+
+function H2({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="mt-12 text-[20px] font-semibold tracking-tight text-zinc-900 sm:mt-14 sm:text-[23px]">
+      {children}
+    </h2>
+  );
+}
+
+const P = "mt-4 text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]";
+
+function Bullets({ items }: { items: ReactNode[] }) {
+  return (
+    <ul className="mt-4 space-y-3">
+      {items.map((item, i) => (
+        <li key={i} className="flex gap-3 text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
+          <span aria-hidden className="mt-[10px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
+          <span>{item}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Bold lead-in for a bullet, e.g. "Saved Label Lists: …". */
+function Lead({ children }: { children: ReactNode }) {
+  return <strong className="font-semibold text-zinc-900">{children}</strong>;
+}
+
+export default function AboutPage() {
+  // Same persisted accessibility preferences App applies: zoomed interface text
+  // and the optional all-black UI ink (index.css handles the colour rules).
+  useEffect(() => {
+    applyAccessScale(loadAccessScale());
+    applyUiInk(loadUiInk());
+    document.title = "About This Project — Brick Label Studio";
+  }, []);
+
+  // Keep the story readable even if the artwork cannot be loaded.
+  const [showArt, setShowArt] = useState(true);
+
+  return (
+    <div className="min-h-screen bg-white text-zinc-900">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-[14px] focus:font-semibold focus:text-primary focus:ring-2 focus:ring-primary/60"
+      >
+        Skip to content
+      </a>
+
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-zinc-200/80 bg-white/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-3 px-4 sm:h-20 sm:px-6">
+          <a
+            href={HOME_URL}
+            title="Brick Label Studio Home"
+            className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          >
+            <img
+              src="/bls-logo.png"
+              alt="Brick Label Studio"
+              width={1280}
+              height={338}
+              className="h-auto max-h-9 w-auto max-w-[210px] object-contain object-left sm:max-h-11 sm:max-w-[280px]"
+            />
+          </a>
+          <a
+            href="/"
+            aria-label="Back to Label Studio"
+            title="Back to Label Studio"
+            className={cn(HEADER_BTN, "ml-auto shrink-0")}
+          >
+            <ArrowLeft aria-hidden className="h-4 w-4" />
+            <span className="hidden sm:inline">Back to Label Studio</span>
+          </a>
+        </div>
+      </header>
+
+      <main
+        id="main"
+        tabIndex={-1}
+        className="mx-auto w-full max-w-3xl scroll-mt-16 px-5 pb-8 pt-10 focus-visible:outline-none sm:scroll-mt-20 sm:px-8 sm:pt-16"
+      >
+        {/* Hero: title, lede, brand artwork */}
+        <div
+          className={cn(
+            "grid items-center gap-8",
+            showArt && "lg:grid-cols-[1.15fr_0.85fr] lg:gap-12",
+          )}
+        >
+          <div>
+            <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight text-balance text-zinc-900 sm:text-[44px]">
+              About This Project
+            </h1>
+            <p className="mt-5 text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
+              Brick Label Studio is a free, independent tool built for builders, collectors, and sorters.
+            </p>
+          </div>
+          {showArt && (
+            <figure className="justify-self-center lg:justify-self-end">
+              <img
+                src={ABOUT_IMAGE}
+                alt="Brick Label Studio logo: a stack of LEGO-style bricks above the Brick Label Studio wordmark"
+                width={476}
+                height={338}
+                decoding="async"
+                onError={() => setShowArt(false)}
+                className="h-auto w-full max-w-[260px] object-contain sm:max-w-[320px]"
+              />
+            </figure>
+          )}
+        </div>
+
+        <article>
+          <p className={P}>
+            Hi, I’m Joe. I built Brick Label Studio to organize my own fairly large LEGO® collection using my Brother
+            PT-D600 label maker. Since I also use Avery sheet labels for larger overflow bins, I needed a single tool
+            that could support both formats, print in bulk, and output the same part across multiple label sizes for
+            different storage setups. And that’s how we ended up with what you see today!
+          </p>
+
+          <H2>How It Works</H2>
+          <ol className="mt-5 space-y-4">
+            {[
+              "Pick your parts (or upload your own image).",
+              "Add them to your Labels to Print list.",
+              "Select your Print Profile (Brother tape or Avery sheets).",
+              "Preview and Export the file with your labels.",
+              "Print the file using your printer or P-touch.",
+            ].map((step, i) => (
+              <li key={step} className="flex items-start gap-3.5">
+                <span
+                  aria-hidden
+                  className="mt-[1px] flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[13px] font-semibold text-primary"
+                >
+                  {i + 1}
+                </span>
+                <span className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">{step}</span>
+              </li>
+            ))}
+          </ol>
+
+          <H2>Go Deeper with Live Customization</H2>
+          <p className={P}>
+            If you want to dial in the details, you can tweak a range of options and colors with a live preview before
+            you print. (I went a little overboard on the settings, and I’m still adding more.)
+          </p>
+          <Bullets
+            items={[
+              "Change text and background colors",
+              "Toggle plural part names or flip the text / size order",
+              "Add borders or rewrite the label text completely",
+              <>
+                Generate QR codes right on your labels that you can scan to restock on{" "}
+                <A href="https://www.bricklink.com/" external>
+                  Bricklink
+                </A>
+                .
+              </>,
+            ]}
+          />
+          <p className={P}>
+            It’s borderline ridiculous how much you can customize here—so jump in and play around with it.
+          </p>
+
+          <H2>Free Accounts</H2>
+          <p className={P}>
+            Want a little more out of the site? I added a free basic membership you can sign up for with an email and a
+            password that unlocks:
+          </p>
+          <Bullets
+            items={[
+              <>
+                <Lead>Saved Label Lists:</Lead> Save your projects and come back to them anytime.
+              </>,
+              <>
+                <Lead>Extended LDraw Graphics:</Lead> Tap into a much larger library of part graphics (fair warning:
+                this feature is still experimental, so a few renders can be a little janky).
+              </>,
+              <>
+                <Lead>Artwork Uploads:</Lead> Upload an image or SVG vector to create a custom label.
+              </>,
+            ]}
+          />
+
+          <H2>Feedback &amp; The Future</H2>
+          <p className={P}>
+            I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
+            servers cost money, and as the site grows, I can see those costs catching up in the near future.
+          </p>
+          <p className={P}>
+            If this tool saves you time organizing your collection, please tell a friend, and consider buying me a coffee
+            (or dropping a direct donation) to help cover hosting costs and fund new features!
+          </p>
+
+          {/* Donation — button and text link both point at the one published URL. */}
+          <div className="mt-6 flex flex-col gap-3 rounded-2xl bg-zinc-50 p-5 ring-1 ring-zinc-200 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2.5 text-[14px] font-medium text-zinc-700">
+              <Coffee aria-hidden className="h-[18px] w-[18px] shrink-0 text-primary" />
+              Support hosting and new features
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <a
+                href={DONATE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2"
+              >
+                Buy Me a Coffee
+                <ArrowUpRight aria-hidden className="h-4 w-4" />
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <a
+                href={DONATE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[14px] font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              >
+                Or make a direct donation
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </div>
+          </div>
+
+          <p className={P}>
+            Have feedback, a bug report, or a feature idea? Drop me a line at{" "}
+            <a
+              href={`mailto:${SUPPORT_EMAIL}`}
+              className="font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+            >
+              {SUPPORT_EMAIL}
+            </a>
+            . Thanks for stopping by and giving it a spin!
+          </p>
+
+          <H2>Kudos &amp; Acknowledgements</H2>
+          <ul className="mt-4 space-y-4">
+            <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
+              <Lead>
+                <A href="https://www.lego.com/" external>
+                  The LEGO Group
+                </A>
+                :
+              </Lead>{" "}
+              None of us would be here without them.
+            </li>
+            <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
+              <Lead>
+                <A href="https://brickarchitect.com/" external>
+                  Brick Architect
+                </A>
+                :
+              </Lead>{" "}
+              The LEGO Parts Guide and the Legacy Edition label project were a huge inspiration! If a label here is
+              missing or looks a little janky, you’ll probably find a great one over there—and the new book is amazing.
+            </li>
+            <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
+              <Lead>
+                <A href="https://rebrickable.com/downloads/" external>
+                  Rebrickable LEGO Catalog Database
+                </A>
+                :
+              </Lead>{" "}
+              All of the part names, numbers, and categories came from their database, which saved me a ton of time.
+            </li>
+            <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
+              <Lead>
+                <A href="https://www.ldraw.org/" external>
+                  LDraw.org Official Parts Library
+                </A>
+                :
+              </Lead>{" "}
+              Thousands of part drawings that also saved me a ton of time. As mentioned, some of the artwork can look a
+              little janky—if you run into one, try switching the artwork style under Customize from Line Art to Shaded
+              or Color to see if it improves clarity on your prints. I’m actively working on cleaning these up!
+            </li>
+          </ul>
+
+          <aside className="mt-12 rounded-2xl bg-zinc-50 p-5 text-[14px] leading-[1.7] text-zinc-600 ring-1 ring-zinc-200 sm:p-6">
+            <strong className="font-semibold text-zinc-900">Disclaimer:</strong> Brick Label Studio is an independent
+            project built by a fan, for fans—it is not affiliated with, authorized, or endorsed by the LEGO Group. LEGO®
+            and the Brick and Knob configurations are trademarks of the LEGO Group. This tool is provided free of charge
+            and "as is," without guarantees or warranties of any kind (so please double-check your print alignment
+            before running a full sheet!).
+          </aside>
+        </article>
+      </main>
+
+      {/* Footer */}
+      <footer className="border-t border-zinc-200/80 bg-white">
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-5 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <p className="text-[13px] text-zinc-500">© 2026 Brick Label Studio</p>
+          <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <a href="/" className={FOOTER_LINK}>
+              Label Studio
+            </a>
+            <a href={HOME_URL} className={FOOTER_LINK}>
+              Home
+            </a>
+            <a
+              href={DONATE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={FOOTER_LINK}
+            >
+              Donate
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            <a href={`mailto:${SUPPORT_EMAIL}`} className={FOOTER_LINK}>
+              Contact
+            </a>
+          </nav>
+        </div>
+      </footer>
+    </div>
+  );
+}

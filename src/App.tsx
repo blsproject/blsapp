@@ -63,7 +63,7 @@ import {
   processArtworkFile,
   removeCustomArt,
 } from "@/lib/custom-artwork";
-import { AboutDialog, DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
+import { DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
 import { signOut as endSession } from "@/lib/account";
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
@@ -444,11 +444,9 @@ export default function App() {
   useEffect(() => applyAccessScale(accessScale), [accessScale]);
   const [uiInk, setUiInk] = useState<UiInk>(loadUiInk);
   useEffect(() => applyUiInk(uiInk), [uiInk]);
-  const [showAbout, setShowAbout] = useState(false);
   const [showDonate, setShowDonate] = useState(false);
   const [showTextSize, setShowTextSize] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
-  const closeAbout = useCallback(() => setShowAbout(false), []);
   const closeDonate = useCallback(() => setShowDonate(false), []);
   const closeTextSize = useCallback(() => setShowTextSize(false), []);
   // Uploaded artwork lives in a module-level library; bump to re-read it.
@@ -1511,10 +1509,10 @@ export default function App() {
               <a href={HOME_URL} aria-label="Home" title="Home" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <House className="h-[18px] w-[18px]" />
               </a>
-              <button type="button" onClick={() => setShowAbout(true)} aria-haspopup="dialog" aria-label="About This Project" title="About This Project" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+              <a href="/about" aria-label="About This Project" title="About This Project" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <Info className="h-4 w-4" />
                 <span className="hidden lg:inline">About This Project</span>
-              </button>
+              </a>
               <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <SettingsIcon className="h-[18px] w-[18px]" />
               </button>
@@ -1527,7 +1525,7 @@ export default function App() {
                     <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} aria-hidden />
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
-                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowAbout(true); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About This Project</button>
+                      <a role="menuitem" href="/about" className={MENU_ITEM}><Info className="h-4 w-4" /> About This Project</a>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Accessibility Settings</button>
                     </div>
                   </>
@@ -1648,7 +1646,6 @@ export default function App() {
       />
       <ThanksDialog open={showThanks} onClose={closeThanks} />
       <DonateDialog open={showDonate} onClose={closeDonate} />
-      <AboutDialog open={showAbout} onClose={closeAbout} />
       <TextSizeDialog open={showTextSize} onClose={closeTextSize} value={accessScale} onChange={setAccessScale} ink={uiInk} onInkChange={setUiInk} />
       <AccountDialog
         open={showAccount}

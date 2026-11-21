@@ -5,6 +5,7 @@ dialog, interface text size, uploaded artwork (PNG + SVG) through preview and
 PDF/LBX export, and Reset to Default.
 """
 import os
+import re
 import struct
 import zlib
 from pathlib import Path
@@ -16,7 +17,6 @@ URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 THANKS = ('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. '
           'If it saved you time organizing your collection today, consider buying me a coffee to help '
           'cover hosting costs and fund new features!')
-ABOUT = ("I'm open to feedback and suggestions which you can send to bricklabelstudio@gmail.com.")
 DONATE_URL = 'https://buymeacoffee.com/bricklabelstudio'
 
 
@@ -111,15 +111,15 @@ def main():
         dialog.get_by_role('button', name='Maybe Later').click()
         expect(dialog).to_have_count(0)
 
-        # About modal.
-        header.get_by_role('button', name='About This Project').click()
-        dialog = page.get_by_role('dialog', name='About Brick Label Studio')
-        expect(dialog).to_contain_text(ABOUT)
-        assert dialog.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
-        assert dialog.get_by_role('link', name='Buy Me a Coffee').get_attribute('href') == DONATE_URL
+        # About is a dedicated page; navigation back preserves local labels.
+        header.get_by_role('link', name='About This Project').click()
+        expect(page).to_have_url(re.compile(r'/about$'))
+        expect(page.get_by_role('heading', name='About This Project', exact=True)).to_be_visible()
+        assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
+        assert page.get_by_role('link', name='Buy Me a Coffee').get_attribute('href') == DONATE_URL
         page.screenshot(path=str(out / 'about.png'))
-        page.keyboard.press('Escape')
-        expect(dialog).to_have_count(0)
+        page.get_by_role('link', name='Back to Label Studio', exact=True).click()
+        expect(header.get_by_role('button', name=SETTINGS, exact=True)).to_be_visible()
 
         # 7: interface text size zooms UI only and persists.
         set_text_size(page, 'Largest')

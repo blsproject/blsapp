@@ -1,0 +1,66 @@
+"""About page: navigation, content, artwork, persisted preferences and phone layout."""
+import os
+from pathlib import Path
+from playwright.sync_api import expect, sync_playwright
+
+URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
+HEADINGS = [
+    'How It Works', 'Go Deeper with Live Customization', 'Free Accounts',
+    'Feedback & The Future', 'Kudos & Acknowledgements',
+]
+
+
+def main():
+    out = Path('.cache/about-test')
+    out.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=['--no-sandbox'])
+        page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.goto(URL)
+        page.locator('header').get_by_role('link', name='About This Project', exact=True).click()
+        expect(page).to_have_url(URL + '/about')
+        expect(page).to_have_title('About This Project — Brick Label Studio')
+        expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')
+        for title in HEADINGS:
+            expect(page.get_by_role('heading', name=title, exact=True)).to_have_count(1)
+        expect(page.locator('article ol > li')).to_have_count(5)
+        expect(page.locator('article')).to_contain_text('Hi, I’m Joe.')
+        expect(page.locator('article')).to_contain_text('PT-D600')
+        expect(page.locator('article')).to_contain_text('Saved Label Lists:')
+        expect(page.locator('article')).to_contain_text('Extended LDraw Graphics:')
+        expect(page.locator('article')).to_contain_text('Artwork Uploads:')
+        expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
+        art = page.locator('img[src="/bls-about-logo.png"]')
+        expect(art).to_be_visible()
+        assert art.evaluate('e => e.complete && e.naturalWidth === 476')
+        assert page.get_by_role('link', name='Buy Me a Coffee').get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
+        assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
+        for link in page.locator('a[target="_blank"]').all():
+            assert 'noopener' in link.get_attribute('rel')
+        page.screenshot(path=str(out / 'desktop.png'), full_page=True)
+        page.get_by_role('link', name='Back to Label Studio', exact=True).click()
+        expect(page.get_by_role('heading', name='Customize Your Labels', exact=True)).to_be_visible()
+
+        page.set_viewport_size({'width': 375, 'height': 812})
+        page.locator('header').get_by_role('button', name='Menu', exact=True).click()
+        page.get_by_role('menuitem', name='About This Project', exact=True).click()
+        expect(page).to_have_url(URL + '/about')
+        page.screenshot(path=str(out / 'mobile.png'), full_page=True)
+        for width in [320, 375, 768, 1440]:
+            page.set_viewport_size({'width': width, 'height': 900})
+            assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), width
+        page.goto(URL + '/about/')
+        expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')
+        page.evaluate("localStorage.setItem('brick-label-studio.ui-ink.v1', 'black'); localStorage.setItem('brick-label-studio.access-scale.v1', '3')")
+        page.reload()
+        assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
+        assert page.evaluate('document.documentElement.style.zoom') == '1.4'
+        assert not errors, errors
+        browser.close()
+    print('PASS: About desktop/mobile navigation, direct routes, content, artwork, links, responsive layout, accessibility preferences')
+
+
+if __name__ == '__main__':
+    main()
