@@ -123,7 +123,7 @@ function Dialog({
       >
         <div className="flex items-center gap-3 border-b border-zinc-200/80 px-5 py-3.5">
           <h2 id="account-title" className="flex-1 text-[16px] font-semibold tracking-tight">
-            {account.member ? "Your Account" : "Save Your Labels"}
+            {account.member ? "Your Account" : "My Account"}
           </h2>
           <button
             type="button"
@@ -198,6 +198,10 @@ function AuthForm({ account }: { account: Account }) {
     e.preventDefault();
     if (busy) return;
     setError(null);
+    if (mode === "signup" && !name.trim()) {
+      setError("Enter your name to create an account.");
+      return;
+    }
     if (mode === "signup" && password.length < 8) {
       setError("Use at least 8 characters for your password.");
       return;
@@ -251,7 +255,7 @@ function AuthForm({ account }: { account: Account }) {
 
       <form onSubmit={submit} className="space-y-3.5" noValidate={false}>
         {mode === "signup" && (
-          <TextField label="Name" value={name} onChange={setName} autoComplete="name" placeholder="Optional" />
+          <TextField label="Name" value={name} onChange={setName} autoComplete="name" placeholder="Your name" required />
         )}
         <TextField
           label="Email"
@@ -289,7 +293,8 @@ function AuthForm({ account }: { account: Account }) {
         </button>
       </form>
 
-      <ul className="mt-6 space-y-3 border-t border-zinc-200/70 pt-5">
+      <h3 className="mt-6 border-t border-zinc-200/70 pt-5 text-[13px] font-semibold text-zinc-900">Account Benefits:</h3>
+      <ul className="mt-3 space-y-3">
         {benefits.map(([title, body]) => (
           <li key={title} className="flex gap-3">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
