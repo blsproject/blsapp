@@ -9,7 +9,7 @@ SETTINGS_KEY = "brick-label-studio.settings.v1"
 
 # Controls that disappear while "Artwork Only" is on.
 HIDDEN_CONTROLS = (
-    "Type",
+    "Part Type",
     "Size",
     "Part Number",
     "Change Text Color",
@@ -39,7 +39,7 @@ def main():
 
         artwork_only = page.get_by_role("switch", name="Artwork Only", exact=True)
         artwork = page.get_by_role("switch", name="Artwork", exact=True)
-        border = page.get_by_role("switch", name="Border", exact=True)
+        border = page.get_by_role("switch", name="Add A Border", exact=True)
         qr = page.get_by_role("switch", name="BrickLink QR Code", exact=True)
 
         def switch(name):
@@ -145,7 +145,7 @@ def main():
             assert page.get_by_role("button", name="Edit Label Text", exact=True).count() == 0
             for name in HIDDEN_CONTROLS:
                 assert switch(name).count() == 0, f"{label}: {name} must be hidden"
-            for name in ("Type Size", "Size Size", "Part Number Size"):
+            for name in ("Part Type Size", "Size Size", "Part Number Size"):
                 assert page.get_by_role("radiogroup", name=name, exact=True).count() == 0, f"{label}: {name} hidden"
             assert page.get_by_role("radiogroup", name="Start With").count() == 0, f"{label}: Start With hidden"
             assert page.get_by_role("radiogroup", name="Part Type Placement").count() == 0, (

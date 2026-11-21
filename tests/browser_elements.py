@@ -24,7 +24,7 @@ def main():
         page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
         page.wait_for_timeout(400)
 
-        for name in ['Artwork', 'Type', 'Size', 'Part Number']:
+        for name in ['Artwork', 'Part Type', 'Size', 'Part Number']:
             expect(page.get_by_role('switch', name=name, exact=True)).to_be_checked()
             group = page.get_by_role('radiogroup', name=f'{name} Size', exact=True)
             expect(group.get_by_role('radio', name='Medium', exact=True)).to_be_checked()
@@ -32,11 +32,11 @@ def main():
         texts = [t['text'] for t in preview_texts(page)]
         assert texts == ['Brick', '2 x 4', '3001'], texts
 
-        page.get_by_role('switch', name='Type', exact=True).click()
+        page.get_by_role('switch', name='Part Type', exact=True).click()
         page.wait_for_timeout(200)
         texts = [t['text'] for t in preview_texts(page)]
         assert texts == ['3001', '2 x 4'], texts
-        expect(page.get_by_role('radiogroup', name='Type Size', exact=True).get_by_role('radio', name='Large')).to_be_disabled()
+        expect(page.get_by_role('radiogroup', name='Part Type Size', exact=True).get_by_role('radio', name='Large')).to_be_disabled()
 
         before = {t['text']: t['size'] for t in preview_texts(page)}
         size_group = page.get_by_role('radiogroup', name='Size Size', exact=True)
@@ -50,7 +50,7 @@ def main():
         assert large['2 x 4'] >= before['2 x 4'], (before, large)
 
         page.reload()
-        expect(page.get_by_role('switch', name='Type', exact=True)).not_to_be_checked()
+        expect(page.get_by_role('switch', name='Part Type', exact=True)).not_to_be_checked()
         expect(page.get_by_role('radiogroup', name='Size Size', exact=True).get_by_role('radio', name='Large')).to_be_checked()
 
         page.set_viewport_size({'width': 390, 'height': 844})

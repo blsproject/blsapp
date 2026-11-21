@@ -31,7 +31,7 @@ def main():
         after=preview.bounding_box()['y']
         assert abs(after-before)<2, (before,after)
         page.get_by_role('radiogroup',name='QR Code Placement').get_by_role('radio',name='Left',exact=True).click()
-        page.get_by_role('switch',name='Border',exact=True).click()
+        page.get_by_role('switch',name='Add A Border',exact=True).click()
         group=page.get_by_role('radiogroup',name='Border Style')
         for style in ['Solid','Dotted','Dashed','Double']:
             group.get_by_role('radio',name=style,exact=True).click()

@@ -38,7 +38,7 @@ def main():
         assert 'Brother' not in page.title()
         expect(page.get_by_role('heading', name=re.compile(r'^Labels to Print'))).to_be_visible()
         expect(page.get_by_role('heading', name='Customize Your Labels', exact=True)).to_be_visible()
-        for name in ['Type', 'Part Number', 'Artwork', 'Border']:
+        for name in ['Part Type', 'Part Number', 'Artwork', 'Add A Border']:
             expect(page.get_by_role('switch', name=name, exact=True)).to_be_visible()
         expect(page.get_by_role('radio', name='Shaded', exact=True)).to_be_checked()
 
