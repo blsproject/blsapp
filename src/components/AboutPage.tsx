@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, ArrowUpRight, Coffee, ExternalLink } from "lucide-react";
+import { ArrowLeft, Coffee, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   DONATE_URL,
@@ -140,7 +140,7 @@ export default function AboutPage() {
         <div
           className={cn(
             "grid items-center gap-8",
-            showArt && "lg:grid-cols-[1.15fr_0.85fr] lg:gap-12",
+            showArt && "lg:grid-cols-[1fr_1fr] lg:gap-10",
           )}
         >
           <div>
@@ -160,7 +160,7 @@ export default function AboutPage() {
                 height={338}
                 decoding="async"
                 onError={() => setShowArt(false)}
-                className="h-auto w-full max-w-[260px] object-contain sm:max-w-[320px]"
+                className="h-auto w-full max-w-[320px] object-contain sm:max-w-[380px]"
               />
             </figure>
           )}
@@ -177,12 +177,12 @@ export default function AboutPage() {
           <H2>How It Works</H2>
           <ol className="mt-5 space-y-4">
             {[
-              "Pick your parts (or upload your own image).",
+              "Choose your parts (or upload your own image).",
               "Add them to your Labels to Print list.",
-              "Select your Print Profile (Brother tape or Avery sheets).",
+              "Select your Print Profile (Brother tape, Avery sheets, or good ol’ plain paper).",
               "Preview and Export the file with your labels.",
-              "Print the file using your printer or P-touch.",
-            ].map((step, i) => (
+              "Print that file using your printer or compatible P-touch label maker.",
+            ].map((step, i, steps) => (
               <li key={step} className="flex items-start gap-3.5">
                 <span
                   aria-hidden
@@ -190,28 +190,40 @@ export default function AboutPage() {
                 >
                   {i + 1}
                 </span>
-                <span className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">{step}</span>
+                <span className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
+                  {step}
+                  {i === steps.length - 1 && (
+                    <span className="mt-1.5 block text-[14px] leading-[1.6] text-zinc-500">
+                      While this tool takes care of the heavy lifting, every printer feeds paper a little differently—so
+                      print a quick test sheet on plain paper first to verify your alignment before loading up your label
+                      sheets!
+                    </span>
+                  )}
+                </span>
               </li>
             ))}
           </ol>
 
-          <H2>Go Deeper with Live Customization</H2>
+          <H2>Fine-Tune Your Labels in Real Time</H2>
           <p className={P}>
-            If you want to dial in the details, you can tweak a range of options and colors with a live preview before
-            you print. (I went a little overboard on the settings, and I’m still adding more.)
+            Want to dial in the details? Tweak colors, layouts, and settings with a live preview before you print. (I
+            went a little overboard on the options—and I’m still adding more.)
           </p>
           <Bullets
             items={[
               "Change text and background colors",
-              "Toggle plural part names or flip the text / size order",
-              "Add borders or rewrite the label text completely",
+              "Toggle plural part names",
+              "Adjust text size and flip placement",
+              "Add borders with multiple style and thickness options",
+              "Rewrite any label text completely",
               <>
-                Generate QR codes right on your labels that you can scan to restock on{" "}
+                Add{" "}
                 <A href="https://www.bricklink.com/" external>
-                  Bricklink
-                </A>
-                .
+                  BrickLink
+                </A>{" "}
+                QR codes to scan and restock low bins in seconds
               </>,
+              "And much more!",
             ]}
           />
           <p className={P}>
@@ -238,45 +250,7 @@ export default function AboutPage() {
             ]}
           />
 
-          <H2>Feedback &amp; The Future</H2>
-          <p className={P}>
-            I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
-            servers cost money, and as the site grows, I can see those costs catching up in the near future.
-          </p>
-          <p className={P}>
-            If this tool saves you time organizing your collection, please tell a friend, and consider buying me a coffee
-            (or dropping a direct donation) to help cover hosting costs and fund new features!
-          </p>
-
-          {/* Donation — button and text link both point at the one published URL. */}
-          <div className="mt-6 flex flex-col gap-3 rounded-2xl bg-zinc-50 p-5 ring-1 ring-zinc-200 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2.5 text-[14px] font-medium text-zinc-700">
-              <Coffee aria-hidden className="h-[18px] w-[18px] shrink-0 text-primary" />
-              Support hosting and new features
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <a
-                href={DONATE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2"
-              >
-                Buy Me a Coffee
-                <ArrowUpRight aria-hidden className="h-4 w-4" />
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-              <a
-                href={DONATE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[14px] font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-              >
-                Or make a direct donation
-                <span className="sr-only"> (opens in a new tab)</span>
-              </a>
-            </div>
-          </div>
-
+          <H2>Send Me Your Feedback</H2>
           <p className={P}>
             Have feedback, a bug report, or a feature idea? Drop me a line at{" "}
             <a
@@ -287,6 +261,29 @@ export default function AboutPage() {
             </a>
             . Thanks for stopping by and giving it a spin!
           </p>
+
+          <H2>Looking Ahead &amp; Supporting this Project</H2>
+          <p className={P}>
+            I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
+            servers cost money, and as the site grows, I can see those costs adding up{" "}
+            <em className="font-semibold italic text-zinc-900">very quickly</em>. Please consider tossing a few bucks in
+            the tip jar to help keep the servers running.
+          </p>
+          <p className={P}>
+            If this tool saves you time organizing your collection, please tell a friend, and consider buying me a coffee
+            (or dropping a direct donation) to help cover hosting costs and fund new features!
+          </p>
+
+          <a
+            href={DONATE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-6 inline-flex h-12 items-center justify-center gap-2.5 rounded-xl bg-primary px-6 text-[16px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2"
+          >
+            <Coffee aria-hidden className="h-5 w-5" />
+            Support the Studio / Send a Tip
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
 
           <H2>Kudos &amp; Acknowledgements</H2>
           <ul className="mt-4 space-y-4">

@@ -5,8 +5,8 @@ from playwright.sync_api import expect, sync_playwright
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 HEADINGS = [
-    'How It Works', 'Go Deeper with Live Customization', 'Free Accounts',
-    'Feedback & The Future', 'Kudos & Acknowledgements',
+    'How It Works', 'Fine-Tune Your Labels in Real Time', 'Free Accounts',
+    'Send Me Your Feedback', 'Looking Ahead & Supporting this Project', 'Kudos & Acknowledgements',
 ]
 
 
@@ -31,11 +31,36 @@ def main():
         expect(page.locator('article')).to_contain_text('Saved Label Lists:')
         expect(page.locator('article')).to_contain_text('Extended LDraw Graphics:')
         expect(page.locator('article')).to_contain_text('Artwork Uploads:')
+        art_ = page.locator('article')
+        for text in [
+            'Choose your parts (or upload your own image).',
+            'Select your Print Profile (Brother tape, Avery sheets, or good ol’ plain paper).',
+            'Print that file using your printer or compatible P-touch label maker.',
+            'print a quick test sheet on plain paper first',
+            'Want to dial in the details?',
+            'Adjust text size and flip placement',
+            'And much more!',
+            'Please consider tossing a few bucks in the tip jar to help keep the servers running.',
+        ]:
+            expect(art_).to_contain_text(text)
+        expect(art_.locator('em', has_text='very quickly')).to_have_count(1)
+        expect(page.get_by_text('Support hosting and new features')).to_have_count(0)
+        expect(page.get_by_text('Or make a direct donation')).to_have_count(0)
+        # Feedback text sits under its heading, before the support section.
+        y = lambda loc: loc.bounding_box()['y']
+        fb = page.get_by_role('heading', name='Send Me Your Feedback')
+        mail = page.get_by_role('link', name='bricklabelstudio@gmail.com')
+        ahead = page.get_by_role('heading', name='Looking Ahead & Supporting this Project')
+        tip = page.get_by_role('link', name='Support the Studio / Send a Tip')
+        assert y(fb) < y(mail) < y(ahead) < y(tip)
+        assert tip.bounding_box()['height'] >= 48
+        hero = page.locator('img[src="/bls-about-logo.png"]').bounding_box()['width']
+        assert hero >= 320, hero
         expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
         art = page.locator('img[src="/bls-about-logo.png"]')
         expect(art).to_be_visible()
         assert art.evaluate('e => e.complete && e.naturalWidth === 476')
-        assert page.get_by_role('link', name='Buy Me a Coffee').get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
+        assert page.get_by_role('link', name='Support the Studio / Send a Tip').get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
         assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
         for link in page.locator('a[target="_blank"]').all():
             assert 'noopener' in link.get_attribute('rel')
