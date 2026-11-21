@@ -31,6 +31,7 @@ export function clearLocalData(): void {
   } catch { /* cookies unavailable */ }
   document.documentElement.style.zoom = "";
   document.documentElement.style.removeProperty("--ui-zoom");
+  delete document.documentElement.dataset.uiInk;
 }
 
 export function pageReload(): void {
@@ -65,5 +66,29 @@ export function applyAccessScale(scale: AccessScale): void {
   try {
     if (scale === 0) localStorage.removeItem(SCALE_KEY);
     else localStorage.setItem(SCALE_KEY, String(scale));
+  } catch { /* storage unavailable */ }
+}
+
+/**
+ * Accessibility: interface text colour. "default" keeps the grey hierarchy;
+ * "black" sets `data-ui-ink` on <html>, and index.css turns grey text black.
+ * Label previews and exports set their own colours, so they are unaffected.
+ */
+export type UiInk = "default" | "black";
+const INK_KEY = `${PREFIX}ui-ink.v1`;
+
+export function loadUiInk(): UiInk {
+  try {
+    return localStorage.getItem(INK_KEY) === "black" ? "black" : "default";
+  } catch { return "default"; }
+}
+
+export function applyUiInk(ink: UiInk): void {
+  const root = document.documentElement;
+  if (ink === "black") root.dataset.uiInk = "black";
+  else delete root.dataset.uiInk;
+  try {
+    if (ink === "black") localStorage.setItem(INK_KEY, ink);
+    else localStorage.removeItem(INK_KEY);
   } catch { /* storage unavailable */ }
 }

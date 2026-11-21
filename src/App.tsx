@@ -9,7 +9,6 @@ import {
   Coffee,
   House,
   Menu,
-  Type,
   Info,
   Layers,
   Minus,
@@ -53,7 +52,7 @@ import { ColorField } from "@/components/ColorField";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
 import { useAccountSync } from "@/lib/useAccountSync";
-import { HOME_URL, applyAccessScale, clearLocalData, loadAccessScale, pageReload, type AccessScale } from "@/lib/support";
+import { HOME_URL, applyAccessScale, applyUiInk, clearLocalData, loadAccessScale, loadUiInk, pageReload, type AccessScale, type UiInk } from "@/lib/support";
 import {
   ARTWORK_ACCEPT,
   addCustomArt,
@@ -63,7 +62,7 @@ import {
   processArtworkFile,
   removeCustomArt,
 } from "@/lib/custom-artwork";
-import { AboutDialog, DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
+import { AboutDialog, DonateDialog, TextSizeDialog, TextSizeIcon, ThanksDialog } from "@/components/SupportDialogs";
 import { signOut as endSession } from "@/lib/account";
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
@@ -431,6 +430,8 @@ export default function App() {
   const closeThanks = useCallback(() => setShowThanks(false), []);
   const [accessScale, setAccessScale] = useState<AccessScale>(loadAccessScale);
   useEffect(() => applyAccessScale(accessScale), [accessScale]);
+  const [uiInk, setUiInk] = useState<UiInk>(loadUiInk);
+  useEffect(() => applyUiInk(uiInk), [uiInk]);
   const [showAbout, setShowAbout] = useState(false);
   const [showDonate, setShowDonate] = useState(false);
   const [showTextSize, setShowTextSize] = useState(false);
@@ -1505,9 +1506,8 @@ export default function App() {
                 <Info className="h-4 w-4" />
                 <span className="hidden xl:inline">About</span>
               </button>
-              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Text Size" title="Interface Text Size" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
-                <Type className="h-4 w-4" />
-                <span className="hidden xl:inline">Text Size</span>
+              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Text Size" title="Text Size and Color" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <TextSizeIcon className="h-[18px] w-[18px]" />
               </button>
               <div className="relative md:hidden">
                 <button type="button" onClick={() => setShowMenu((v) => !v)} aria-haspopup="menu" aria-expanded={showMenu} aria-label="Menu" className={HEADER_BTN}>
@@ -1519,7 +1519,7 @@ export default function App() {
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowAbout(true); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
-                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><Type className="h-4 w-4" /> Text Size</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><TextSizeIcon className="h-4 w-4" /> Text Size</button>
                     </div>
                   </>
                 )}
@@ -1649,7 +1649,7 @@ export default function App() {
       <ThanksDialog open={showThanks} onClose={closeThanks} />
       <DonateDialog open={showDonate} onClose={closeDonate} />
       <AboutDialog open={showAbout} onClose={closeAbout} />
-      <TextSizeDialog open={showTextSize} onClose={closeTextSize} value={accessScale} onChange={setAccessScale} />
+      <TextSizeDialog open={showTextSize} onClose={closeTextSize} value={accessScale} onChange={setAccessScale} ink={uiInk} onInkChange={setUiInk} />
       <AccountDialog
         open={showAccount}
         onClose={() => setShowAccount(false)}

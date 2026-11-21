@@ -20,10 +20,10 @@ ABOUT = ("I'm open to feedback and suggestions which you can send to bricklabels
 DONATE_URL = 'https://buymeacoffee.com/bricklabelstudio'
 
 
-def set_text_size(page, name):
+def set_text_size(page, name, group='Interface Text Size'):
     page.locator('header').get_by_role('button', name='Text Size', exact=True).click()
     dialog = page.get_by_role('dialog', name='Interface Text Size')
-    dialog.get_by_role('radio', name=name, exact=True).click()
+    dialog.get_by_role('radiogroup', name=group, exact=True).get_by_role('radio', name=name, exact=True).click()
     dialog.get_by_role('button', name='Done').click()
     expect(dialog).to_have_count(0)
 
@@ -116,6 +116,34 @@ def main():
         set_text_size(page, 'Default')
         assert page.evaluate('document.documentElement.style.zoom') == ''
 
+        # Text Size header button is icon-only (large T, little t glyph).
+        ts_btn = header.get_by_role('button', name='Text Size', exact=True)
+        assert ts_btn.inner_text().strip() == '', ts_btn.inner_text()
+        expect(ts_btn.locator('svg path')).to_have_count(4)
+
+        # Interface Text Color: Default (greys) or Black; persists, UI only.
+        grey = page.locator('aside .text-zinc-500:visible').first
+        assert grey.evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
+        set_text_size(page, 'Black', 'Interface Text Color')
+        assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
+        assert page.evaluate("localStorage.getItem('brick-label-studio.ui-ink.v1')") == 'black'
+        assert grey.evaluate('e => getComputedStyle(e).color') == 'rgb(0, 0, 0)'
+        assert page.evaluate('getComputedStyle(document.body).color') == 'rgb(0, 0, 0)'
+        # White text on dark/accent controls is untouched.
+        assert header.get_by_role('button', name='Export').evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
+        page.screenshot(path=str(out / 'ink-black.png'))
+        page.reload()
+        assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
+        header.get_by_role('button', name='Text Size', exact=True).click()
+        dialog = page.get_by_role('dialog', name='Interface Text Size')
+        expect(dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Black')).to_have_attribute('aria-checked', 'true')
+        page.screenshot(path=str(out / 'text-dialog.png'))
+        dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Default', exact=True).click()
+        dialog.get_by_role('button', name='Done').click()
+        assert page.evaluate('document.documentElement.dataset.uiInk') is None
+        assert page.evaluate("localStorage.getItem('brick-label-studio.ui-ink.v1')") is None
+        assert grey.evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
+
         # 8: upload PNG and SVG artwork.
         upload = page.locator('[data-testid="artwork-upload-input"]')
         upload.set_input_files({'name': 'my_bin-logo.png', 'mimeType': 'image/png', 'buffer': png(200, 120)})
@@ -165,6 +193,7 @@ def main():
         page.get_by_role('button', name='Maybe Later').click()
 
         # 4: Reset to Default clears everything after confirmation.
+        set_text_size(page, 'Black', 'Interface Text Color')
         page.once('dialog', lambda d: d.accept())
         page.get_by_role('button', name='Reset to Default').click()
         page.wait_for_load_state('load')
@@ -172,6 +201,7 @@ def main():
         keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('brick-label-studio.') && k !== 'brick-label-studio.settings.v1' && k !== 'brick-label-studio.queue.v1' && k !== 'brick-label-studio.color-default.v3')")
         assert keys == [], keys
         assert page.evaluate('document.documentElement.style.zoom') == ''
+        assert page.evaluate('document.documentElement.dataset.uiInk') is None
         expect(page.get_by_role('button', name='Add my bin logo (uploaded artwork) to labels')).to_have_count(0)
 
         browser.close()
