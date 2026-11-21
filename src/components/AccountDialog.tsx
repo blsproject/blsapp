@@ -56,7 +56,7 @@ export function AccountAvatar({ account, className }: { account: Account; classN
   return (
     <span
       className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 to-zinc-900 font-semibold text-white",
+        "relative flex shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-white",
         className,
       )}
       aria-hidden
@@ -215,7 +215,8 @@ function AuthForm({ account }: { account: Account }) {
   };
 
   const benefits: [string, string][] = [
-    ["Full catalog", "Browse and label 80,000+ parts, with artwork where available."],
+    ["Full catalog", "Browse and label over 20,000 parts with images."],
+    ["Your own artwork", "Upload an image or SVG to make custom labels."],
     ["Saved automatically", "Your labels and print preferences follow you to any device."],
     ["Saved Sets", "Keep a set of labels for each bin, drawer or project and reopen it anytime."],
   ];

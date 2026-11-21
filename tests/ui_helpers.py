@@ -45,11 +45,31 @@ def auto_dismiss_thanks(page):
     page.add_locator_handler(dialog, lambda: dialog.get_by_role('button', name='Maybe Later').click())
 
 
+def sign_up(page, password='Brick-test-4521'):
+    """Create a fresh member account (page must be on http://localhost) and close the dialog."""
+    import time
+    email = f"bls-test-{int(time.time() * 1000)}@example.com"
+    page.locator('header button[aria-label="Sign In"]').click()
+    dialog = page.get_by_role('dialog')
+    dialog.get_by_role('tab', name='Create Account').click()
+    dialog.get_by_label('Name').fill('Test Builder')
+    dialog.get_by_label('Email').fill(email)
+    dialog.get_by_label('Password').fill(password)
+    dialog.get_by_role('button', name='Create Account', exact=True).last.click()
+    expect(dialog.get_by_text(email, exact=True)).to_be_visible(timeout=15000)
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    return email
+
+
 def disable_brand_label(page):
-    """Turn off the appended brand label so tests can assert exact label counts."""
+    """Turn off the appended brand label so tests can assert exact label counts.
+    There is no UI toggle; the one-time migration key is pre-set so the app
+    keeps the test override."""
     page.evaluate("""() => {
       const key = 'brick-label-studio.settings.v1';
       const cur = JSON.parse(localStorage.getItem(key) || '{}');
       localStorage.setItem(key, JSON.stringify({ ...cur, brandLabel: false }));
+      localStorage.setItem('brick-label-studio.brand-label-on.v1', '1');
     }""")
     page.reload()

@@ -10,7 +10,7 @@ import zlib
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from ui_helpers import select_profile, disable_brand_label
+from ui_helpers import select_profile, disable_brand_label, sign_up
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 THANKS = ('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. '
@@ -71,19 +71,30 @@ def main():
         }""")
         assert order[0] >= 0 and order[0] < order[1] < order[2], order
 
-        # Header menu order: Home, About, Text Size ... Export, Donate last.
+        # Header: Home (icon only), About This Project, Text Size (icon), Donate, Sign In last.
         header = page.locator('header')
-        names = header.locator('a[aria-label], button[aria-label], button:has-text("Export")').evaluate_all(
-            "els => els.filter(e => e.offsetParent).map(e => e.getAttribute('aria-label') || e.textContent.trim())")
-        assert names[:3] == ['Home', 'About', 'Text Size'] and names[-1] == 'Donate', names
+        names = header.locator('a[aria-label], button[aria-label]').evaluate_all(
+            "els => els.filter(e => e.offsetParent).map(e => e.getAttribute('aria-label'))")
+        assert names == ['Home', 'About This Project', 'Text Size', 'Donate', 'Sign In'], names
+        expect(header.get_by_role('button', name='Export', exact=False)).to_have_count(0)
+        expect(header.get_by_role('button', name='Print Preview')).to_have_count(0)
+        assert header.get_by_role('link', name='Home').inner_text().strip() == ''
         assert header.get_by_role('link', name='Home').get_attribute('href') == 'https://bricklabelstudio.com'
-        sizes = header.locator('a, button').evaluate_all(
+        logo_link = header.locator('a:has(img[alt="Brick Label Studio"])')
+        assert logo_link.get_attribute('href') == 'https://bricklabelstudio.com'
+        export_bg = page.locator('aside').get_by_role('button', name='Export LBX').evaluate('e => getComputedStyle(e).backgroundColor')
+        assert header.get_by_role('button', name='Donate').evaluate('e => getComputedStyle(e).backgroundColor') == export_bg == 'rgb(0, 107, 154)', export_bg
+        sizes = header.locator('a:not(:has(img)), button').evaluate_all(
             "els => [...new Set(els.filter(e => e.offsetParent).map(e => getComputedStyle(e).fontSize))]")
-        assert sizes == ['16px'], header.locator('a, button').evaluate_all(
-            "els => els.filter(e => e.offsetParent).map(e => [e.outerHTML.slice(0, 120), getComputedStyle(e).fontSize])")
+        assert sizes == ['16px'], sizes
         expect(header.locator('img[src*="minifig"]')).to_have_count(0)
-        # Sidebar no longer hosts the text-size control.
+        # Sidebar no longer hosts the text-size control; brand label toggle is hidden.
         expect(page.locator('aside').get_by_role('radiogroup', name='Interface Text Size')).to_have_count(0)
+        expect(page.get_by_role('switch', name='Brick Label Studio Label')).to_have_count(0)
+        # Guests: no artwork upload, new sign-in pitch.
+        expect(page.get_by_role('heading', name='Your Own Artwork')).to_have_count(0)
+        expect(page.locator('[data-testid="artwork-upload-input"]')).to_have_count(0)
+        expect(page.get_by_text('Sign in for a catalog of over 20,000(!) parts w/ images, the ability to upload your own artwork, and more.')).to_be_visible()
 
         # 2: Donate opens a modal with the Buy Me a Coffee link.
         header.get_by_role('button', name='Donate').click()
@@ -98,7 +109,7 @@ def main():
         expect(dialog).to_have_count(0)
 
         # About modal.
-        header.get_by_role('button', name='About').click()
+        header.get_by_role('button', name='About This Project').click()
         dialog = page.get_by_role('dialog', name='About Brick Label Studio')
         expect(dialog).to_contain_text(ABOUT)
         assert dialog.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
@@ -130,7 +141,7 @@ def main():
         assert grey.evaluate('e => getComputedStyle(e).color') == 'rgb(0, 0, 0)'
         assert page.evaluate('getComputedStyle(document.body).color') == 'rgb(0, 0, 0)'
         # White text on dark/accent controls is untouched.
-        assert header.get_by_role('button', name='Export').evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
+        assert header.get_by_role('button', name='Donate').evaluate('e => getComputedStyle(e).color') == 'oklch(0.99 0 0)'
         page.screenshot(path=str(out / 'ink-black.png'))
         page.reload()
         assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
@@ -144,7 +155,11 @@ def main():
         assert page.evaluate("localStorage.getItem('brick-label-studio.ui-ink.v1')") is None
         assert grey.evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
 
-        # 8: upload PNG and SVG artwork.
+        # 8: members can upload PNG and SVG artwork.
+        sign_up(page)
+        avatar = header.locator('button[aria-label^="Account:"] span').first
+        assert avatar.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(0, 107, 154)'
+        expect(page.get_by_role('heading', name='Your Own Artwork')).to_be_visible()
         upload = page.locator('[data-testid="artwork-upload-input"]')
         upload.set_input_files({'name': 'my_bin-logo.png', 'mimeType': 'image/png', 'buffer': png(200, 120)})
         tile = page.get_by_role('button', name='Add my bin logo (uploaded artwork) to labels')
@@ -198,7 +213,7 @@ def main():
         page.get_by_role('button', name='Reset to Default').click()
         page.wait_for_load_state('load')
         expect(page.get_by_text('No Labels Yet')).to_be_visible()
-        keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('brick-label-studio.') && k !== 'brick-label-studio.settings.v1' && k !== 'brick-label-studio.queue.v1' && k !== 'brick-label-studio.color-default.v3')")
+        keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('brick-label-studio.') && k !== 'brick-label-studio.settings.v1' && k !== 'brick-label-studio.queue.v1' && k !== 'brick-label-studio.color-default.v3' && k !== 'brick-label-studio.brand-label-on.v1')")
         assert keys == [], keys
         assert page.evaluate('document.documentElement.style.zoom') == ''
         assert page.evaluate('document.documentElement.dataset.uiInk') is None

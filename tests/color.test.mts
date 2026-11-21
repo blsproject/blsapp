@@ -142,11 +142,11 @@ test("labels pick up the selected drawing colour", () => {
   assert.notDeepEqual(redRgb[0].fillRgb, blueRgb[0].fillRgb);
 });
 
-test("default colour is white in line style and renders distinguishable faces", () => {
+test("default colour is white in shaded style and renders distinguishable faces", () => {
   assert.equal(DEFAULT_SETTINGS.drawingColor, "#ffffff");
   assert.equal(DEFAULT_SETTINGS.shadeColor, "#ffffff");
   assert.equal(DEFAULT_SETTINGS.lineColor, "#000000");
-  assert.equal(DEFAULT_SETTINGS.style, "line");
+  assert.equal(DEFAULT_SETTINGS.style, "shaded");
   const white = paths(labelPrims(part, withColor(DEFAULT_SETTINGS.drawingColor), 42)).filter((p) => p.fillRgb);
   assert.ok(white.length > 0);
   const whiteLumas = white.map((p) => colorLuma(p.fillRgb!));

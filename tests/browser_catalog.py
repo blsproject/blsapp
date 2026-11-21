@@ -28,7 +28,7 @@ def main():
         page.evaluate('localStorage.clear()')
         page.reload()
         expect(page.get_by_role('status')).to_contain_text('Starter Catalog')
-        expect(page.get_by_role('button', name='Sign in for the full catalog')).to_be_visible()
+        expect(page.get_by_text('Sign in for a catalog of over 20,000(!) parts')).to_be_visible()
         guest = page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/catalog")
         assert guest.ok and guest.json()['tier'] == 'starter'
         if email and password:

@@ -329,7 +329,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tape: 12,
   lengthMode: "fixed",
   length: 42,
-  style: "line",
+  style: "shaded",
   drawingColor: DEFAULT_PART_COLOR,
   shadeColor: DEFAULT_PART_COLOR,
   lineColor: "#000000",

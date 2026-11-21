@@ -4,6 +4,7 @@ Run against the dev server: uv run python tests/browser_brand_label.py
 """
 import io
 import os
+import re
 import zipfile
 from pathlib import Path
 
@@ -16,7 +17,7 @@ BRAND = 'BrickLabelStudio.com'
 
 def export(page, name):
     with page.expect_download() as result:
-        page.get_by_role('button', name=name, exact=True).first.click()
+        page.get_by_role('button', name=re.compile('^' + re.escape(name))).first.click()
     return Path(result.value.path()).read_bytes()
 
 
@@ -40,8 +41,8 @@ def main():
 
         page.get_by_role('textbox', name='Search Parts').fill('3001')
         page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
-        toggle = page.get_by_role('switch', name='Brick Label Studio Label', exact=True)
-        expect(toggle).to_be_checked()
+        # Always on: no toggle in the settings panel.
+        expect(page.get_by_role('switch', name='Brick Label Studio Label')).to_have_count(0)
 
         # Tape (LBX): brand text is in the label XML, and Print Preview's last page shows it.
         lbx = export(page, 'Export LBX')
@@ -67,16 +68,19 @@ def main():
         dialog.screenshot(path=str(out / 'avery-preview.png'))
         page.keyboard.press('Escape')
 
-        # Off: no brand anywhere, and the choice persists.
+        # A brandLabel:false left over from the old toggle is switched back on once.
         select_profile(page, 'tape')
-        toggle.click()
-        expect(toggle).not_to_be_checked()
-        assert BRAND not in lbx_text(export(page, 'Export LBX'))
+        page.evaluate("""() => {
+          const key = 'brick-label-studio.settings.v1';
+          localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), brandLabel: false }));
+          localStorage.removeItem('brick-label-studio.brand-label-on.v1');
+        }""")
         page.reload()
-        expect(page.get_by_role('switch', name='Brick Label Studio Label', exact=True)).not_to_be_checked()
+        assert BRAND in lbx_text(export(page, 'Export LBX'))
+        assert page.evaluate("JSON.parse(localStorage.getItem('brick-label-studio.settings.v1')).brandLabel") is True
 
         assert not errors, errors
-        print('PASS: brand label in LBX + preview, Avery PDF logo, toggle off persists, no JS errors')
+        print('PASS: brand label in LBX + preview, Avery PDF logo, old opt-out migrated back on, no JS errors')
         browser.close()
 
 

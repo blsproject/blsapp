@@ -74,6 +74,7 @@ const MENU_ITEM =
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
 const COLOR_DEFAULT_MIGRATED_KEY = "brick-label-studio.color-default.v3";
+const BRAND_LABEL_MIGRATED_KEY = "brick-label-studio.brand-label-on.v1";
 /** The artwork ink default this build replaces (previous light-grey default). */
 const LEGACY_INK_DEFAULT = "#a0a5a9";
 
@@ -96,9 +97,19 @@ function loadSettings(): Settings {
         if (changed) localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
         localStorage.setItem(COLOR_DEFAULT_MIGRATED_KEY, "1");
       }
+      // The brand label toggle was removed; turn it back on once for anyone who
+      // switched it off while the toggle existed.
+      if (!localStorage.getItem(BRAND_LABEL_MIGRATED_KEY)) {
+        if (stored.brandLabel === false) {
+          stored.brandLabel = true;
+          localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
+        }
+        localStorage.setItem(BRAND_LABEL_MIGRATED_KEY, "1");
+      }
       return { ...DEFAULT_SETTINGS, ...stored };
     }
     localStorage.setItem(COLOR_DEFAULT_MIGRATED_KEY, "1");
+    localStorage.setItem(BRAND_LABEL_MIGRATED_KEY, "1");
   } catch {
     /* ignore */
   }
@@ -387,7 +398,7 @@ export default function App() {
   const [showAccount, setShowAccount] = useState(false);
   /** Swap in labels and preferences from the member's account or a saved set. */
   const applySaved = (s: Settings, q: QueueItem[]) => {
-    setSettings(s);
+    setSettings({ ...s, brandLabel: true });
     setQueue(q);
     setEditing(null);
     setPreviewUid(null);
@@ -512,7 +523,7 @@ export default function App() {
   };
 
   const uploadArtwork = async (file: File | undefined) => {
-    if (!file || uploading) return;
+    if (!file || uploading || !account.member) return;
     setUploading(true);
     try {
       const art = await processArtworkFile(file);
@@ -569,7 +580,7 @@ export default function App() {
   // Direct-thermal/P-touch output is single-ink: Color falls back to Line Art for display
   // without changing the stored preference, so returning to a sheet profile restores it.
   const displaySettings = useMemo<Settings>(
-    () => (isThermal && settings.style === "color" ? { ...settings, style: "line" } : settings),
+    () => (isThermal && settings.style === "color" ? { ...settings, style: "shaded" } : settings),
     [settings, isThermal],
   );
   const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }) as Settings);
@@ -623,10 +634,10 @@ export default function App() {
       if (cur.emphasis !== "number") patch.emphasis = v === "left" ? "name" : "size";
       return { ...s, ...patch } as unknown as Settings;
     });
-  /** Selecting a single-ink profile starts in Line Art; Shaded stays selectable afterwards. */
+  /** Single-ink profiles can't print Color, so they fall back to Shaded; Line Art stays as chosen. */
   const chooseOutput = (v: Output) => {
     setSettings((s) =>
-      s.output === v ? s : isThermalOutput(v) ? { ...s, output: v, style: "line" } : { ...s, output: v },
+      s.output === v ? s : isThermalOutput(v) && s.style === "color" ? { ...s, output: v, style: "shaded" } : { ...s, output: v },
     );
   };
   /** A tile choice puts the profile list back behind "More…". */
@@ -703,12 +714,13 @@ export default function App() {
         </div>
         {account.probed && !account.member && account.enabled && (
           <p className="mt-2 text-[12px] leading-snug text-zinc-500">
-            Free starter parts. <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in for the full catalog</button> of 80,000+ parts.
+            Free starter parts. <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a catalog of over 20,000(!) parts w/ images, the ability to upload your own artwork, and more.
           </p>
         )}
         {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only Parts With Artwork</label></div>}
       </div>
 
+      {account.member && (
       <section aria-labelledby="your-artwork-title" className="mb-4 mt-1 rounded-2xl border border-zinc-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
@@ -769,6 +781,7 @@ export default function App() {
           </ul>
         )}
       </section>
+      )}
 
       <div className="mb-3 mt-1 flex items-center justify-between gap-3">
         <p className="text-[13px] text-zinc-500">
@@ -1009,7 +1022,7 @@ export default function App() {
       </Field>
       {isThermal && (
         <p className="-mt-2 text-[11px] text-zinc-500">
-          {settings.output === "tape" ? "Brother P-touch labels" : "Direct-thermal labels"} print in one ink color, so Color is unavailable — labels start as Line Art, with Shaded still available.
+          {settings.output === "tape" ? "Brother P-touch labels" : "Direct-thermal labels"} print in one ink color, so Color is unavailable — Shaded and Line Art both print in that ink.
         </p>
       )}
       {!isThermal && (
@@ -1242,14 +1255,6 @@ export default function App() {
                 </p>
               </div>
             )}
-          </div>
-          <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Brick Label Studio Label" checked={settings.brandLabel ?? true} onChange={(v) => set("brandLabel", v)} />
-            <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
-              {(settings.brandLabel ?? true)
-                ? "Adds one small “Printed at BrickLabelStudio.com” label with our logo after your last label. Thanks for spreading the word!"
-                : "No brand label is added to your prints."}
-            </p>
           </div>
         </div>
       </Field>
@@ -1489,22 +1494,23 @@ export default function App() {
         <header className="sticky top-0 z-30 h-[88px] border-b border-zinc-200/80 bg-white/75 backdrop-blur-xl sm:h-[128px]">
           <div className="flex h-full items-center gap-3 px-4 sm:px-6">
             <h1 className="min-w-0 flex-1">
-              <img
-                src="/bls-logo.png"
-                alt="Brick Label Studio"
-                width={1280}
-                height={338}
-                className="h-auto max-h-[108px] w-full max-w-[420px] object-contain object-left"
-              />
+              <a href={HOME_URL} title="Brick Label Studio Home" className="block w-full max-w-[420px] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
+                <img
+                  src="/bls-logo.png"
+                  alt="Brick Label Studio"
+                  width={1280}
+                  height={338}
+                  className="h-auto max-h-[108px] w-full object-contain object-left"
+                />
+              </a>
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <a href={HOME_URL} aria-label="Home" title="Home" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
-                <House className="h-4 w-4" />
-                <span className="hidden xl:inline">Home</span>
+                <House className="h-[18px] w-[18px]" />
               </a>
-              <button type="button" onClick={() => setShowAbout(true)} aria-haspopup="dialog" aria-label="About" title="About" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+              <button type="button" onClick={() => setShowAbout(true)} aria-haspopup="dialog" aria-label="About This Project" title="About This Project" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <Info className="h-4 w-4" />
-                <span className="hidden xl:inline">About</span>
+                <span className="hidden lg:inline">About This Project</span>
               </button>
               <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Text Size" title="Text Size and Color" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <TextSizeIcon className="h-[18px] w-[18px]" />
@@ -1518,12 +1524,23 @@ export default function App() {
                     <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} aria-hidden />
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
-                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowAbout(true); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowAbout(true); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About This Project</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><TextSizeIcon className="h-4 w-4" /> Text Size</button>
                     </div>
                   </>
                 )}
               </div>
+              <button
+                type="button"
+                onClick={() => setShowDonate(true)}
+                aria-haspopup="dialog"
+                aria-label="Donate"
+                title="Support Brick Label Studio"
+                className={cn(HEADER_BTN, "bg-primary text-primary-foreground ring-primary shadow-sm hover:bg-primary hover:text-primary-foreground hover:brightness-110")}
+              >
+                <Coffee className="h-4 w-4" />
+                <span className="hidden sm:inline">Donate</span>
+              </button>
               {account.enabled &&
                 (account.member ? (
                   <button
@@ -1546,26 +1563,6 @@ export default function App() {
                     <span className="hidden sm:inline">Sign In</span>
                   </button>
                 ))}
-              <PreviewButton onClick={() => setShowPreview(true)} disabled={!queue.length} compact hideLabel />
-              <button
-                type="button"
-                onClick={exportPdf}
-                disabled={!queue.length || busy}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
-              >
-                <Download className="h-4 w-4" /> <span className="hidden sm:inline">{busy ? 'Preparing' : 'Export'}</span> {exportFormat}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowDonate(true)}
-                aria-haspopup="dialog"
-                aria-label="Donate"
-                title="Support Brick Label Studio"
-                className={cn(HEADER_BTN, "text-[#0b7ae6] ring-sky-200 hover:bg-sky-50 hover:text-[#0b7ae6]")}
-              >
-                <Coffee className="h-4 w-4" />
-                <span className="hidden sm:inline">Donate</span>
-              </button>
             </div>
           </div>
         </header>

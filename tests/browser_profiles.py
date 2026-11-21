@@ -1,5 +1,6 @@
 """Print profiles, true media preview, ink palettes and mobile tab pinning."""
 import os
+import re
 from playwright.sync_api import sync_playwright, expect
 from ui_helpers import auto_dismiss_thanks, select_profile, disable_brand_label
 
@@ -61,7 +62,7 @@ def main():
         page.get_by_role('radio',name='Line Art',exact=True).click()
         expect(page.get_by_label('Artwork Color Hex',exact=True)).to_have_value('#0055bf')
         with page.expect_download() as result:
-            page.get_by_role('button',name='Export PDF',exact=True).first.click()
+            page.get_by_role('button',name=re.compile(r'^Export PDF')).first.click()
         with open(result.value.path(),'rb') as f:
             pdf=f.read()
         assert b' RG' in pdf

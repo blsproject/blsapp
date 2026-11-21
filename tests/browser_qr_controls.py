@@ -1,6 +1,7 @@
 """Pinned preview, azure controls, thermal color rules, QR exports and border controls."""
 import struct
 import os
+import re
 import zipfile
 from playwright.sync_api import sync_playwright, expect
 from ui_helpers import auto_dismiss_thanks, select_profile
@@ -38,7 +39,7 @@ def main():
         page.get_by_role('radio',name='36 mm',exact=True).click()
         page.get_by_role('radiogroup',name='QR Code Placement').get_by_role('radio',name='Right',exact=True).click()
         with page.expect_download() as result:
-            page.get_by_role('button',name='Export LBX',exact=True).first.click()
+            page.get_by_role('button',name=re.compile(r'^Export LBX')).first.click()
         archive=zipfile.ZipFile(result.value.path())
         images=[name for name in archive.namelist() if name.lower().endswith('.bmp')]
         assert images, archive.namelist()
@@ -63,18 +64,20 @@ def main():
         page.get_by_role('radio',name='Color',exact=True).click()
         expect(page.get_by_label('Artwork Color Custom',exact=True)).to_be_visible()
         select_profile(page,'tape')
-        expect(page.get_by_role('radio',name='Line Art',exact=True)).to_be_checked()
+        expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
         expect(page.get_by_label('Artwork Color Custom',exact=True)).not_to_be_visible()
-        # The reset to Line Art sticks when leaving a single-ink profile, and the
-        # user can still choose Shaded (or Color) afterwards.
+        # The fallback to Shaded sticks when leaving a single-ink profile, and the
+        # user can still choose Line Art (or Color) afterwards.
         select_profile(page,'a4')
+        expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
+        page.get_by_role('radio',name='Line Art',exact=True).click()
         expect(page.get_by_role('radio',name='Line Art',exact=True)).to_be_checked()
         page.get_by_role('radio',name='Shaded',exact=True).click()
         expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
         page.get_by_role('radio',name='Color',exact=True).click()
         expect(page.get_by_role('radio',name='Color',exact=True)).to_be_checked()
         with page.expect_download() as result:
-            page.get_by_role('button',name='Export PDF',exact=True).first.click()
+            page.get_by_role('button',name=re.compile(r'^Export PDF')).first.click()
         with open(result.value.path(),'rb') as f:
             assert f.read(5)==b'%PDF-'
         page.reload()

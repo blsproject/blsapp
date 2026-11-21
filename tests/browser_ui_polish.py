@@ -40,7 +40,7 @@ def main():
         expect(page.get_by_role('heading', name='Customize Your Labels', exact=True)).to_be_visible()
         for name in ['Type', 'Part Number', 'Artwork', 'Border']:
             expect(page.get_by_role('switch', name=name, exact=True)).to_be_visible()
-        expect(page.get_by_role('radio', name='Line Art', exact=True)).to_be_checked()
+        expect(page.get_by_role('radio', name='Shaded', exact=True)).to_be_checked()
 
         values = profile_options(page)
         expected = {
