@@ -5,7 +5,11 @@ import {
   ChevronDown,
   Download,
   FileSearch,
-  Heart,
+  CircleUserRound,
+  Coffee,
+  House,
+  Menu,
+  Type,
   Info,
   Layers,
   Minus,
@@ -49,8 +53,7 @@ import { ColorField } from "@/components/ColorField";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
 import { useAccountSync } from "@/lib/useAccountSync";
-import minifigHead from "@/assets/minifig-head.svg";
-import { ACCESS_SCALE_LABELS, DONATE_URL, applyAccessScale, clearLocalData, loadAccessScale, pageReload, type AccessScale } from "@/lib/support";
+import { HOME_URL, applyAccessScale, clearLocalData, loadAccessScale, pageReload, type AccessScale } from "@/lib/support";
 import {
   ARTWORK_ACCEPT,
   addCustomArt,
@@ -60,8 +63,14 @@ import {
   processArtworkFile,
   removeCustomArt,
 } from "@/lib/custom-artwork";
-import { ThanksDialog } from "@/components/SupportDialogs";
+import { AboutDialog, DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
 import { signOut as endSession } from "@/lib/account";
+
+/** Shared look for the secondary header buttons (same size and type as Sign In). */
+const HEADER_BTN =
+  "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-base font-normal text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:px-3";
+const MENU_ITEM =
+  "flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[14px] font-medium text-zinc-700 hover:bg-zinc-50";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
@@ -422,6 +431,13 @@ export default function App() {
   const closeThanks = useCallback(() => setShowThanks(false), []);
   const [accessScale, setAccessScale] = useState<AccessScale>(loadAccessScale);
   useEffect(() => applyAccessScale(accessScale), [accessScale]);
+  const [showAbout, setShowAbout] = useState(false);
+  const [showDonate, setShowDonate] = useState(false);
+  const [showTextSize, setShowTextSize] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const closeAbout = useCallback(() => setShowAbout(false), []);
+  const closeDonate = useCallback(() => setShowDonate(false), []);
+  const closeTextSize = useCallback(() => setShowTextSize(false), []);
   // Uploaded artwork lives in a module-level library; bump to re-read it.
   const [, setArtVersion] = useState(0);
   const customArt = listCustomArt();
@@ -1237,18 +1253,6 @@ export default function App() {
         </div>
       </Field>
       {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
-      <Field label="Interface Text Size" aside={<span className="text-zinc-400">Accessibility</span>}>
-        <Seg<AccessScale>
-          ariaLabel="Interface Text Size"
-          value={accessScale}
-          onChange={setAccessScale}
-          className="[&>button]:px-1 [&>button]:text-[12px]"
-          options={ACCESS_SCALE_LABELS.map((label, i) => ({ value: i as AccessScale, label }))}
-        />
-        <p className="text-[11px] leading-relaxed text-zinc-500">
-          Enlarges this app's text and controls. Printed label text is unchanged — set it under Label Elements.
-        </p>
-      </Field>
       <div className="border-t border-zinc-200 pt-4">
         <button
           type="button"
@@ -1492,18 +1496,34 @@ export default function App() {
                 className="h-auto max-h-[108px] w-full max-w-[420px] object-contain object-left"
               />
             </h1>
-            <div className="ml-auto flex shrink-0 items-center gap-2">
-              <a
-                href={DONATE_URL}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Donate"
-                title="Support Brick Label Studio"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50 sm:px-3"
-              >
-                <Heart className="h-4 w-4 fill-current" />
-                <span className="hidden sm:inline">Donate</span>
+            <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <a href={HOME_URL} aria-label="Home" title="Home" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <House className="h-4 w-4" />
+                <span className="hidden xl:inline">Home</span>
               </a>
+              <button type="button" onClick={() => setShowAbout(true)} aria-haspopup="dialog" aria-label="About" title="About" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <Info className="h-4 w-4" />
+                <span className="hidden xl:inline">About</span>
+              </button>
+              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Text Size" title="Interface Text Size" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <Type className="h-4 w-4" />
+                <span className="hidden xl:inline">Text Size</span>
+              </button>
+              <div className="relative md:hidden">
+                <button type="button" onClick={() => setShowMenu((v) => !v)} aria-haspopup="menu" aria-expanded={showMenu} aria-label="Menu" className={HEADER_BTN}>
+                  <Menu className="h-4 w-4" />
+                </button>
+                {showMenu && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} aria-hidden />
+                    <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
+                      <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowAbout(true); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><Type className="h-4 w-4" /> Text Size</button>
+                    </div>
+                  </>
+                )}
+              </div>
               {account.enabled &&
                 (account.member ? (
                   <button
@@ -1520,10 +1540,9 @@ export default function App() {
                     type="button"
                     onClick={() => setShowAccount(true)}
                     aria-label="Sign In"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 sm:px-3"
+                    className={HEADER_BTN}
                   >
-                    {/* Minifig head 3626bp01, rendered from the catalog's LDraw geometry. */}
-                    <img src={minifigHead} alt="" width={20} height={20} className="h-5 w-5" />
+                    <CircleUserRound className="h-[18px] w-[18px]" />
                     <span className="hidden sm:inline">Sign In</span>
                   </button>
                 ))}
@@ -1535,6 +1554,17 @@ export default function App() {
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-[13px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
               >
                 <Download className="h-4 w-4" /> <span className="hidden sm:inline">{busy ? 'Preparing' : 'Export'}</span> {exportFormat}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowDonate(true)}
+                aria-haspopup="dialog"
+                aria-label="Donate"
+                title="Support Brick Label Studio"
+                className={cn(HEADER_BTN, "text-[#0b7ae6] ring-sky-200 hover:bg-sky-50 hover:text-[#0b7ae6]")}
+              >
+                <Coffee className="h-4 w-4" />
+                <span className="hidden sm:inline">Donate</span>
               </button>
             </div>
           </div>
@@ -1617,6 +1647,9 @@ export default function App() {
         totalLabels={totalLabels}
       />
       <ThanksDialog open={showThanks} onClose={closeThanks} />
+      <DonateDialog open={showDonate} onClose={closeDonate} />
+      <AboutDialog open={showAbout} onClose={closeAbout} />
+      <TextSizeDialog open={showTextSize} onClose={closeTextSize} value={accessScale} onChange={setAccessScale} />
       <AccountDialog
         open={showAccount}
         onClose={() => setShowAccount(false)}

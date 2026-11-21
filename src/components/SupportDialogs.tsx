@@ -1,17 +1,17 @@
-import { useEffect, useRef } from "react";
-import { Heart, X } from "lucide-react";
-import { DONATE_URL } from "@/lib/support";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Coffee, Info, Type, X } from "lucide-react";
+import { ACCESS_SCALE_LABELS, DONATE_URL, SUPPORT_EMAIL, type AccessScale } from "@/lib/support";
 
-/** Placeholder donation link styled as a primary call to action. */
+/** Medium azure call to action that opens Buy Me a Coffee in a new tab. */
 export function DonateButton({ label, className = "" }: { label: string; className?: string }) {
   return (
     <a
       href={DONATE_URL}
       target="_blank"
       rel="noreferrer"
-      className={`inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 text-[14px] font-semibold text-white shadow-sm transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 ${className}`}
+      className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#1f8fff] px-4 text-[18px] font-semibold text-white shadow-sm transition hover:bg-[#0b7ae6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f8fff] focus-visible:ring-offset-2 ${className}`}
     >
-      <Heart className="h-4 w-4 fill-current" /> {label}
+      <Coffee className="h-5 w-5" /> {label}
     </a>
   );
 }
@@ -19,20 +19,35 @@ export function DonateButton({ label, className = "" }: { label: string; classNa
 /** Tip jar card shown in the account dialog. */
 export function TipJar() {
   return (
-    <section aria-label="Tip Jar" className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5">
+    <section aria-label="Tip Jar" className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
       <p className="text-[13px] leading-relaxed text-zinc-700">
         Brick Label Studio is free to use—if it helped organize your collection, consider tossing a stud in the tip jar!
       </p>
-      <DonateButton label="Tip Jar" className="mt-3 h-9 w-full text-[13px]" />
+      <DonateButton label="Tip Jar" className="mt-3 h-10 w-full text-[16px]!" />
     </section>
   );
 }
 
-/** Shown after a successful export. */
-export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Shared centred modal: Escape / backdrop / close button dismiss, focus starts on close. */
+function Modal({
+  open,
+  onClose,
+  id,
+  icon,
+  title,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  id: string;
+  icon: ReactNode;
+  title: string;
+  children: ReactNode;
+}) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
+    const restore = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -41,7 +56,10 @@ export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => 
     };
     window.addEventListener("keydown", onKey);
     closeRef.current?.focus();
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      restore?.focus?.();
+    };
   }, [open, onClose]);
   if (!open) return null;
   return (
@@ -50,9 +68,9 @@ export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => 
       <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="thanks-title"
-        aria-describedby="thanks-body"
-        className="relative w-full max-w-sm rounded-t-2xl bg-white p-6 text-center shadow-2xl ring-1 ring-black/10 animate-in fade-in slide-in-from-bottom-2 duration-200 sm:rounded-2xl sm:zoom-in-95"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-body`}
+        className="relative max-h-[100dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-6 text-center shadow-2xl ring-1 ring-black/10 animate-in fade-in slide-in-from-bottom-2 duration-200 sm:rounded-2xl sm:zoom-in-95"
       >
         <button
           ref={closeRef}
@@ -63,26 +81,115 @@ export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => 
         >
           <X className="h-4 w-4" />
         </button>
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-2xl" aria-hidden>
-          ☕
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-[#1f8fff]" aria-hidden>
+          {icon}
         </div>
-        <h2 id="thanks-title" className="mt-3 text-[17px] font-semibold tracking-tight text-zinc-900">
-          Your labels are ready!
+        <h2 id={`${id}-title`} className="mt-3 text-[22px] font-bold tracking-tight text-zinc-900">
+          {title}
         </h2>
-        <p id="thanks-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">
-          Brick Label Studio is a free, independent tool. If it saved you time today, consider buying me a cocoa to support hosting and new features.
-        </p>
-        <div className="mt-5 flex flex-col gap-2">
-          <DonateButton label="Buy Me a Cocoa" />
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-10 rounded-xl text-[14px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800"
-          >
-            Maybe Later
-          </button>
-        </div>
+        {children}
       </div>
     </div>
+  );
+}
+
+const PITCH =
+  "Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. If it saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs and fund new features!";
+
+function DonateActions({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="mt-5 flex flex-col gap-2">
+      <DonateButton label="Buy Me a Coffee" />
+      <button
+        type="button"
+        onClick={onClose}
+        className="h-10 rounded-xl text-[15px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800"
+      >
+        Maybe Later
+      </button>
+    </div>
+  );
+}
+
+/** Shown after a successful export. */
+export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Modal open={open} onClose={onClose} id="thanks" icon={<Coffee className="h-6 w-6" />} title="Your labels are ready!">
+      <p id="thanks-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">{PITCH}</p>
+      <DonateActions onClose={onClose} />
+    </Modal>
+  );
+}
+
+/** Opened from the header Donate button. */
+export function DonateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Modal open={open} onClose={onClose} id="donate" icon={<Coffee className="h-6 w-6" />} title="Support Brick Label Studio">
+      <p id="donate-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">{PITCH}</p>
+      <DonateActions onClose={onClose} />
+    </Modal>
+  );
+}
+
+export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Modal open={open} onClose={onClose} id="about" icon={<Info className="h-6 w-6" />} title="About Brick Label Studio">
+      <p id="about-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">
+        Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. I'm open to feedback and suggestions which you can send to{" "}
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-[#0b7ae6] underline-offset-2 hover:underline">
+          {SUPPORT_EMAIL}
+        </a>
+        . If this free tool saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs and fund new features!
+      </p>
+      <DonateActions onClose={onClose} />
+    </Modal>
+  );
+}
+
+/** Accessibility: scales the app interface only, never label output. */
+export function TextSizeDialog({
+  open,
+  onClose,
+  value,
+  onChange,
+}: {
+  open: boolean;
+  onClose: () => void;
+  value: AccessScale;
+  onChange: (v: AccessScale) => void;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} id="text-size" icon={<Type className="h-6 w-6" />} title="Interface Text Size">
+      <p id="text-size-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">
+        Enlarges this app's text and controls. Printed label text is unchanged — set it under Label Elements.
+      </p>
+      <div role="radiogroup" aria-label="Interface Text Size" className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {ACCESS_SCALE_LABELS.map((label, i) => {
+          const checked = value === i;
+          return (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              onClick={() => onChange(i as AccessScale)}
+              className={`flex h-14 flex-col items-center justify-center rounded-xl border font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${
+                checked ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+              }`}
+            >
+              <span aria-hidden style={{ fontSize: `${13 + i * 2}px` }} className="leading-none">Aa</span>
+              <span className="mt-1 text-[11px] font-medium">{label}</span>
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        className="mt-5 h-10 w-full rounded-xl bg-zinc-100 text-[14px] font-semibold text-zinc-700 transition hover:bg-zinc-200"
+      >
+        Done
+      </button>
+    </Modal>
   );
 }

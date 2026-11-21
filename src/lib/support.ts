@@ -1,7 +1,8 @@
 // Donation links, reset-to-defaults and the accessibility UI scale.
 
-/** Placeholder payment link; replace with a real donation URL when ready. */
-export const DONATE_URL = "https://example.com/donate/brick-label-studio";
+export const DONATE_URL = "https://buymeacoffee.com/bricklabelstudio";
+export const HOME_URL = "https://bricklabelstudio.com";
+export const SUPPORT_EMAIL = "bricklabelstudio@gmail.com";
 
 const PREFIX = "brick-label-studio.";
 

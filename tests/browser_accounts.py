@@ -130,7 +130,9 @@ def main() -> None:
         dialog.get_by_role("button", name="Cancel").click()
 
         # Sign out keeps this device's labels; a cleared device restores them on sign-in.
-        dialog.get_by_role("button", name="Sign Out").click()
+        # Sign-out reloads the page to drop the member catalog.
+        with page.expect_navigation():
+            dialog.get_by_role("button", name="Sign Out").click()
         expect(page.get_by_role("button", name="Sign In", exact=True)).to_be_visible()
         assert page.request.get(f"{URL}/api/account/state").status == 401
         page.evaluate("localStorage.clear()")

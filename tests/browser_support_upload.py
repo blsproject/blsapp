@@ -13,8 +13,19 @@ from playwright.sync_api import expect, sync_playwright
 from ui_helpers import select_profile, disable_brand_label
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
-THANKS = ('Brick Label Studio is a free, independent tool. If it saved you time today, '
-          'consider buying me a cocoa to support hosting and new features.')
+THANKS = ('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. '
+          'If it saved you time organizing your collection today, consider buying me a coffee to help '
+          'cover hosting costs and fund new features!')
+ABOUT = ("I'm open to feedback and suggestions which you can send to bricklabelstudio@gmail.com.")
+DONATE_URL = 'https://buymeacoffee.com/bricklabelstudio'
+
+
+def set_text_size(page, name):
+    page.locator('header').get_by_role('button', name='Text Size', exact=True).click()
+    dialog = page.get_by_role('dialog', name='Interface Text Size')
+    dialog.get_by_role('radio', name=name, exact=True).click()
+    dialog.get_by_role('button', name='Done').click()
+    expect(dialog).to_have_count(0)
 
 
 def png(w: int, h: int) -> bytes:
@@ -60,18 +71,49 @@ def main():
         }""")
         assert order[0] >= 0 and order[0] < order[1] < order[2], order
 
-        # 2: donate link in header.
-        donate = page.locator('header a[aria-label="Donate"]')
-        expect(donate).to_be_visible()
-        assert donate.get_attribute('target') == '_blank'
+        # Header menu order: Home, About, Text Size ... Export, Donate last.
+        header = page.locator('header')
+        names = header.locator('a[aria-label], button[aria-label], button:has-text("Export")').evaluate_all(
+            "els => els.filter(e => e.offsetParent).map(e => e.getAttribute('aria-label') || e.textContent.trim())")
+        assert names[:3] == ['Home', 'About', 'Text Size'] and names[-1] == 'Donate', names
+        assert header.get_by_role('link', name='Home').get_attribute('href') == 'https://bricklabelstudio.com'
+        sizes = header.locator('a, button').evaluate_all(
+            "els => [...new Set(els.filter(e => e.offsetParent).map(e => getComputedStyle(e).fontSize))]")
+        assert sizes == ['16px'], header.locator('a, button').evaluate_all(
+            "els => els.filter(e => e.offsetParent).map(e => [e.outerHTML.slice(0, 120), getComputedStyle(e).fontSize])")
+        expect(header.locator('img[src*="minifig"]')).to_have_count(0)
+        # Sidebar no longer hosts the text-size control.
+        expect(page.locator('aside').get_by_role('radiogroup', name='Interface Text Size')).to_have_count(0)
+
+        # 2: Donate opens a modal with the Buy Me a Coffee link.
+        header.get_by_role('button', name='Donate').click()
+        dialog = page.get_by_role('dialog', name='Support Brick Label Studio')
+        expect(dialog).to_contain_text(THANKS)
+        link = dialog.get_by_role('link', name='Buy Me a Coffee')
+        assert link.get_attribute('href') == DONATE_URL and link.get_attribute('target') == '_blank'
+        assert dialog.get_by_role('button', name='Maybe Later').evaluate('e => parseFloat(getComputedStyle(e).fontSize)') < \
+            link.evaluate('e => parseFloat(getComputedStyle(e).fontSize)')
+        assert link.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(31, 143, 255)'
+        dialog.get_by_role('button', name='Maybe Later').click()
+        expect(dialog).to_have_count(0)
+
+        # About modal.
+        header.get_by_role('button', name='About').click()
+        dialog = page.get_by_role('dialog', name='About Brick Label Studio')
+        expect(dialog).to_contain_text(ABOUT)
+        assert dialog.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
+        assert dialog.get_by_role('link', name='Buy Me a Coffee').get_attribute('href') == DONATE_URL
+        page.screenshot(path=str(out / 'about.png'))
+        page.keyboard.press('Escape')
+        expect(dialog).to_have_count(0)
 
         # 7: interface text size zooms UI only and persists.
-        page.get_by_role('radiogroup', name='Interface Text Size').get_by_role('radio', name='Largest').click()
+        set_text_size(page, 'Largest')
         assert page.evaluate('document.documentElement.style.zoom') == '1.4'
         assert page.evaluate("localStorage.getItem('brick-label-studio.access-scale.v1')") == '3'
         page.reload()
         assert page.evaluate('document.documentElement.style.zoom') == '1.4'
-        page.get_by_role('radiogroup', name='Interface Text Size').get_by_role('radio', name='Default').click()
+        set_text_size(page, 'Default')
         assert page.evaluate('document.documentElement.style.zoom') == ''
 
         # 8: upload PNG and SVG artwork.
@@ -99,7 +141,8 @@ def main():
         dialog = page.get_by_role('dialog', name='Your labels are ready!')
         expect(dialog).to_be_visible()
         expect(dialog).to_contain_text(THANKS)
-        expect(dialog.get_by_role('link', name='Buy Me a Cocoa')).to_be_visible()
+        expect(dialog.get_by_role('link', name='Buy Me a Coffee')).to_be_visible()
+        assert dialog.get_by_role('heading').evaluate('e => parseFloat(getComputedStyle(e).fontSize)') >= 22
         page.keyboard.press('Escape')
         expect(dialog).to_have_count(0)
         assert (out / 'labels.lbx').stat().st_size > 1000
@@ -114,7 +157,7 @@ def main():
         page.get_by_role('button', name='Maybe Later').click()
 
         # Dialogs still fit the viewport at the largest interface size.
-        page.get_by_role('radiogroup', name='Interface Text Size').get_by_role('radio', name='Largest').click()
+        set_text_size(page, 'Largest')
         page.locator('aside').get_by_role('button', name='Export PDF').click()
         box = page.get_by_role('dialog', name='Your labels are ready!').bounding_box()
         assert box and box['y'] >= 0 and box['y'] + box['height'] <= 1000 * 1.0 + 1, box
