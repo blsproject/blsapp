@@ -172,11 +172,11 @@ export function TextSizeDialog({
       checked ? "border-primary bg-primary text-primary-foreground shadow-sm" : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
     }`;
   return (
-    <Modal open={open} onClose={onClose} id="text-size" icon={<SettingsIcon className="h-6 w-6" />} title="Interface Text & Accessibility Settings">
+    <Modal open={open} onClose={onClose} id="text-size" icon={<SettingsIcon className="h-6 w-6" />} title="Interface & Accessibility Settings">
       <p id="text-size-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">
         Changes the size and color of this app's text. Printed label text is unchanged — set it under Label Elements.
       </p>
-      <h3 className="mt-5 text-left text-[13px] font-semibold text-zinc-700">Size</h3>
+      <h3 className="mt-5 text-left text-[13px] font-semibold text-zinc-700">Text Size</h3>
       <div role="radiogroup" aria-label="Interface Text Size" className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {ACCESS_SCALE_LABELS.map((label, i) => {
           const checked = value === i;
@@ -195,7 +195,7 @@ export function TextSizeDialog({
           );
         })}
       </div>
-      <h3 className="mt-5 text-left text-[13px] font-semibold text-zinc-700">Color</h3>
+      <h3 className="mt-5 text-left text-[13px] font-semibold text-zinc-700">Text Color</h3>
       <div role="radiogroup" aria-label="Interface Text Color" className="mt-2 grid grid-cols-2 gap-2">
         {INK_OPTIONS.map(({ value: v, label, swatch }) => {
           const checked = ink === v;

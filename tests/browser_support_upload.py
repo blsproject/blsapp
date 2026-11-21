@@ -20,7 +20,7 @@ ABOUT = ("I'm open to feedback and suggestions which you can send to bricklabels
 DONATE_URL = 'https://buymeacoffee.com/bricklabelstudio'
 
 
-SETTINGS = 'Interface Text & Accessibility Settings'
+SETTINGS = 'Interface & Accessibility Settings'
 
 
 def set_text_size(page, name, group='Interface Text Size'):
@@ -151,6 +151,8 @@ def main():
         header.get_by_role('button', name=SETTINGS, exact=True).click()
         dialog = page.get_by_role('dialog', name=SETTINGS)
         expect(dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Black')).to_have_attribute('aria-checked', 'true')
+        assert dialog.locator('h3').all_inner_texts() == ['Text Size', 'Text Color'], dialog.locator('h3').all_inner_texts()
+        page.wait_for_timeout(600)
         page.screenshot(path=str(out / 'text-dialog.png'))
         dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Default', exact=True).click()
         dialog.get_by_role('button', name='Done').click()

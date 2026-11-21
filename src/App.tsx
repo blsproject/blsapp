@@ -1513,7 +1513,7 @@ export default function App() {
                 <Info className="h-4 w-4" />
                 <span className="hidden lg:inline">About This Project</span>
               </button>
-              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface Text & Accessibility Settings" title="Interface Text & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <SettingsIcon className="h-[18px] w-[18px]" />
               </button>
               <div className="relative md:hidden">
