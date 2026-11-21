@@ -715,7 +715,7 @@ export default function App() {
         </div>
         {account.probed && !account.member && account.enabled && (
           <p className="mt-2 text-[12px] leading-snug text-zinc-500">
-            Free starter parts. <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a catalog of over 20,000(!) parts w/ images, the ability to upload your own artwork, and more.
+            <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, and more.
           </p>
         )}
         {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only Parts With Artwork</label></div>}
