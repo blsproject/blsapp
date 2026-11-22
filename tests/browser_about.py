@@ -74,7 +74,7 @@ def main():
         expect(tip.locator('svg.lucide-hand-coins')).to_have_count(1)
         expect(tip.locator('svg.lucide-coffee')).to_have_count(0)
         hero = page.get_by_alt_text('Animated Brick Label Studio logo').bounding_box()['width']
-        assert hero >= 440, hero  # larger animation fills the desktop artwork column
+        assert abs(hero - 374) < 1, hero  # 15% smaller than the previous 440px width
         # Only the product name in the opening line is bold; the rest stays normal weight.
         assert int(LEDE(page).evaluate('e => getComputedStyle(e).fontWeight')) < 600
         strong = LEDE(page).locator('strong')

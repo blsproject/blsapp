@@ -140,14 +140,14 @@ export default function AboutPage() {
         className="mx-auto w-full max-w-3xl scroll-mt-16 px-5 pb-8 pt-10 focus-visible:outline-none sm:scroll-mt-20 sm:px-8 sm:pt-16"
       >
         <h1 className="sr-only">About This Project</h1>
-        <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-6")}>
+        <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-[minmax(0,1fr)_374px] lg:gap-6")}>
           <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
             <strong className="font-bold text-zinc-900">Brick Label Studio</strong> is a free, independent label generator built for LEGO® builders, collectors, and
             sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your
             collection.
           </p>
           {showArt && (
-            <figure className="w-full max-w-[440px] justify-self-center lg:justify-self-end">
+            <figure className="w-[85%] max-w-[374px] justify-self-center lg:w-full lg:justify-self-end">
               <img
                 src={ABOUT_IMAGE}
                 alt="Animated Brick Label Studio logo"
