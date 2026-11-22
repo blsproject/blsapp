@@ -63,6 +63,7 @@ def main():
         expect(tip.locator('svg.lucide-coffee')).to_have_count(0)
         hero = page.locator('img[src="/bls-about-logo.png"]').bounding_box()['width']
         assert hero >= 330, hero
+        assert int(LEDE(page).evaluate('e => getComputedStyle(e).fontWeight')) >= 700  # opening line is bold
         # Logo sits beside the opening line (same grid), above the Joe paragraph.
         intro = page.locator('main > div').first
         expect(intro).to_contain_text('batch-print clean storage labels for every bin in your collection.')
