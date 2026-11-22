@@ -101,6 +101,9 @@ def main():
         assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
         for link in page.locator('a[target="_blank"]').all():
             assert 'noopener' in link.get_attribute('rel')
+        footer_app = page.get_by_role('contentinfo').get_by_role('link', name='Brick Label Studio', exact=True)
+        assert footer_app.get_attribute('href') == '/'
+        expect(page.get_by_role('contentinfo').get_by_role('link', name='Label Studio', exact=True)).to_have_count(0)
         page.screenshot(path=str(out / 'desktop.png'), full_page=True)
         page.get_by_role('link', name='Back to Label Studio', exact=True).click()
         expect(page.get_by_role('heading', name='Customize Your Labels', exact=True)).to_be_visible()

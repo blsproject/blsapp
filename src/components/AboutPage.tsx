@@ -340,7 +340,7 @@ export default function AboutPage() {
           <p className="text-[13px] text-zinc-500">© 2026 Brick Label Studio</p>
           <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <a href="/" className={FOOTER_LINK}>
-              Label Studio
+              Brick Label Studio
             </a>
             <a href={HOME_URL} className={FOOTER_LINK}>
               Home
