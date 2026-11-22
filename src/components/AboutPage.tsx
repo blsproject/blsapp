@@ -15,7 +15,7 @@ import {
 /** The long-form project story. Standalone page: owns its header, article and footer. */
 
 // Local copy of the supplied artwork avoids third-party hotlink failures.
-const ABOUT_IMAGE = "/bls-about-animated.gif?v=92a02ea8a85a";
+const ABOUT_IMAGE = "/bls-animated-logo.gif";
 const JOE_IMAGE = "/bls-joe-labeler.png";
 
 const HEADER_BTN =
@@ -115,10 +115,10 @@ export default function AboutPage() {
             className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             <img
-              src="/bls-logo.png"
+              src="/bls-header-logo.png"
               alt="Brick Label Studio"
-              width={1280}
-              height={338}
+              width={909}
+              height={225}
               className="h-auto max-h-9 w-auto max-w-[210px] object-contain object-left sm:max-h-11 sm:max-w-[280px]"
             />
           </a>
@@ -151,8 +151,8 @@ export default function AboutPage() {
               <img
                 src={ABOUT_IMAGE}
                 alt="Animated Brick Label Studio logo"
-                width={410}
-                height={325}
+                width={422}
+                height={355}
                 decoding="async"
                 onError={() => setShowArt(false)}
                 className="h-auto w-full object-contain"

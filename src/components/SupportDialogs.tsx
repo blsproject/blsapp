@@ -142,10 +142,10 @@ export function SupportCopy({ paragraphClassName }: { paragraphClassName: string
 export function SupportArt({ desktopMax = "sm:max-w-[180px]" }: { desktopMax?: string }) {
   return (
     <img
-      src="/bls-donate-yellow.png"
+      src="/bls-donate-joe.png"
       alt="Illustration supporting the Studio Tip Jar"
-      width={313}
-      height={501}
+      width={316}
+      height={513}
       loading="lazy"
       className={`float-right mb-2 ml-4 mt-1 h-auto w-24 object-contain sm:col-start-2 sm:row-start-1 sm:float-none sm:m-0 sm:w-full sm:justify-self-center ${desktopMax}`}
     />

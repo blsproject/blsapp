@@ -99,15 +99,15 @@ def main():
         assert jb['width'] < logo_box['width'], (jb, logo_box)
         expect(page.get_by_text('snazzy Brother PT-D600')).to_have_count(1)
         art = page.get_by_alt_text('Animated Brick Label Studio logo')
-        expect(art).to_have_attribute('src', '/bls-about-animated.gif?v=92a02ea8a85a')
+        expect(art).to_have_attribute('src', '/bls-animated-logo.gif')
         expect(art).to_be_visible()
-        assert art.evaluate('e => e.complete && e.naturalWidth === 410')
+        assert art.evaluate('e => e.complete && e.naturalWidth === 422')
         assert tip.get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
         expect(page.get_by_text('Want a little more out of this service?')).to_have_count(1)
-        donation_art = page.locator('img[src="/bls-donate-yellow.png"]')
+        donation_art = page.locator('img[src="/bls-donate-joe.png"]')
         donation_art.scroll_into_view_if_needed()
         expect(donation_art).to_be_visible()
-        page.wait_for_function("document.querySelector('img[src=\"/bls-donate-yellow.png\"]').naturalWidth === 313")
+        page.wait_for_function("document.querySelector('img[src=\"/bls-donate-joe.png\"]').naturalWidth === 316")
         assert donation_art.bounding_box()['x'] > tip.bounding_box()['x'] + tip.bounding_box()['width']
         assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
         for link in page.locator('a[target="_blank"]').all():
@@ -136,7 +136,7 @@ def main():
             return {w: r.width, left: r.left, right: r.right, first: [first.left, first.right]}; }"""
         joe_m = page.evaluate(wrap, 'img[src="/bls-joe-labeler.png"]')
         assert joe_m['w'] <= 110 and joe_m['first'][0] >= joe_m['right'], joe_m  # text starts right of the photo
-        don_m = page.evaluate(wrap, 'img[src="/bls-donate-yellow.png"]')
+        don_m = page.evaluate(wrap, 'img[src="/bls-donate-joe.png"]')
         assert don_m['w'] <= 110 and don_m['first'][1] <= don_m['left'] + 1, don_m  # text ends left of the art
         page.goto(URL + '/about/')
         expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')

@@ -113,7 +113,7 @@ def main():
         assert link.bounding_box()['height'] >= 48
         expect(link.locator('svg.lucide-hand-coins')).to_have_count(1)
         expect(link.locator('svg.lucide-coffee')).to_have_count(0)
-        art = dialog.locator('img[src="/bls-donate-yellow.png"]')
+        art = dialog.locator('img[src="/bls-donate-joe.png"]')
         expect(art).to_be_visible()
         assert art.bounding_box()['x'] > link.bounding_box()['x'] + link.bounding_box()['width'] - 1
         page.keyboard.press('Escape')
