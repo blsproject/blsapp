@@ -86,6 +86,22 @@ def test_primitive_without_hi_res_variant_keeps_standard(tmp_path: Path) -> None
     assert renderer._resolve("custom.dat", PART) == "ldraw/p/custom.dat"
 
 
+def test_subfile_reference_inside_subfile_resolves_from_parts(tmp_path: Path) -> None:
+    # e.g. 1746.dat -> s\1746s01.dat -> s\1746s02.dat (the roof tiles). The nested
+    # ref means parts/s/, not parts/s/s/, and used to be silently dropped.
+    source = _source(
+        tmp_path,
+        {
+            **_part("1 16 0 0 0 1 0 0 0 1 0 0 0 1 s\\tests01.dat\n"),
+            "ldraw/parts/s/tests01.dat": "0 outer\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 s\\tests02.dat\n",
+            "ldraw/parts/s/tests02.dat": f"0 inner\n{QUAD}",
+        },
+    )
+    renderer = main.Renderer(source)
+    assert renderer._resolve("s\\tests02.dat", "ldraw/parts/s/tests01.dat") == "ldraw/parts/s/tests02.dat"
+    assert any(s["fill"] is not None for s in renderer.render(PART))
+
+
 def test_face_strokes_match_face_fill(tmp_path: Path) -> None:
     source = _source(tmp_path, _part(QUAD + TRIANGLE))
     shapes = main.Renderer(source).render(PART)
@@ -169,4 +185,3 @@ def test_hi_res_timeout_reserves_budget_for_retry(tmp_path: Path, monkeypatch: p
     assert not renderer.truncated
     assert renderer.hi_res is False
     assert deadlines[1] - deadlines[0] == pytest.approx(main.TIME_BUDGET / 2)
-

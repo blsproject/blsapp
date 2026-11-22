@@ -900,6 +900,10 @@ class Renderer:
         if "/" in ref:
             base_dir = member.rsplit("/", 1)[0]
             candidates.append(f"{base_dir}/{ref}")
+            # LDraw search paths are parts/ and p/, not the referencing file's
+            # folder: a subfile in parts/s/ that uses ``s\\x.dat`` means
+            # parts/s/x.dat, not parts/s/s/x.dat.
+            candidates.append(PARTS_PREFIX + ref)
             candidates.append(LDRAW_ROOT + ref.lstrip("/"))
             if ref.split("/", 1)[0] in {"8", "48"}:
                 candidates.append(PRIM_PREFIX + ref)
