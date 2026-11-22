@@ -55,7 +55,11 @@ def main():
         expect(art_).not_to_contain_text('actively working')
         assert page.get_by_role('link', name='LEGO Storage Guide').first.get_attribute('href') == 'https://brickarchitect.com/guide/'
         # The 'just to name a few' paragraph is first-line indented to line up with the bullet text.
-        assert page.get_by_text('...just to name a few!').evaluate('e => parseFloat(getComputedStyle(e).textIndent)') == 18
+        name_few = page.locator('em', has_text='...just to name a few!')
+        expect(name_few).to_have_count(1)
+        assert name_few.evaluate('e => getComputedStyle(e).fontStyle') == 'italic'
+        assert page.locator('p', has=name_few).evaluate('e => getComputedStyle(e).fontStyle') == 'normal'  # rest stays upright
+        assert page.locator('p', has=name_few).evaluate('e => parseFloat(getComputedStyle(e).textIndent)') == 18
         expect(art_.locator('em', has_text='very quickly')).to_have_count(1)
         expect(page.get_by_text('Support hosting and new features')).to_have_count(0)
         expect(page.get_by_text('Or make a direct donation')).to_have_count(0)
