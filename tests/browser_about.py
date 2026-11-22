@@ -82,10 +82,11 @@ def main():
         expect(art).to_be_visible()
         assert art.evaluate('e => e.complete && e.naturalWidth === 476')
         assert tip.get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
-        donation_art = page.locator('img[src="/bls-donate.png"]')
+        expect(page.get_by_text('Want a little more out of this service?')).to_have_count(1)
+        donation_art = page.locator('img[src="/bls-donate-yellow.png"]')
         donation_art.scroll_into_view_if_needed()
         expect(donation_art).to_be_visible()
-        page.wait_for_function("document.querySelector('img[src=\"/bls-donate.png\"]').naturalWidth === 342")
+        page.wait_for_function("document.querySelector('img[src=\"/bls-donate-yellow.png\"]').naturalWidth === 313")
         assert donation_art.bounding_box()['x'] > tip.bounding_box()['x'] + tip.bounding_box()['width']
         assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
         for link in page.locator('a[target="_blank"]').all():

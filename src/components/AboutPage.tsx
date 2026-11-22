@@ -245,7 +245,7 @@ export default function AboutPage() {
 
           <H2>Free Basic Membership</H2>
           <p className={P}>
-            Want a little more out of the site? I added a free basic membership you can sign up for with an email and a
+            Want a little more out of this service? I added a free basic membership you can sign up for with an email and a
             password that unlocks:
           </p>
           <Bullets
@@ -300,10 +300,10 @@ export default function AboutPage() {
           </a>
           </div>
           <img
-            src="/bls-donate.png"
+            src="/bls-donate-yellow.png"
             alt="Illustration supporting the Studio Tip Jar"
-            width={342}
-            height={549}
+            width={313}
+            height={501}
             loading="lazy"
             className="h-auto w-full max-w-[180px] justify-self-center object-contain"
           />
