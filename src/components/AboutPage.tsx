@@ -144,10 +144,9 @@ export default function AboutPage() {
           )}
         >
           <div>
-            <h1 className="text-[32px] font-semibold leading-[1.1] tracking-tight text-balance text-zinc-900 sm:text-[44px]">
-              About This Project
-            </h1>
-            <p className="mt-5 text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
+            {/* Visually removed; kept for screen readers and page structure. */}
+            <h1 className="sr-only">About This Project</h1>
+            <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
               Brick Label Studio is a free, independent tool built for builders, collectors, and sorters.
             </p>
           </div>

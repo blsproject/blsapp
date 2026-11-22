@@ -23,6 +23,9 @@ def main():
         expect(page).to_have_url(URL + '/about')
         expect(page).to_have_title('About This Project — Brick Label Studio')
         expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')
+        # Title is visually removed (screen-reader only); the lede leads the page.
+        assert page.get_by_role('heading', level=1).evaluate('e => e.getBoundingClientRect().width <= 1')
+        expect(page.get_by_text('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters.')).to_be_visible()
         for title in HEADINGS:
             expect(page.get_by_role('heading', name=title, exact=True)).to_have_count(1)
         expect(page.locator('article ol > li')).to_have_count(5)
