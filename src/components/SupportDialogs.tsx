@@ -26,9 +26,9 @@ export function TipJar() {
   return (
     <section aria-label="Tip Jar" className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
       <p className="text-[13px] leading-relaxed text-zinc-700">
-        Brick Label Studio is free to use—if it helped organize your collection, consider tossing a stud in the tip jar!
+        Brick Label Studio is free to use for the time being—if it helped organize your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!
       </p>
-      <DonateButton label="Tip Jar" className="mt-3 h-10 w-full text-[16px]!" />
+      <TipJarButton className="mt-3 w-full" />
     </section>
   );
 }
