@@ -15,7 +15,7 @@ import {
 /** The long-form project story. Standalone page: owns its header, article and footer. */
 
 // Local copy of the supplied artwork avoids third-party hotlink failures.
-const ABOUT_IMAGE = "/bls-about-animated.gif";
+const ABOUT_IMAGE = "/bls-about-animated.gif?v=92a02ea8a85a";
 const JOE_IMAGE = "/bls-joe-labeler.png";
 
 const HEADER_BTN =
