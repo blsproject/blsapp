@@ -43,10 +43,11 @@ def main():
             'print a quick test sheet on plain paper first',
             'Want to dial in the details?',
             'Adjust text size and flip placement',
-            'And much more!',
+            '...just to name a few! It’s borderline ridiculous how much you can customize here',
             'If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!',
         ]:
             expect(art_).to_contain_text(text)
+        expect(art_).not_to_contain_text('And much more!')
         expect(art_.locator('em', has_text='very quickly')).to_have_count(1)
         expect(page.get_by_text('Support hosting and new features')).to_have_count(0)
         expect(page.get_by_text('Or make a direct donation')).to_have_count(0)

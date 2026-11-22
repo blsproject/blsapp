@@ -237,11 +237,10 @@ export default function AboutPage() {
                 </A>{" "}
                 QR codes to scan and restock low bins in seconds
               </>,
-              "And much more!",
             ]}
           />
           <p className={P}>
-            It’s borderline ridiculous how much you can customize here—so jump in and play around with it.
+            ...just to name a few! It’s borderline ridiculous how much you can customize here—so jump in and play around with it.
           </p>
 
           <H2>Free Basic Membership</H2>
