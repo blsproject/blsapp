@@ -4,6 +4,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
+LEDE = lambda page: page.get_by_text('Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.')
 HEADINGS = [
     'How It Works', 'Fine-Tune Your Labels in Real Time', 'Free Basic Membership',
     'Send Me Your Feedback', 'Supporting this Project', 'Kudos & Acknowledgements',
@@ -25,7 +26,7 @@ def main():
         expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')
         # Title is visually removed (screen-reader only); the lede leads the page.
         assert page.get_by_role('heading', level=1).evaluate('e => e.getBoundingClientRect().width <= 1')
-        expect(page.get_by_text('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters.')).to_be_visible()
+        expect(LEDE(page)).to_be_visible()
         for title in HEADINGS:
             expect(page.get_by_role('heading', name=title, exact=True)).to_have_count(1)
         expect(page.locator('article ol > li')).to_have_count(5)
@@ -58,11 +59,16 @@ def main():
         assert y(fb) < y(mail) < y(ahead) < y(tip)
         assert tip.bounding_box()['height'] >= 48
         hero = page.locator('img[src="/bls-about-logo.png"]').bounding_box()['width']
-        assert hero >= 390, hero
-        intro = page.locator('article > div').first
-        expect(intro).to_contain_text('Hi, I’m Joe.')
+        assert hero >= 330, hero
+        # Logo sits beside the opening line (same grid), above the Joe paragraph.
+        intro = page.locator('main > div').first
+        expect(intro).to_contain_text('batch-print clean storage labels for every bin in your collection.')
         expect(intro.locator('img[src="/bls-about-logo.png"]')).to_have_count(1)
-        assert y(intro) > y(page.get_by_text('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters.'))
+        expect(intro).not_to_contain_text('Hi, I’m Joe.')
+        lede_box = LEDE(page).bounding_box()
+        logo_box = page.locator('img[src="/bls-about-logo.png"]').bounding_box()
+        assert logo_box['x'] >= lede_box['x'] + lede_box['width'] - 1, (lede_box, logo_box)
+        assert y(page.get_by_text('Hi, I’m Joe.')) > logo_box['y'] + logo_box['height'] - 1
         expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
         art = page.locator('img[src="/bls-about-logo.png"]')
         expect(art).to_be_visible()
