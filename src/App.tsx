@@ -6,7 +6,7 @@ import {
   Download,
   FileSearch,
   CircleUserRound,
-  Coffee,
+  HandCoins,
   House,
   Menu,
   Info,
@@ -1539,7 +1539,7 @@ export default function App() {
                 title="Support Brick Label Studio"
                 className={cn(HEADER_BTN, "bg-primary text-primary-foreground ring-primary shadow-sm hover:bg-primary hover:text-primary-foreground hover:brightness-110")}
               >
-                <Coffee className="h-4 w-4" />
+                <HandCoins className="h-4 w-4" />
                 <span className="hidden sm:inline">Donate</span>
               </button>
               {account.enabled &&

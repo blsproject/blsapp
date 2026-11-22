@@ -101,6 +101,7 @@ def main():
 
         # 2: Donate opens a modal mirroring the About page's "Help Support Brick Label Studio" section.
         header.get_by_role('button', name='Donate').click()
+        expect(header.get_by_role('button', name='Donate').locator('svg.lucide-hand-coins')).to_have_count(1)
         dialog = page.get_by_role('dialog', name='Help Support Brick Label Studio')
         expect(dialog).to_contain_text('I’d love to keep Brick Label Studio completely free—and for now, it is.')
         expect(dialog).to_contain_text('consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!')
