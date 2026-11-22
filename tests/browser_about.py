@@ -6,7 +6,7 @@ from playwright.sync_api import expect, sync_playwright
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 HEADINGS = [
     'How It Works', 'Fine-Tune Your Labels in Real Time', 'Free Basic Membership',
-    'Send Me Your Feedback', 'Looking Ahead & Supporting this Project', 'Kudos & Acknowledgements',
+    'Send Me Your Feedback', 'Supporting this Project', 'Kudos & Acknowledgements',
 ]
 
 
@@ -53,7 +53,7 @@ def main():
         y = lambda loc: loc.bounding_box()['y']
         fb = page.get_by_role('heading', name='Send Me Your Feedback')
         mail = page.get_by_role('link', name='bricklabelstudio@gmail.com')
-        ahead = page.get_by_role('heading', name='Looking Ahead & Supporting this Project')
+        ahead = page.get_by_role('heading', name='Supporting this Project')
         tip = page.get_by_role('link', name='Studio Tip Jar')
         assert y(fb) < y(mail) < y(ahead) < y(tip)
         assert tip.bounding_box()['height'] >= 48

@@ -254,7 +254,7 @@ export default function AboutPage() {
 
           <section aria-labelledby="looking-ahead" className="mt-12 grid items-center gap-6 sm:mt-14 sm:grid-cols-[1fr_180px] sm:gap-8">
           <div>
-          <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Looking Ahead &amp; Supporting this Project</h2>
+          <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Supporting this Project</h2>
           <p className={P}>
             I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
             servers cost money, and as the site grows, I can see those costs adding up{" "}
