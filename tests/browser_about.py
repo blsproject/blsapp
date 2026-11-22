@@ -58,7 +58,11 @@ def main():
         assert y(fb) < y(mail) < y(ahead) < y(tip)
         assert tip.bounding_box()['height'] >= 48
         hero = page.locator('img[src="/bls-about-logo.png"]').bounding_box()['width']
-        assert hero >= 320, hero
+        assert hero >= 390, hero
+        intro = page.locator('article > div').first
+        expect(intro).to_contain_text('Hi, I’m Joe.')
+        expect(intro.locator('img[src="/bls-about-logo.png"]')).to_have_count(1)
+        assert y(intro) > y(page.get_by_text('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters.'))
         expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
         art = page.locator('img[src="/bls-about-logo.png"]')
         expect(art).to_be_visible()
