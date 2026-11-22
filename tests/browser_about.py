@@ -58,6 +58,8 @@ def main():
         tip = page.get_by_role('link', name='Studio Tip Jar')
         assert y(fb) < y(mail) < y(ahead) < y(tip)
         assert tip.bounding_box()['height'] >= 48
+        expect(tip.locator('svg.lucide-hand-coins')).to_have_count(1)
+        expect(tip.locator('svg.lucide-coffee')).to_have_count(0)
         hero = page.locator('img[src="/bls-about-logo.png"]').bounding_box()['width']
         assert hero >= 330, hero
         # Logo sits beside the opening line (same grid), above the Joe paragraph.

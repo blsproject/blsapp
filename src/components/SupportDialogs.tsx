@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Coffee, Info, Settings as SettingsIcon, X } from "lucide-react";
+import { Coffee, HandCoins, Info, Settings as SettingsIcon, X } from "lucide-react";
 import { ACCESS_SCALE_LABELS, DONATE_URL, SUPPORT_EMAIL, type AccessScale, type UiInk } from "@/lib/support";
 
 const INK_OPTIONS: { value: UiInk; label: string; swatch: [string, string] }[] = [
@@ -111,7 +111,7 @@ export function TipJarButton({ className = "" }: { className?: string }) {
       rel="noopener noreferrer"
       className={`inline-flex h-12 items-center justify-center gap-2.5 rounded-xl bg-primary px-6 text-[16px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 ${className}`}
     >
-      <Coffee aria-hidden className="h-5 w-5" />
+      <HandCoins aria-hidden className="h-5 w-5" />
       Studio Tip Jar
       <span className="sr-only"> (opens in a new tab)</span>
     </a>
