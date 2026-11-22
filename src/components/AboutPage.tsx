@@ -220,7 +220,7 @@ export default function AboutPage() {
             It’s borderline ridiculous how much you can customize here—so jump in and play around with it.
           </p>
 
-          <H2>Free Accounts</H2>
+          <H2>Free Basic Membership</H2>
           <p className={P}>
             Want a little more out of the site? I added a free basic membership you can sign up for with an email and a
             password that unlocks:
@@ -256,12 +256,11 @@ export default function AboutPage() {
           <p className={P}>
             I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
             servers cost money, and as the site grows, I can see those costs adding up{" "}
-            <em className="font-semibold italic text-zinc-900">very quickly</em>. Please consider tossing a few bucks in
-            the tip jar to help keep the servers running.
+            <em className="font-semibold italic text-zinc-900">very quickly</em>.
           </p>
           <p className={P}>
-            If this tool saves you time organizing your collection, please tell a friend, and consider buying me a coffee
-            (or dropping a direct donation) to help cover hosting costs and fund new features!
+            If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few
+            bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!
           </p>
 
           <a

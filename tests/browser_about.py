@@ -5,7 +5,7 @@ from playwright.sync_api import expect, sync_playwright
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 HEADINGS = [
-    'How It Works', 'Fine-Tune Your Labels in Real Time', 'Free Accounts',
+    'How It Works', 'Fine-Tune Your Labels in Real Time', 'Free Basic Membership',
     'Send Me Your Feedback', 'Looking Ahead & Supporting this Project', 'Kudos & Acknowledgements',
 ]
 
@@ -43,7 +43,7 @@ def main():
             'Want to dial in the details?',
             'Adjust text size and flip placement',
             'And much more!',
-            'Please consider tossing a few bucks in the tip jar to help keep the servers running.',
+            'If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!',
         ]:
             expect(art_).to_contain_text(text)
         expect(art_.locator('em', has_text='very quickly')).to_have_count(1)
