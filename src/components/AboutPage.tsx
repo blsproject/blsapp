@@ -326,7 +326,7 @@ export default function AboutPage() {
               </Lead>{" "}
               Thousands of part drawings that also saved me a ton of time. As mentioned, some of the artwork can look a
               little janky—if you run into one, try switching the artwork style under Customize from Line Art to Shaded
-              or Color to see if it improves clarity on your prints. I’m actively working on cleaning these up!
+              or Color to see if it improves clarity on your prints. This is a work in progress.
             </li>
           </ul>
 
