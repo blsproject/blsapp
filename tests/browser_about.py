@@ -71,9 +71,9 @@ def main():
         assert y(page.get_by_text('Hi, I’m Joe —')) > logo_box['y'] + logo_box['height'] - 1
         expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
         # Joe's photo: smaller than the logo, to the left of his paragraph.
-        joe = page.locator('img[src="/bls-joe.png"]')
+        joe = page.locator('img[src="/bls-joe-labeler.png"]')
         expect(joe).to_be_visible()
-        assert joe.evaluate('e => e.complete && e.naturalWidth === 332')
+        assert joe.evaluate('e => e.complete && e.naturalWidth === 424')
         jb, pb = joe.bounding_box(), page.get_by_text('Hi, I’m Joe —').bounding_box()
         assert jb['x'] + jb['width'] <= pb['x'] + 1, (jb, pb)
         assert jb['width'] < logo_box['width'], (jb, logo_box)
