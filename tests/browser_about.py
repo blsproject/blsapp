@@ -54,7 +54,7 @@ def main():
         fb = page.get_by_role('heading', name='Send Me Your Feedback')
         mail = page.get_by_role('link', name='bricklabelstudio@gmail.com')
         ahead = page.get_by_role('heading', name='Looking Ahead & Supporting this Project')
-        tip = page.get_by_role('link', name='Support the Studio / Send a Tip')
+        tip = page.get_by_role('link', name='Studio Tip Jar')
         assert y(fb) < y(mail) < y(ahead) < y(tip)
         assert tip.bounding_box()['height'] >= 48
         hero = page.locator('img[src="/bls-about-logo.png"]').bounding_box()['width']
@@ -67,7 +67,12 @@ def main():
         art = page.locator('img[src="/bls-about-logo.png"]')
         expect(art).to_be_visible()
         assert art.evaluate('e => e.complete && e.naturalWidth === 476')
-        assert page.get_by_role('link', name='Support the Studio / Send a Tip').get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
+        assert tip.get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
+        donation_art = page.locator('img[src="/bls-donate.png"]')
+        donation_art.scroll_into_view_if_needed()
+        expect(donation_art).to_be_visible()
+        page.wait_for_function("document.querySelector('img[src=\"/bls-donate.png\"]').naturalWidth === 342")
+        assert donation_art.bounding_box()['x'] > tip.bounding_box()['x'] + tip.bounding_box()['width']
         assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
         for link in page.locator('a[target="_blank"]').all():
             assert 'noopener' in link.get_attribute('rel')

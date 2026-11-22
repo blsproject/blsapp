@@ -252,7 +252,9 @@ export default function AboutPage() {
             . Thanks for stopping by and giving it a spin!
           </p>
 
-          <H2>Looking Ahead &amp; Supporting this Project</H2>
+          <section aria-labelledby="looking-ahead" className="mt-12 grid items-center gap-6 sm:mt-14 sm:grid-cols-[1fr_180px] sm:gap-8">
+          <div>
+          <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Looking Ahead &amp; Supporting this Project</h2>
           <p className={P}>
             I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
             servers cost money, and as the site grows, I can see those costs adding up{" "}
@@ -270,9 +272,19 @@ export default function AboutPage() {
             className="mt-6 inline-flex h-12 items-center justify-center gap-2.5 rounded-xl bg-primary px-6 text-[16px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2"
           >
             <Coffee aria-hidden className="h-5 w-5" />
-            Support the Studio / Send a Tip
+            Studio Tip Jar
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
+          </div>
+          <img
+            src="/bls-donate.png"
+            alt="Illustration supporting the Studio Tip Jar"
+            width={342}
+            height={549}
+            loading="lazy"
+            className="h-auto w-full max-w-[180px] justify-self-center object-contain"
+          />
+          </section>
 
           <H2>Kudos &amp; Acknowledgements</H2>
           <ul className="mt-4 space-y-4">

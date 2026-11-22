@@ -116,7 +116,7 @@ def main():
         expect(page).to_have_url(re.compile(r'/about$'))
         expect(page.get_by_role('heading', name='How It Works', exact=True)).to_be_visible()
         assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'
-        assert page.get_by_role('link', name='Support the Studio / Send a Tip').get_attribute('href') == DONATE_URL
+        assert page.get_by_role('link', name='Studio Tip Jar').get_attribute('href') == DONATE_URL
         page.screenshot(path=str(out / 'about.png'))
         page.get_by_role('link', name='Back to Label Studio', exact=True).click()
         expect(header.get_by_role('button', name=SETTINGS, exact=True)).to_be_visible()
