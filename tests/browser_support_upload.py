@@ -99,16 +99,20 @@ def main():
         expect(page.locator('[data-testid="artwork-upload-input"]')).to_have_count(0)
         expect(page.get_by_text('Sign in for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, and more.')).to_be_visible()
 
-        # 2: Donate opens a modal with the Buy Me a Coffee link.
+        # 2: Donate opens a modal mirroring the About page's "Supporting this Project" section.
         header.get_by_role('button', name='Donate').click()
-        dialog = page.get_by_role('dialog', name='Support Brick Label Studio')
-        expect(dialog).to_contain_text(THANKS)
-        link = dialog.get_by_role('link', name='Buy Me a Coffee')
+        dialog = page.get_by_role('dialog', name='Supporting this Project')
+        expect(dialog).to_contain_text('I’d love to keep Brick Label Studio completely free—and for now, it is.')
+        expect(dialog).to_contain_text('consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!')
+        expect(dialog.locator('em', has_text='very quickly')).to_have_count(1)
+        link = dialog.get_by_role('link', name='Studio Tip Jar')
         assert link.get_attribute('href') == DONATE_URL and link.get_attribute('target') == '_blank'
-        assert dialog.get_by_role('button', name='Maybe Later').evaluate('e => parseFloat(getComputedStyle(e).fontSize)') < \
-            link.evaluate('e => parseFloat(getComputedStyle(e).fontSize)')
-        assert link.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(31, 143, 255)'
-        dialog.get_by_role('button', name='Maybe Later').click()
+        page.wait_for_timeout(600)  # let the open animation settle before measuring
+        assert link.bounding_box()['height'] >= 48
+        art = dialog.locator('img[src="/bls-donate-yellow.png"]')
+        expect(art).to_be_visible()
+        assert art.bounding_box()['x'] > link.bounding_box()['x'] + link.bounding_box()['width'] - 1
+        page.keyboard.press('Escape')
         expect(dialog).to_have_count(0)
 
         # About is a dedicated page; navigation back preserves local labels.

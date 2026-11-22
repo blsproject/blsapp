@@ -41,6 +41,7 @@ function Modal({
   icon,
   title,
   children,
+  widthClass = "max-w-md",
 }: {
   open: boolean;
   onClose: () => void;
@@ -48,6 +49,7 @@ function Modal({
   icon: ReactNode;
   title: string;
   children: ReactNode;
+  widthClass?: string;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -75,7 +77,7 @@ function Modal({
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-body`}
-        className="relative max-h-[100dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-6 text-center shadow-2xl ring-1 ring-black/10 animate-in fade-in slide-in-from-bottom-2 duration-200 sm:rounded-2xl sm:zoom-in-95"
+        className={`relative max-h-[100dvh] w-full ${widthClass} overflow-y-auto rounded-t-2xl bg-white p-6 text-center shadow-2xl ring-1 ring-black/10 animate-in fade-in slide-in-from-bottom-2 duration-200 sm:rounded-2xl sm:zoom-in-95`}
       >
         <button
           ref={closeRef}
@@ -95,6 +97,53 @@ function Modal({
         {children}
       </div>
     </div>
+  );
+}
+
+/** Tip jar call to action shared by the About page and the Donate dialog. */
+export function TipJarButton({ className = "" }: { className?: string }) {
+  return (
+    <a
+      href={DONATE_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`inline-flex h-12 items-center justify-center gap-2.5 rounded-xl bg-primary px-6 text-[16px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 ${className}`}
+    >
+      <Coffee aria-hidden className="h-5 w-5" />
+      Studio Tip Jar
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
+/** The two "Supporting this Project" paragraphs, shared so they never drift apart. */
+export function SupportCopy({ paragraphClassName }: { paragraphClassName: string }) {
+  return (
+    <>
+      <p className={paragraphClassName}>
+        I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
+        servers cost money, and as the site grows, I can see those costs adding up{" "}
+        <em className="font-semibold italic text-zinc-900">very quickly</em>.
+      </p>
+      <p className={paragraphClassName}>
+        If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks
+        in the tip jar to help keep the servers running, cover hosting costs and fund new features!
+      </p>
+    </>
+  );
+}
+
+/** Donation illustration shared by the About page and the Donate dialog. */
+export function SupportArt({ className = "" }: { className?: string }) {
+  return (
+    <img
+      src="/bls-donate-yellow.png"
+      alt="Illustration supporting the Studio Tip Jar"
+      width={313}
+      height={501}
+      loading="lazy"
+      className={`h-auto w-full justify-self-center object-contain ${className}`}
+    />
   );
 }
 
@@ -126,12 +175,24 @@ export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => 
   );
 }
 
-/** Opened from the header Donate button. */
+/** Opened from the header Donate button. Mirrors the "Supporting this Project" section of the About page. */
 export function DonateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <Modal open={open} onClose={onClose} id="donate" icon={<Coffee className="h-6 w-6" />} title="Support Brick Label Studio">
-      <p id="donate-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">{PITCH}</p>
-      <DonateActions onClose={onClose} />
+    <Modal
+      open={open}
+      onClose={onClose}
+      id="donate"
+      icon={<Coffee className="h-6 w-6" />}
+      title="Supporting this Project"
+      widthClass="max-w-xl"
+    >
+      <div id="donate-body" className="mt-4 grid items-center gap-5 text-left sm:grid-cols-[1fr_150px] sm:gap-6">
+        <div>
+          <SupportCopy paragraphClassName="mt-3 text-[15px] leading-[1.65] text-zinc-700 first:mt-0" />
+          <TipJarButton className="mt-5" />
+        </div>
+        <SupportArt className="max-w-[150px]" />
+      </div>
     </Modal>
   );
 }
