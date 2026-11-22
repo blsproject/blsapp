@@ -73,7 +73,7 @@ def main():
         assert tip.bounding_box()['height'] >= 48
         expect(tip.locator('svg.lucide-hand-coins')).to_have_count(1)
         expect(tip.locator('svg.lucide-coffee')).to_have_count(0)
-        hero = page.locator('img[src="/bls-about-logo.png"]').bounding_box()['width']
+        hero = page.locator('img[src="/bls-about-animated.gif"]').bounding_box()['width']
         assert hero >= 330, hero
         # Only the product name in the opening line is bold; the rest stays normal weight.
         assert int(LEDE(page).evaluate('e => getComputedStyle(e).fontWeight')) < 600
@@ -83,10 +83,10 @@ def main():
         # Logo sits beside the opening line (same grid), above the Joe paragraph.
         intro = page.locator('main > div').first
         expect(intro).to_contain_text('batch-print clean storage labels for every bin in your collection.')
-        expect(intro.locator('img[src="/bls-about-logo.png"]')).to_have_count(1)
+        expect(intro.locator('img[src="/bls-about-animated.gif"]')).to_have_count(1)
         expect(intro).not_to_contain_text('Hi, I’m Joe — a fellow builder and collector in the beautiful Finger Lakes region in upstate NY.')
         lede_box = LEDE(page).bounding_box()
-        logo_box = page.locator('img[src="/bls-about-logo.png"]').bounding_box()
+        logo_box = page.locator('img[src="/bls-about-animated.gif"]').bounding_box()
         assert logo_box['x'] >= lede_box['x'] + lede_box['width'] - 1, (lede_box, logo_box)
         assert y(page.get_by_text('Hi, I’m Joe —')) > logo_box['y'] + logo_box['height'] - 1
         expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
@@ -98,9 +98,9 @@ def main():
         assert jb['x'] + jb['width'] <= pb['x'] + 1, (jb, pb)
         assert jb['width'] < logo_box['width'], (jb, logo_box)
         expect(page.get_by_text('snazzy Brother PT-D600')).to_have_count(1)
-        art = page.locator('img[src="/bls-about-logo.png"]')
+        art = page.locator('img[src="/bls-about-animated.gif"]')
         expect(art).to_be_visible()
-        assert art.evaluate('e => e.complete && e.naturalWidth === 476')
+        assert art.evaluate('e => e.complete && e.naturalWidth === 640')
         assert tip.get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
         expect(page.get_by_text('Want a little more out of this service?')).to_have_count(1)
         donation_art = page.locator('img[src="/bls-donate-yellow.png"]')
