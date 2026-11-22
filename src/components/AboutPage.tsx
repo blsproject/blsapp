@@ -239,7 +239,7 @@ export default function AboutPage() {
               </>,
             ]}
           />
-          <p className={P}>
+          <p className={cn(P, "indent-[18px]")}>
             ...just to name a few! It’s borderline ridiculous how much you can customize here—so jump in and play around with it.
           </p>
 
