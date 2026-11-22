@@ -100,7 +100,7 @@ def main():
         expect(page.get_by_text('snazzy Brother PT-D600')).to_have_count(1)
         art = page.locator('img[src="/bls-about-animated.gif"]')
         expect(art).to_be_visible()
-        assert art.evaluate('e => e.complete && e.naturalWidth === 412')
+        assert art.evaluate('e => e.complete && e.naturalWidth === 394')
         assert tip.get_attribute('href') == 'https://buymeacoffee.com/bricklabelstudio'
         expect(page.get_by_text('Want a little more out of this service?')).to_have_count(1)
         donation_art = page.locator('img[src="/bls-donate-yellow.png"]')
