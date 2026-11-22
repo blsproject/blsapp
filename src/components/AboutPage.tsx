@@ -141,8 +141,8 @@ export default function AboutPage() {
       >
         <h1 className="sr-only">About This Project</h1>
         <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-2")}>
-          <p className="text-[18px] font-bold leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
-            Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and
+          <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
+            <strong className="font-bold text-zinc-900">Brick Label Studio</strong> is a free, independent label generator built for LEGO® builders, collectors, and
             sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your
             collection.
           </p>
