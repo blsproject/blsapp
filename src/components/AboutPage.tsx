@@ -301,8 +301,12 @@ export default function AboutPage() {
               </Lead>{" "}
               Tom Alphin’s LEGO Parts Guide and the Legacy Edition label project were a huge inspiration! If a label
               here is missing or looks a little janky, you’ll probably find a great one over there—and be sure to check
-              out the legendary LEGO Storage Guide too, a must-read packed with ideas whether you’re starting a sorting
-              project from scratch or leveling up your current setup.
+              out the legendary{" "}
+              <A href="https://brickarchitect.com/guide/" external>
+                LEGO Storage Guide
+              </A>{" "}
+              too, a must-read packed with ideas whether you’re starting a sorting project from scratch or leveling up
+              your current setup.
             </li>
             <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
               <Lead>
