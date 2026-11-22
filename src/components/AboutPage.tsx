@@ -162,12 +162,8 @@ export default function AboutPage() {
         </div>
 
         <article>
-          <div
-            className={cn(
-              "mt-8 grid items-center gap-6 sm:gap-8",
-              showJoe && "grid-cols-[120px_1fr] sm:grid-cols-[170px_1fr]",
-            )}
-          >
+          {/* Phones: small photo floats left and the text wraps around it. sm+: photo column beside the text. */}
+          <div className={cn("mt-8 flow-root sm:grid sm:items-center sm:gap-8", showJoe && "sm:grid-cols-[170px_1fr]")}>
             {showJoe && (
               <img
                 src={JOE_IMAGE}
@@ -176,7 +172,7 @@ export default function AboutPage() {
                 height={573}
                 decoding="async"
                 onError={() => setShowJoe(false)}
-                className="h-auto w-full object-contain"
+                className="float-left mb-2 mr-4 mt-1 h-auto w-24 object-contain sm:float-none sm:m-0 sm:w-full"
               />
             )}
             <p className="text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
@@ -275,14 +271,14 @@ export default function AboutPage() {
             . Thanks for stopping by and giving it a spin!
           </p>
 
-          <section aria-labelledby="looking-ahead" className="mt-12 grid items-center gap-6 sm:mt-14 sm:grid-cols-[1fr_180px] sm:gap-8">
-          <div>
+          <section aria-labelledby="looking-ahead" className="mt-12 flow-root sm:mt-14 sm:grid sm:grid-cols-[1fr_180px] sm:items-center sm:gap-8">
+          <SupportArt />
+          <div className="sm:col-start-1 sm:row-start-1">
           <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Help Support Brick Label Studio</h2>
           <SupportCopy paragraphClassName={P} />
 
           <TipJarButton className="mt-6" />
           </div>
-          <SupportArt className="max-w-[180px]" />
           </section>
 
           <H2>Kudos &amp; Acknowledgements</H2>

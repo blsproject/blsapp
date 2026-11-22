@@ -135,8 +135,11 @@ export function SupportCopy({ paragraphClassName }: { paragraphClassName: string
   );
 }
 
-/** Donation illustration shared by the About page and the Donate dialog. */
-export function SupportArt({ className = "" }: { className?: string }) {
+/**
+ * Donation illustration shared by the About page and the Donate dialog. Place it first inside a `flow-root`
+ * container: on phones it floats right (text wraps around it); on sm+ it takes the right grid column.
+ */
+export function SupportArt({ desktopMax = "sm:max-w-[180px]" }: { desktopMax?: string }) {
   return (
     <img
       src="/bls-donate-yellow.png"
@@ -144,7 +147,7 @@ export function SupportArt({ className = "" }: { className?: string }) {
       width={313}
       height={501}
       loading="lazy"
-      className={`h-auto w-full justify-self-center object-contain ${className}`}
+      className={`float-right mb-2 ml-4 mt-1 h-auto w-24 object-contain sm:col-start-2 sm:row-start-1 sm:float-none sm:m-0 sm:w-full sm:justify-self-center ${desktopMax}`}
     />
   );
 }
@@ -187,12 +190,12 @@ export function DonateDialog({ open, onClose }: { open: boolean; onClose: () => 
       title="Help Support Brick Label Studio"
       widthClass="max-w-xl"
     >
-      <div id="donate-body" className="mt-4 grid items-center gap-5 text-left sm:grid-cols-[1fr_150px] sm:gap-6">
-        <div>
+      <div id="donate-body" className="mt-4 flow-root text-left sm:grid sm:grid-cols-[1fr_150px] sm:items-center sm:gap-6">
+        <SupportArt desktopMax="sm:max-w-[150px]" />
+        <div className="sm:col-start-1 sm:row-start-1">
           <SupportCopy paragraphClassName="mt-3 text-[15px] leading-[1.65] text-zinc-700 first:mt-0" />
           <TipJarButton className="mt-5" />
         </div>
-        <SupportArt className="max-w-[150px]" />
       </div>
     </Modal>
   );

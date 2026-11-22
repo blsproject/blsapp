@@ -113,6 +113,17 @@ def main():
         for width in [320, 375, 768, 1440]:
             page.set_viewport_size({'width': width, 'height': 900})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), width
+        # Phones: the Joe photo and donation art are small and the paragraph text wraps beside them.
+        page.set_viewport_size({'width': 375, 'height': 812})
+        wrap = """(sel) => { const img = document.querySelector(sel); const r = img.getBoundingClientRect();
+            const sib = img.nextElementSibling; const p = sib.tagName === 'P' ? sib : sib.querySelector('p');
+            const range = document.createRange(); range.selectNodeContents(p);
+            const first = range.getClientRects()[0];
+            return {w: r.width, left: r.left, right: r.right, first: [first.left, first.right]}; }"""
+        joe_m = page.evaluate(wrap, 'img[src="/bls-joe-labeler.png"]')
+        assert joe_m['w'] <= 110 and joe_m['first'][0] >= joe_m['right'], joe_m  # text starts right of the photo
+        don_m = page.evaluate(wrap, 'img[src="/bls-donate-yellow.png"]')
+        assert don_m['w'] <= 110 and don_m['first'][1] <= don_m['left'] + 1, don_m  # text ends left of the art
         page.goto(URL + '/about/')
         expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')
         page.evaluate("localStorage.setItem('brick-label-studio.ui-ink.v1', 'black'); localStorage.setItem('brick-label-studio.access-scale.v1', '3')")
