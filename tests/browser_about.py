@@ -30,7 +30,7 @@ def main():
         for title in HEADINGS:
             expect(page.get_by_role('heading', name=title, exact=True)).to_have_count(1)
         expect(page.locator('article ol > li')).to_have_count(5)
-        expect(page.locator('article')).to_contain_text('Hi, I’m Joe.')
+        expect(page.locator('article')).to_contain_text('Hi, I’m Joe — a fellow builder and collector in the beautiful Finger Lakes region in upstate NY.')
         expect(page.locator('article')).to_contain_text('PT-D600')
         expect(page.locator('article')).to_contain_text('Saved Label Lists:')
         expect(page.locator('article')).to_contain_text('Extended LDraw Graphics:')
@@ -64,12 +64,20 @@ def main():
         intro = page.locator('main > div').first
         expect(intro).to_contain_text('batch-print clean storage labels for every bin in your collection.')
         expect(intro.locator('img[src="/bls-about-logo.png"]')).to_have_count(1)
-        expect(intro).not_to_contain_text('Hi, I’m Joe.')
+        expect(intro).not_to_contain_text('Hi, I’m Joe — a fellow builder and collector in the beautiful Finger Lakes region in upstate NY.')
         lede_box = LEDE(page).bounding_box()
         logo_box = page.locator('img[src="/bls-about-logo.png"]').bounding_box()
         assert logo_box['x'] >= lede_box['x'] + lede_box['width'] - 1, (lede_box, logo_box)
-        assert y(page.get_by_text('Hi, I’m Joe.')) > logo_box['y'] + logo_box['height'] - 1
+        assert y(page.get_by_text('Hi, I’m Joe —')) > logo_box['y'] + logo_box['height'] - 1
         expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
+        # Joe's photo: smaller than the logo, to the left of his paragraph.
+        joe = page.locator('img[src="/bls-joe.png"]')
+        expect(joe).to_be_visible()
+        assert joe.evaluate('e => e.complete && e.naturalWidth === 332')
+        jb, pb = joe.bounding_box(), page.get_by_text('Hi, I’m Joe —').bounding_box()
+        assert jb['x'] + jb['width'] <= pb['x'] + 1, (jb, pb)
+        assert jb['width'] < logo_box['width'], (jb, logo_box)
+        expect(page.get_by_text('snazzy Brother PT-D600')).to_have_count(1)
         art = page.locator('img[src="/bls-about-logo.png"]')
         expect(art).to_be_visible()
         assert art.evaluate('e => e.complete && e.naturalWidth === 476')

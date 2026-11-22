@@ -15,6 +15,7 @@ import {
 
 // Local copy of the supplied artwork avoids third-party hotlink failures.
 const ABOUT_IMAGE = "/bls-about-logo.png";
+const JOE_IMAGE = "/bls-joe.png";
 
 const HEADER_BTN =
   "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:px-3 sm:text-[14px]";
@@ -93,6 +94,7 @@ export default function AboutPage() {
 
   // Keep the story readable even if the artwork cannot be loaded.
   const [showArt, setShowArt] = useState(true);
+  const [showJoe, setShowJoe] = useState(true);
 
   return (
     <div className="min-h-screen bg-white text-zinc-900">
@@ -159,12 +161,31 @@ export default function AboutPage() {
         </div>
 
         <article>
-          <p className="mt-8 text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
-            Hi, I’m Joe. I built Brick Label Studio to organize my own fairly large LEGO® collection using my Brother
-            PT-D600 label maker. Since I also use Avery sheet labels for larger overflow bins, I needed a single tool
-            that could support both formats, print in bulk, and output the same part across multiple label sizes for
-            different storage setups. And that’s how we ended up with what you see today!
-          </p>
+          <div
+            className={cn(
+              "mt-8 grid items-center gap-6 sm:gap-8",
+              showJoe && "grid-cols-[120px_1fr] sm:grid-cols-[170px_1fr]",
+            )}
+          >
+            {showJoe && (
+              <img
+                src={JOE_IMAGE}
+                alt="Joe, the creator of Brick Label Studio"
+                width={332}
+                height={510}
+                decoding="async"
+                onError={() => setShowJoe(false)}
+                className="h-auto w-full object-contain"
+              />
+            )}
+            <p className="text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
+              Hi, I’m Joe — a fellow builder and collector in the beautiful Finger Lakes region in upstate NY. I built
+              Brick Label Studio to organize my own fairly large LEGO® collection using my snazzy Brother PT-D600 label
+              maker. Since I also use Avery sheet labels for larger overflow bins, I needed one tool that could handle
+              both formats, print in bulk, and output the same part in multiple sizes for different storage
+              setups—and that project grew into what you see today!
+            </p>
+          </div>
 
           <H2>How It Works</H2>
           <ol className="mt-5 space-y-4">
