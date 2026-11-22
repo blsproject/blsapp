@@ -49,7 +49,7 @@ def main():
             expect(art_).to_contain_text(text)
         expect(art_).not_to_contain_text('And much more!')
         expect(art_).to_contain_text('Tom Alphin’s LEGO Parts Guide and the Legacy Edition label project were a huge inspiration!')
-        expect(art_).to_contain_text('be sure to check out the legendary LEGO Storage Guide too, a must-read packed with ideas whether you’re starting a sorting project from scratch or leveling up your current setup.')
+        expect(art_).to_contain_text('be sure to check out the legendary LEGO Storage Guide (opens in a new tab) too, a must-read packed with ideas whether you’re starting a sorting project from scratch or leveling up your current setup.')
         expect(art_).not_to_contain_text('the new book is amazing')
         assert page.get_by_role('link', name='LEGO Storage Guide').first.get_attribute('href') == 'https://brickarchitect.com/guide/'
         # The 'just to name a few' paragraph is first-line indented to line up with the bullet text.
