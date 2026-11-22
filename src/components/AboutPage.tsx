@@ -151,8 +151,8 @@ export default function AboutPage() {
               <img
                 src={ABOUT_IMAGE}
                 alt="Animated Brick Label Studio logo"
-                width={394}
-                height={301}
+                width={410}
+                height={325}
                 decoding="async"
                 onError={() => setShowArt(false)}
                 className="h-auto w-full object-contain"
