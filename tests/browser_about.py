@@ -74,7 +74,7 @@ def main():
         expect(tip.locator('svg.lucide-hand-coins')).to_have_count(1)
         expect(tip.locator('svg.lucide-coffee')).to_have_count(0)
         hero = page.locator('img[src="/bls-about-animated.gif"]').bounding_box()['width']
-        assert hero >= 330, hero  # cropped GIF fills its column (was 255px wide uncropped)
+        assert hero >= 440, hero  # larger animation fills the desktop artwork column
         # Only the product name in the opening line is bold; the rest stays normal weight.
         assert int(LEDE(page).evaluate('e => getComputedStyle(e).fontWeight')) < 600
         strong = LEDE(page).locator('strong')
