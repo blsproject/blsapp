@@ -115,10 +115,10 @@ export default function AboutPage() {
             className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
             <img
-              src="/bls-header-logo-transparent.png"
+              src="/bls-header-logo-b-transparent.png"
               alt="Brick Label Studio"
               width={600}
-              height={148}
+              height={150}
               className="h-auto max-h-9 w-auto max-w-[210px] object-contain object-left sm:max-h-11 sm:max-w-[280px]"
             />
           </a>

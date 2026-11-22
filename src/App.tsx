@@ -1497,10 +1497,10 @@ export default function App() {
             <h1 className="min-w-0 flex-1">
               <a href={HOME_URL} title="Brick Label Studio Home" className="block w-full max-w-[420px] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
                 <img
-                  src="/bls-header-logo-transparent.png"
+                  src="/bls-header-logo-b-transparent.png"
                   alt="Brick Label Studio"
                   width={600}
-                  height={148}
+                  height={150}
                   className="h-auto max-h-[108px] w-full object-contain object-left"
                 />
               </a>
