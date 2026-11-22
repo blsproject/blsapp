@@ -7,7 +7,7 @@ URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 LEDE = lambda page: page.get_by_text('Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.')
 HEADINGS = [
     'How It Works', 'Fine-Tune Your Labels in Real Time', 'Free Basic Membership',
-    'Send Me Your Feedback', 'Supporting this Project', 'Kudos & Acknowledgements',
+    'Send Me Your Feedback', 'Help Support Brick Label Studio', 'Kudos & Acknowledgements',
 ]
 
 
@@ -54,7 +54,7 @@ def main():
         y = lambda loc: loc.bounding_box()['y']
         fb = page.get_by_role('heading', name='Send Me Your Feedback')
         mail = page.get_by_role('link', name='bricklabelstudio@gmail.com')
-        ahead = page.get_by_role('heading', name='Supporting this Project')
+        ahead = page.get_by_role('heading', name='Help Support Brick Label Studio')
         tip = page.get_by_role('link', name='Studio Tip Jar')
         assert y(fb) < y(mail) < y(ahead) < y(tip)
         assert tip.bounding_box()['height'] >= 48

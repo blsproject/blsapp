@@ -278,7 +278,7 @@ export default function AboutPage() {
 
           <section aria-labelledby="looking-ahead" className="mt-12 grid items-center gap-6 sm:mt-14 sm:grid-cols-[1fr_180px] sm:gap-8">
           <div>
-          <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Supporting this Project</h2>
+          <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Help Support Brick Label Studio</h2>
           <SupportCopy paragraphClassName={P} />
 
           <TipJarButton className="mt-6" />

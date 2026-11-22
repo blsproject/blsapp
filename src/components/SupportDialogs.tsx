@@ -46,7 +46,7 @@ function Modal({
   open: boolean;
   onClose: () => void;
   id: string;
-  icon: ReactNode;
+  icon?: ReactNode;
   title: string;
   children: ReactNode;
   widthClass?: string;
@@ -88,10 +88,12 @@ function Modal({
         >
           <X className="h-4 w-4" />
         </button>
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-[#1f8fff]" aria-hidden>
-          {icon}
-        </div>
-        <h2 id={`${id}-title`} className="mt-3 text-[22px] font-bold tracking-tight text-zinc-900">
+        {icon && (
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-[#1f8fff]" aria-hidden>
+            {icon}
+          </div>
+        )}
+        <h2 id={`${id}-title`} className={`${icon ? "mt-3" : "mx-8"} text-[22px] font-bold tracking-tight text-zinc-900`}>
           {title}
         </h2>
         {children}
@@ -116,7 +118,7 @@ export function TipJarButton({ className = "" }: { className?: string }) {
   );
 }
 
-/** The two "Supporting this Project" paragraphs, shared so they never drift apart. */
+/** The two "Help Support Brick Label Studio" paragraphs, shared so they never drift apart. */
 export function SupportCopy({ paragraphClassName }: { paragraphClassName: string }) {
   return (
     <>
@@ -175,15 +177,14 @@ export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => 
   );
 }
 
-/** Opened from the header Donate button. Mirrors the "Supporting this Project" section of the About page. */
+/** Opened from the header Donate button. Mirrors the "Help Support Brick Label Studio" section of the About page. */
 export function DonateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Modal
       open={open}
       onClose={onClose}
       id="donate"
-      icon={<Coffee className="h-6 w-6" />}
-      title="Supporting this Project"
+      title="Help Support Brick Label Studio"
       widthClass="max-w-xl"
     >
       <div id="donate-body" className="mt-4 grid items-center gap-5 text-left sm:grid-cols-[1fr_150px] sm:gap-6">
