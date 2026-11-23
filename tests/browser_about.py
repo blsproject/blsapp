@@ -6,8 +6,8 @@ from playwright.sync_api import expect, sync_playwright
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 LEDE = lambda page: page.get_by_text('Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.')
 HEADINGS = [
-    'How It Works', 'Fine-Tune Your Labels in Real Time', 'Free Basic Membership',
-    'Send Me Your Feedback', 'Help Support Brick Label Studio', 'Kudos & Acknowledgements',
+    'The Basics and How it Works', 'Fine-Tune Your Labels in Real Time', 'Free Basic Membership',
+    'Help Support Brick Label Studio', 'Kudos & Acknowledgements',
 ]
 
 
@@ -30,7 +30,7 @@ def main():
         for title in HEADINGS:
             expect(page.get_by_role('heading', name=title, exact=True)).to_have_count(1)
         expect(page.locator('article ol > li')).to_have_count(5)
-        expect(page.locator('article')).to_contain_text('Hi, I’m Joe — a fellow builder and collector in the beautiful Finger Lakes region in upstate NY.')
+        expect(page.locator('article')).to_contain_text('Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region of upstate New York.')
         expect(page.locator('article')).to_contain_text('PT-D600')
         expect(page.locator('article')).to_contain_text('Saved Label Lists:')
         expect(page.locator('article')).to_contain_text('Extended LDraw Graphics:')
@@ -65,11 +65,11 @@ def main():
         expect(page.get_by_text('Or make a direct donation')).to_have_count(0)
         # Feedback text sits under its heading, before the support section.
         y = lambda loc: loc.bounding_box()['y']
-        fb = page.get_by_role('heading', name='Send Me Your Feedback')
+        # Feedback email now lives in Joe's paragraph, above the support section.
         mail = page.get_by_role('link', name='bricklabelstudio@gmail.com')
         ahead = page.get_by_role('heading', name='Help Support Brick Label Studio')
         tip = page.get_by_role('link', name='Studio Tip Jar')
-        assert y(fb) < y(mail) < y(ahead) < y(tip)
+        assert y(mail) < y(ahead) < y(tip)
         assert tip.bounding_box()['height'] >= 48
         expect(tip.locator('svg.lucide-hand-coins')).to_have_count(1)
         expect(tip.locator('svg.lucide-coffee')).to_have_count(0)
@@ -84,7 +84,7 @@ def main():
         intro = page.locator('main > div').first
         expect(intro).to_contain_text('batch-print clean storage labels for every bin in your collection.')
         expect(intro.get_by_alt_text('Animated Brick Label Studio logo')).to_have_count(1)
-        expect(intro).not_to_contain_text('Hi, I’m Joe — a fellow builder and collector in the beautiful Finger Lakes region in upstate NY.')
+        expect(intro).not_to_contain_text('Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder)')
         lede_box = LEDE(page).bounding_box()
         logo_box = page.get_by_alt_text('Animated Brick Label Studio logo').bounding_box()
         assert logo_box['x'] >= lede_box['x'] + lede_box['width'] - 1, (lede_box, logo_box)
@@ -97,7 +97,7 @@ def main():
         jb, pb = joe.bounding_box(), page.get_by_text('Hi, I’m Joe —').bounding_box()
         assert jb['x'] + jb['width'] <= pb['x'] + 1, (jb, pb)
         assert jb['width'] < logo_box['width'], (jb, logo_box)
-        expect(page.get_by_text('snazzy Brother PT-D600')).to_have_count(1)
+        expect(page.get_by_text('trusty Brother PT-D600')).to_have_count(1)
         art = page.get_by_alt_text('Animated Brick Label Studio logo')
         expect(art).to_have_attribute('src', '/bls-animated-logo.gif')
         expect(art).to_be_visible()

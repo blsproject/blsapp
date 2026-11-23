@@ -176,15 +176,24 @@ export default function AboutPage() {
               />
             )}
             <p className="text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
-              Hi, I’m Joe — a fellow builder and collector in the beautiful Finger Lakes region in upstate NY. I built
-              Brick Label Studio to organize my own fairly large LEGO® collection using my snazzy Brother PT-D600 label
-              maker. Since I also use Avery sheet labels for larger overflow bins, I needed one tool that could handle
-              both formats, print in bulk, and output the same part in multiple sizes for different storage
-              setups—and that project grew into what you see today!
+              Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region of
+              upstate New York. I created Brick Label Studio to organize my own collection using my trusty Brother
+              PT-D600 label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow
+              bins, I needed a single tool that could handle both formats, print in bulk, and output the same part
+              across multiple label sizes for different drawer and bin setups. I figured fellow builders and sorters
+              might run into the exact same headache—so here we are! If you’re sorting a collection of your own, I hope
+              you find it useful. If you have feedback, a bug report, or a feature idea, drop me a line at{" "}
+              <a
+                href={`mailto:${SUPPORT_EMAIL}`}
+                className="font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              >
+                {SUPPORT_EMAIL}
+              </a>
+              . Thanks for stopping by and giving it a spin!
             </p>
           </div>
 
-          <H2>How It Works</H2>
+          <H2>The Basics and How it Works</H2>
           <ol className="mt-5 space-y-4">
             {[
               "Choose your parts (or upload your own image).",
@@ -258,18 +267,6 @@ export default function AboutPage() {
               </>,
             ]}
           />
-
-          <H2>Send Me Your Feedback</H2>
-          <p className={P}>
-            Have feedback, a bug report, or a feature idea? Drop me a line at{" "}
-            <a
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-            >
-              {SUPPORT_EMAIL}
-            </a>
-            . Thanks for stopping by and giving it a spin!
-          </p>
 
           <section aria-labelledby="looking-ahead" className="mt-12 flow-root sm:mt-14 sm:grid sm:grid-cols-[1fr_180px] sm:items-center sm:gap-8">
           <SupportArt />
