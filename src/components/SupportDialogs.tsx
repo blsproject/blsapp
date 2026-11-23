@@ -27,7 +27,7 @@ export function TipJar() {
   return (
     <section aria-label="Tip Jar" className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
       <p className="text-[13px] leading-relaxed text-zinc-700">
-        Brick Label Studio is free to use for the time being—if it helped organize your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!
+        Brick Label Studio is free to use for the time being—if it helped organize your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!
       </p>
       <TipJarButton className="mt-3 w-full" />
     </section>
@@ -188,7 +188,7 @@ export function SupportCopy({ paragraphClassName }: { paragraphClassName: string
       </p>
       <p className={paragraphClassName}>
         If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks
-        in the tip jar to help keep the servers running, cover hosting costs and fund new features!
+        in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!
       </p>
     </>
   );
@@ -212,7 +212,7 @@ export function SupportArt({ desktopMax = "sm:max-w-[180px]" }: { desktopMax?: s
 }
 
 const PITCH =
-  "Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. If it saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs and fund new features!";
+  "Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. If it saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs, fund new features, and continue improving development!";
 
 function DonateActions({ onClose }: { onClose: () => void }) {
   return (
@@ -268,7 +268,7 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
         <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-[#0b7ae6] underline-offset-2 hover:underline">
           {SUPPORT_EMAIL}
         </a>
-        . If this free tool saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs and fund new features!
+        . If this free tool saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs, fund new features, and continue improving development!
       </p>
       <DonateActions onClose={onClose} />
     </Modal>

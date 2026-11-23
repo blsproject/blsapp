@@ -46,7 +46,7 @@ def main():
             'Want to dial in the details?',
             'Adjust text size and flip placement',
             '...just to name a few! It’s borderline ridiculous how much you can customize here',
-            'If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs and fund new features!',
+            'If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!',
         ]:
             expect(art_).to_contain_text(text)
         expect(art_).not_to_contain_text('And much more!')
