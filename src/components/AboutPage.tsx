@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { SupportArt, SupportCopy, TipJarButton } from "@/components/SupportDialogs";
+import { SupportActions, SupportArt, SupportCopy } from "@/components/SupportDialogs";
 import {
   DONATE_URL,
   HOME_URL,
@@ -291,7 +291,7 @@ export default function AboutPage() {
           <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Help Support Brick Label Studio</h2>
           <SupportCopy paragraphClassName={P} />
 
-          <TipJarButton className="mt-6" />
+          <SupportActions className="mt-6" />
           </div>
           </section>
 
