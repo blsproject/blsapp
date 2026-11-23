@@ -96,8 +96,22 @@ def main():
         joe = page.locator('img[src="/bls-joe-labeler.png"]')
         expect(joe).to_be_visible()
         assert joe.evaluate('e => e.complete && e.naturalWidth === 424')
-        jb, pb = joe.bounding_box(), page.get_by_text('Hi, I’m Joe —').bounding_box()
-        assert jb['x'] + jb['width'] <= pb['x'] + 1, (jb, pb)
+        jb = joe.bounding_box()
+        # Paragraph boxes span the full container; actual text lines flow beside and below the float.
+        for width in [320, 375, 768, 1440]:
+            page.set_viewport_size({'width': width, 'height': 1000})
+            flow = joe.evaluate('''img => {
+                const box = img.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(img.nextElementSibling);
+                const lines = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
+                return {
+                    beside: lines.some(r => r.top < box.bottom && r.left >= box.right),
+                    below: lines.some(r => r.top > box.bottom + 16 && r.left < box.left + 2),
+                    overflow: document.documentElement.scrollWidth > innerWidth,
+                };
+            }''')
+            assert flow['beside'] and flow['below'] and not flow['overflow'], (width, flow)
         assert jb['width'] < logo_box['width'], (jb, logo_box)
         # Joe's intro is three paragraphs; the feedback email closes it.
         joe_paras = page.locator('article > div').first.locator('p')

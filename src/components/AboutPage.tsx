@@ -162,8 +162,8 @@ export default function AboutPage() {
         </div>
 
         <article>
-          {/* Phones: small photo floats left and the text wraps around it. sm+: photo column beside the text. */}
-          <div className={cn("mt-8 flow-root sm:grid sm:items-center sm:gap-8", showJoe && "sm:grid-cols-[170px_1fr]")}>
+          {/* Float the photo so the intro wraps beside it, then uses the full width below. */}
+          <div className="mt-8 flow-root">
             {showJoe && (
               <img
                 src={JOE_IMAGE}
@@ -172,7 +172,7 @@ export default function AboutPage() {
                 height={573}
                 decoding="async"
                 onError={() => setShowJoe(false)}
-                className="float-left mb-2 mr-4 mt-1 h-auto w-24 object-contain sm:float-none sm:m-0 sm:w-full"
+                className="float-left mb-3 mr-4 mt-1 h-auto w-24 object-contain sm:mb-4 sm:mr-6 sm:w-[170px]"
               />
             )}
             <div className="space-y-4 text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
