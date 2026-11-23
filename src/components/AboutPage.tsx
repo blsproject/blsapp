@@ -175,22 +175,31 @@ export default function AboutPage() {
                 className="float-left mb-2 mr-4 mt-1 h-auto w-24 object-contain sm:float-none sm:m-0 sm:w-full"
               />
             )}
-            <p className="text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
-              Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region of
-              upstate New York. I created Brick Label Studio to organize my own collection using my trusty Brother
-              PT-D600 label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow
-              bins, I needed a single tool that could handle both formats, print in bulk, and output the same part
-              across multiple label sizes for different drawer and bin setups. I figured fellow builders and sorters
-              might run into the exact same headache—so here we are! If you’re sorting a collection of your own, I hope
-              you find it useful. If you have feedback, a bug report, or a feature idea, drop me a line at{" "}
-              <a
-                href={`mailto:${SUPPORT_EMAIL}`}
-                className="font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
-              >
-                {SUPPORT_EMAIL}
-              </a>
-              . Thanks for stopping by and giving it a spin!
-            </p>
+            <div className="space-y-4 text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
+              <p>
+                Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region
+                of upstate New York. I created Brick Label Studio to organize my own collection using my handy P-touch
+                label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow bins, I
+                needed a single tool that could handle both formats, print in bulk, and output the same part across
+                multiple label sizes for different drawer and bin setups. I wondered if fellow builders and sorters were
+                running into the exact same headache—so I put it all online and here we are!
+              </p>
+              <p>
+                If you’re sorting and labeling a collection of your own—from a few small bins to multiple drawer
+                setups, all the way to a BrickLink store with a warehouse full of parts—I hope you find this useful and
+                that it saves you some time!
+              </p>
+              <p>
+                If you have feedback, a bug report, or a feature idea, drop me a line at{" "}
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className="font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                >
+                  {SUPPORT_EMAIL}
+                </a>
+                . Thanks for stopping by and giving it a spin!
+              </p>
+            </div>
           </div>
 
           <H2>The Basics and How it Works</H2>
