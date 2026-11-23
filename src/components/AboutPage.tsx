@@ -16,7 +16,7 @@ import {
 
 // Local copy of the supplied artwork avoids third-party hotlink failures.
 const ABOUT_IMAGE = "/bls-animated-logo.gif";
-const JOE_IMAGE = "/bls-joe-labeler.png";
+const JOE_IMAGE = "/bls-lego-joe-2.webp";
 
 const HEADER_BTN =
   "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:px-3 sm:text-[14px]";
@@ -168,8 +168,8 @@ export default function AboutPage() {
               <img
                 src={JOE_IMAGE}
                 alt="Joe, the creator of Brick Label Studio"
-                width={424}
-                height={573}
+                width={765}
+                height={1024}
                 decoding="async"
                 onError={() => setShowJoe(false)}
                 className="float-left mb-3 mr-4 mt-1 h-auto w-24 object-contain sm:mb-4 sm:mr-6 sm:w-[170px]"
