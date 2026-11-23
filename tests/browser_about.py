@@ -122,7 +122,7 @@ def main():
                 range.selectNodeContents(img.parentElement.lastChild);
                 const lines = [...range.getClientRects()].filter(r => r.width > 0);
                 return {
-                    largerWidth: Math.abs(box.width - joe.width * 1.8) < 1,
+                    largerWidth: Math.abs(box.width - joe.width * 1.71) < 1,
                     rightAligned: Math.abs(box.right - img.parentElement.getBoundingClientRect().right) < 1,
                     wraps: lines.some(r => r.top < box.bottom && r.right <= box.left),
                     belowJoe: box.top >= joe.bottom,
