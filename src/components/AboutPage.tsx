@@ -265,9 +265,9 @@ export default function AboutPage() {
             <em>...just to name a few!</em> It’s borderline ridiculous how much you can customize here—so jump in and play around with it.
           </p>
 
-          <H2>Free Basic Membership</H2>
+          <H2>Sign Up for a Free Account</H2>
           <p className={P}>
-            Want a little more out of this service? I added a free basic membership you can sign up for with an email and a
+            Want a little more out of this service? I added a free (for the time being) basic membership you can sign up for with an email and a
             password that unlocks:
           </p>
           <Bullets

@@ -6,7 +6,7 @@ from playwright.sync_api import expect, sync_playwright
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 LEDE = lambda page: page.get_by_text('Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.')
 HEADINGS = [
-    'The Basics and How it Works', 'Fine-Tune Your Labels in Real Time', 'Free Basic Membership',
+    'The Basics and How it Works', 'Fine-Tune Your Labels in Real Time', 'Sign Up for a Free Account',
     'Help Support Brick Label Studio', 'Kudos & Acknowledgements',
 ]
 
