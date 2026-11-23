@@ -113,8 +113,8 @@ def main():
             }''')
             assert flow['beside'] and flow['below'] and not flow['overflow'], (width, flow)
             drawers = page.get_by_alt_text('Sorting drawers for a LEGO parts collection')
-            expect(drawers).to_have_attribute('src', '/bls-sorting-legos.png')
-            expect(drawers).to_have_js_property('naturalWidth', 695)
+            expect(drawers).to_have_attribute('src', '/bls-sorting-bins.png')
+            expect(drawers).to_have_js_property('naturalWidth', 660)
             drawer_flow = drawers.evaluate('''img => {
                 const box = img.getBoundingClientRect();
                 const joe = document.querySelector('img[src="/bls-lego-joe-hq.jpg"]').getBoundingClientRect();

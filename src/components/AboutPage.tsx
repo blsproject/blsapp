@@ -186,10 +186,10 @@ export default function AboutPage() {
               </p>
               <p className="clear-left">
                 <img
-                  src="/bls-sorting-legos.png"
+                  src="/bls-sorting-bins.png"
                   alt="Sorting drawers for a LEGO parts collection"
-                  width={695}
-                  height={559}
+                  width={660}
+                  height={563}
                   decoding="async"
                   className="float-right mb-3 ml-4 mt-1 h-auto w-[164.16px] object-contain sm:mb-4 sm:ml-6 sm:w-[290.7px]"
                 />
