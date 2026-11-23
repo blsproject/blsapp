@@ -186,12 +186,12 @@ export default function AboutPage() {
               </p>
               <p className="clear-left">
                 <img
-                  src="/bls-sorting-drawers.webp"
+                  src="/bls-sorting-updated.png"
                   alt="Sorting drawers for a LEGO parts collection"
-                  width={1024}
-                  height={1024}
+                  width={532}
+                  height={530}
                   decoding="async"
-                  className="float-right mb-3 ml-4 mt-1 h-auto w-24 object-contain sm:mb-4 sm:ml-6 sm:w-[170px]"
+                  className="float-right mb-3 ml-4 mt-1 h-auto w-36 object-contain sm:mb-4 sm:ml-6 sm:w-[255px]"
                 />
                 If you’re sorting and labeling a collection of your own—from a few small bins to multiple drawer
                 setups, all the way to a BrickLink store with a warehouse full of parts—I hope you find this useful and

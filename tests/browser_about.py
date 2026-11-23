@@ -113,7 +113,8 @@ def main():
             }''')
             assert flow['beside'] and flow['below'] and not flow['overflow'], (width, flow)
             drawers = page.get_by_alt_text('Sorting drawers for a LEGO parts collection')
-            expect(drawers).to_have_js_property('naturalWidth', 1024)
+            expect(drawers).to_have_attribute('src', '/bls-sorting-updated.png')
+            expect(drawers).to_have_js_property('naturalWidth', 532)
             drawer_flow = drawers.evaluate('''img => {
                 const box = img.getBoundingClientRect();
                 const joe = document.querySelector('img[src="/bls-joe-labeler.png"]').getBoundingClientRect();
@@ -121,7 +122,7 @@ def main():
                 range.selectNodeContents(img.parentElement.lastChild);
                 const lines = [...range.getClientRects()].filter(r => r.width > 0);
                 return {
-                    sameWidth: Math.abs(box.width - joe.width) < 1,
+                    largerWidth: Math.abs(box.width - joe.width * 1.5) < 1,
                     rightAligned: Math.abs(box.right - img.parentElement.getBoundingClientRect().right) < 1,
                     wraps: lines.some(r => r.top < box.bottom && r.right <= box.left),
                     belowJoe: box.top >= joe.bottom,
