@@ -184,7 +184,15 @@ export default function AboutPage() {
                 multiple label sizes for different drawer and bin setups. I wondered if fellow builders and sorters were
                 running into the exact same headache—so I put it all online and here we are!
               </p>
-              <p>
+              <p className="clear-left">
+                <img
+                  src="/bls-sorting-drawers.webp"
+                  alt="Sorting drawers for a LEGO parts collection"
+                  width={1024}
+                  height={1024}
+                  decoding="async"
+                  className="float-right mb-3 ml-4 mt-1 h-auto w-24 object-contain sm:mb-4 sm:ml-6 sm:w-[170px]"
+                />
                 If you’re sorting and labeling a collection of your own—from a few small bins to multiple drawer
                 setups, all the way to a BrickLink store with a warehouse full of parts—I hope you find this useful and
                 that it saves you some time!
