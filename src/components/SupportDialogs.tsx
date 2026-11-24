@@ -4,8 +4,8 @@ import { Coffee, HandCoins, Heart, Info, Settings as SettingsIcon, X } from "luc
 import { ACCESS_SCALE_LABELS, DONATE_URL, SUPPORT_EMAIL, type AccessScale, type UiInk } from "@/lib/support";
 
 const INK_OPTIONS: { value: UiInk; label: string; swatch: [string, string] }[] = [
-  { value: "default", label: "Default", swatch: ["#27272a", "#71717a"] },
-  { value: "black", label: "Black", swatch: ["#000", "#000"] },
+  { value: "light", label: "Light", swatch: ["#27272a", "#71717a"] },
+  { value: "dark", label: "Dark", swatch: ["#000", "#000"] },
 ];
 
 /** Medium azure call to action that opens Buy Me a Coffee in a new tab. */

@@ -143,30 +143,42 @@ def main():
         assert ts_btn.inner_text().strip() == '', ts_btn.inner_text()
         expect(ts_btn.locator('svg.lucide-settings')).to_have_count(1)
 
-        # Interface Text Color: Default (greys) or Black; persists, UI only.
+        # Interface Text Color: Dark (default, black text) or Light (greys); persists, UI only.
         grey = page.locator('aside .text-zinc-500:visible').first
-        assert grey.evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
-        set_text_size(page, 'Black', 'Interface Text Color')
-        assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
-        assert page.evaluate("localStorage.getItem('brick-label-studio.ui-ink.v1')") == 'black'
+        assert page.evaluate('document.documentElement.dataset.uiInk') is None
         assert grey.evaluate('e => getComputedStyle(e).color') == 'rgb(0, 0, 0)'
         assert page.evaluate('getComputedStyle(document.body).color') == 'rgb(0, 0, 0)'
         # White text on dark/accent controls is untouched.
         assert header.get_by_role('button', name='Donate').evaluate('e => getComputedStyle(e).color') == 'oklch(0.99 0 0)'
-        page.screenshot(path=str(out / 'ink-black.png'))
-        page.reload()
-        assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
+        page.screenshot(path=str(out / 'ink-dark.png'))
         header.get_by_role('button', name=SETTINGS, exact=True).click()
         dialog = page.get_by_role('dialog', name=SETTINGS)
-        expect(dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Black')).to_have_attribute('aria-checked', 'true')
+        ink_group = dialog.get_by_role('radiogroup', name='Interface Text Color')
+        expect(ink_group.get_by_role('radio')).to_have_count(2)
+        assert [t.split()[-1] for t in ink_group.get_by_role('radio').all_inner_texts()] == ['Light', 'Dark']
+        expect(ink_group.get_by_role('radio', name='Default')).to_have_count(0)
+        expect(ink_group.get_by_role('radio', name='Black')).to_have_count(0)
+        expect(ink_group.get_by_role('radio', name='Dark')).to_have_attribute('aria-checked', 'true')
+        expect(ink_group.get_by_role('radio', name='Light')).to_have_attribute('aria-checked', 'false')
+        dialog.get_by_role('button', name='Done').click()
+        set_text_size(page, 'Light', 'Interface Text Color')
+        assert page.evaluate('document.documentElement.dataset.uiInk') == 'light'
+        assert page.evaluate("localStorage.getItem('brick-label-studio.ui-ink.v1')") == 'light'
+        assert grey.evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
+        page.screenshot(path=str(out / 'ink-light.png'))
+        page.reload()
+        assert page.evaluate('document.documentElement.dataset.uiInk') == 'light'
+        header.get_by_role('button', name=SETTINGS, exact=True).click()
+        dialog = page.get_by_role('dialog', name=SETTINGS)
+        expect(dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Light')).to_have_attribute('aria-checked', 'true')
         assert dialog.locator('h3').all_inner_texts() == ['Text Size', 'Text Color'], dialog.locator('h3').all_inner_texts()
         page.wait_for_timeout(600)
         page.screenshot(path=str(out / 'text-dialog.png'))
-        dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Default', exact=True).click()
+        dialog.get_by_role('radiogroup', name='Interface Text Color').get_by_role('radio', name='Dark', exact=True).click()
         dialog.get_by_role('button', name='Done').click()
         assert page.evaluate('document.documentElement.dataset.uiInk') is None
         assert page.evaluate("localStorage.getItem('brick-label-studio.ui-ink.v1')") is None
-        assert grey.evaluate('e => getComputedStyle(e).color') != 'rgb(0, 0, 0)'
+        assert grey.evaluate('e => getComputedStyle(e).color') == 'rgb(0, 0, 0)'
 
         # 8: members can upload PNG and SVG artwork.
         sign_up(page)
@@ -221,7 +233,7 @@ def main():
         page.get_by_role('button', name='Maybe Later').click()
 
         # 4: Reset to Default clears everything after confirmation.
-        set_text_size(page, 'Black', 'Interface Text Color')
+        set_text_size(page, 'Light', 'Interface Text Color')
         page.once('dialog', lambda d: d.accept())
         page.get_by_role('button', name='Reset to Default').click()
         page.wait_for_load_state('load')

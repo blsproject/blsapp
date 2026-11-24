@@ -70,25 +70,27 @@ export function applyAccessScale(scale: AccessScale): void {
 }
 
 /**
- * Accessibility: interface text colour. "default" keeps the grey hierarchy;
- * "black" sets `data-ui-ink` on <html>, and index.css turns grey text black.
+ * Accessibility: interface text colour. "dark" (the default) turns grey text
+ * black via index.css; "light" keeps the original grey hierarchy and sets
+ * `data-ui-ink="light"` on <html>. Dark is the CSS default (no attribute), so
+ * there is no flash before JS runs. Only "light" is persisted.
  * Label previews and exports set their own colours, so they are unaffected.
  */
-export type UiInk = "default" | "black";
+export type UiInk = "light" | "dark";
 const INK_KEY = `${PREFIX}ui-ink.v1`;
 
 export function loadUiInk(): UiInk {
   try {
-    return localStorage.getItem(INK_KEY) === "black" ? "black" : "default";
-  } catch { return "default"; }
+    return localStorage.getItem(INK_KEY) === "light" ? "light" : "dark";
+  } catch { return "dark"; }
 }
 
 export function applyUiInk(ink: UiInk): void {
   const root = document.documentElement;
-  if (ink === "black") root.dataset.uiInk = "black";
+  if (ink === "light") root.dataset.uiInk = "light";
   else delete root.dataset.uiInk;
   try {
-    if (ink === "black") localStorage.setItem(INK_KEY, ink);
+    if (ink === "light") localStorage.setItem(INK_KEY, ink);
     else localStorage.removeItem(INK_KEY);
   } catch { /* storage unavailable */ }
 }

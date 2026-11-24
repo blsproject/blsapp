@@ -176,9 +176,9 @@ def main():
         assert don_m['w'] <= 110 and don_m['first'][1] <= don_m['left'] + 1, don_m  # text ends left of the art
         page.goto(URL + '/about/')
         expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')
-        page.evaluate("localStorage.setItem('brick-label-studio.ui-ink.v1', 'black'); localStorage.setItem('brick-label-studio.access-scale.v1', '3')")
+        page.evaluate("localStorage.setItem('brick-label-studio.ui-ink.v1', 'light'); localStorage.setItem('brick-label-studio.access-scale.v1', '3')")
         page.reload()
-        assert page.evaluate('document.documentElement.dataset.uiInk') == 'black'
+        assert page.evaluate('document.documentElement.dataset.uiInk') == 'light'
         assert page.evaluate('document.documentElement.style.zoom') == '1.4'
         assert not errors, errors
         browser.close()

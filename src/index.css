@@ -41,20 +41,21 @@ body {
 }
 button, input, textarea, select { font: inherit; }
 
-/* Interface Text Color "Black" (support.ts applyUiInk). Grey text turns black;
+/* Interface Text Color "Dark" is the default (support.ts applyUiInk); "Light" sets
+   data-ui-ink="light" and keeps the grey hierarchy. In dark mode grey text turns black;
    elements are skipped while a hover accent applies (e.g. hover:text-red-600),
    and coloured/white text is untouched. Label SVGs set explicit fills. */
-html[data-ui-ink="black"] {
+html:not([data-ui-ink="light"]) {
   --foreground: #000;
   --muted-foreground: #000;
 }
-html[data-ui-ink="black"] :is(
+html:not([data-ui-ink="light"]) :is(
   .text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600,
   .text-zinc-700, .text-zinc-800, .text-zinc-900, .text-muted-foreground, .text-foreground
 ):not([class*="hover:text-"]:hover, .group:hover [class*="group-hover:text-"]) {
   color: #000;
 }
-html[data-ui-ink="black"] :is(input, textarea)::placeholder { color: #3f3f46; }
+html:not([data-ui-ink="light"]) :is(input, textarea)::placeholder { color: #3f3f46; }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
