@@ -218,7 +218,7 @@ export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => 
       onClose={onClose}
       id="thanks"
       icon={<img src="/bls-animated-logo.gif" alt="" width={422} height={355} decoding="async" className="h-auto w-full object-contain" />}
-      iconWrapClass="mx-auto w-28"
+      iconWrapClass="mx-auto w-56"
       title="Your labels are ready!"
     >
       <p id="thanks-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">{PITCH}</p>
