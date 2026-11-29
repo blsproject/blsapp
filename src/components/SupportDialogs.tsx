@@ -1,26 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Coffee, HandCoins, Heart, Info, Settings as SettingsIcon, X } from "lucide-react";
+import { HandCoins, Heart, Info, Settings as SettingsIcon, X } from "lucide-react";
 import { ACCESS_SCALE_LABELS, DONATE_URL, SUPPORT_EMAIL, type AccessScale, type UiInk } from "@/lib/support";
 
 const INK_OPTIONS: { value: UiInk; label: string; swatch: [string, string] }[] = [
   { value: "light", label: "Light", swatch: ["#27272a", "#71717a"] },
   { value: "dark", label: "Dark", swatch: ["#000", "#000"] },
 ];
-
-/** Medium azure call to action that opens Buy Me a Coffee in a new tab. */
-export function DonateButton({ label, className = "" }: { label: string; className?: string }) {
-  return (
-    <a
-      href={DONATE_URL}
-      target="_blank"
-      rel="noreferrer"
-      className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#1f8fff] px-4 text-[18px] font-semibold text-white shadow-sm transition hover:bg-[#0b7ae6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1f8fff] focus-visible:ring-offset-2 ${className}`}
-    >
-      <Coffee className="h-5 w-5" /> {label}
-    </a>
-  );
-}
 
 /** Tip jar card shown in the account dialog. */
 export function TipJar() {
@@ -43,6 +29,7 @@ function Modal({
   title,
   children,
   widthClass = "max-w-md",
+  iconWrapClass = "mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-[#1f8fff]",
 }: {
   open: boolean;
   onClose: () => void;
@@ -51,6 +38,7 @@ function Modal({
   title: string;
   children: ReactNode;
   widthClass?: string;
+  iconWrapClass?: string;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -105,7 +93,7 @@ function Modal({
           <X className="h-4 w-4" />
         </button>
         {icon && (
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-sky-50 text-[#1f8fff]" aria-hidden>
+          <div className={iconWrapClass} aria-hidden>
             {icon}
           </div>
         )}
@@ -214,17 +202,10 @@ export function SupportArt({ desktopMax = "sm:max-w-[180px]" }: { desktopMax?: s
 const PITCH =
   "Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. If it saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs, fund new features, and continue improving development!";
 
-function DonateActions({ onClose }: { onClose: () => void }) {
+function DonateActions() {
   return (
-    <div className="mt-5 flex flex-col gap-2">
-      <DonateButton label="Buy Me a Coffee" />
-      <button
-        type="button"
-        onClick={onClose}
-        className="h-10 rounded-xl text-[15px] font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800"
-      >
-        Maybe Later
-      </button>
+    <div className="mt-5 flex flex-col">
+      <TipJarButton />
     </div>
   );
 }
@@ -232,9 +213,16 @@ function DonateActions({ onClose }: { onClose: () => void }) {
 /** Shown after a successful export. */
 export function ThanksDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <Modal open={open} onClose={onClose} id="thanks" icon={<Coffee className="h-6 w-6" />} title="Your labels are ready!">
+    <Modal
+      open={open}
+      onClose={onClose}
+      id="thanks"
+      icon={<img src="/bls-animated-logo.gif" alt="" width={422} height={355} decoding="async" className="h-auto w-full object-contain" />}
+      iconWrapClass="mx-auto w-28"
+      title="Your labels are ready!"
+    >
       <p id="thanks-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">{PITCH}</p>
-      <DonateActions onClose={onClose} />
+      <DonateActions />
     </Modal>
   );
 }
@@ -270,7 +258,7 @@ export function AboutDialog({ open, onClose }: { open: boolean; onClose: () => v
         </a>
         . If this free tool saved you time organizing your collection today, consider buying me a coffee to help cover hosting costs, fund new features, and continue improving development!
       </p>
-      <DonateActions onClose={onClose} />
+      <DonateActions />
     </Modal>
   );
 }

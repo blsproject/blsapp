@@ -42,7 +42,7 @@ def profile_options(page):
 def auto_dismiss_thanks(page):
     """Close the post-export donation dialog whenever it blocks an action."""
     dialog = page.get_by_role('dialog', name='Your labels are ready!')
-    page.add_locator_handler(dialog, lambda: dialog.get_by_role('button', name='Maybe Later').click())
+    page.add_locator_handler(dialog, lambda: dialog.get_by_role('button', name='Close').click())
 
 
 def sign_up(page, password='Brick-test-4521'):

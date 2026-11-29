@@ -209,7 +209,15 @@ def main():
         dialog = page.get_by_role('dialog', name='Your labels are ready!')
         expect(dialog).to_be_visible()
         expect(dialog).to_contain_text(THANKS)
-        expect(dialog.get_by_role('link', name='Buy Me a Coffee')).to_be_visible()
+        tip = dialog.get_by_role('link', name='Studio Tip Jar')
+        expect(tip).to_be_visible()
+        assert tip.get_attribute('href') == DONATE_URL
+        expect(tip.locator('svg.lucide-hand-coins')).to_have_count(1)
+        expect(dialog.locator('svg.lucide-coffee')).to_have_count(0)
+        expect(dialog.get_by_role('button', name='Maybe Later')).to_have_count(0)
+        logo = dialog.locator('img[src="/bls-animated-logo.gif"]')
+        expect(logo).to_be_visible()
+        assert logo.evaluate('i => i.complete && i.naturalWidth') == 422
         assert dialog.get_by_role('heading').evaluate('e => parseFloat(getComputedStyle(e).fontSize)') >= 22
         page.keyboard.press('Escape')
         expect(dialog).to_have_count(0)
@@ -222,7 +230,7 @@ def main():
         dl.value.save_as(out / 'labels.pdf')
         pdf = (out / 'labels.pdf').read_bytes()
         assert pdf.count(b'/Subtype /Image') == 2, pdf.count(b'/Subtype /Image')
-        page.get_by_role('button', name='Maybe Later').click()
+        page.get_by_role('dialog', name='Your labels are ready!').get_by_role('button', name='Close').click()
 
         # Dialogs still fit the viewport at the largest interface size.
         set_text_size(page, 'Largest')
@@ -230,7 +238,7 @@ def main():
         box = page.get_by_role('dialog', name='Your labels are ready!').bounding_box()
         assert box and box['y'] >= 0 and box['y'] + box['height'] <= 1000 * 1.0 + 1, box
         page.screenshot(path=str(out / 'thanks-largest.png'))
-        page.get_by_role('button', name='Maybe Later').click()
+        page.get_by_role('dialog', name='Your labels are ready!').get_by_role('button', name='Close').click()
 
         # 4: Reset to Default clears everything after confirmation.
         set_text_size(page, 'Light', 'Interface Text Color')
