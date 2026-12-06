@@ -24,7 +24,7 @@ def main():
         page.goto(URL)
         search = page.get_by_placeholder('Search by name or part number', exact=False)
         search.fill('3001')
-        page.locator('header').get_by_role('button', name='About This Project', exact=True).click()
+        page.locator('header').get_by_role('button', name='About', exact=True).click()
         expect(page).to_have_url(URL + '/')
         expect(page.locator('#catalog-area').get_by_role('heading', name='About This Project', exact=True)).to_be_focused()
         expect(LEDE(page)).to_be_visible()
@@ -119,7 +119,8 @@ def main():
             flow = joe.evaluate('''img => {
                 const box = img.getBoundingClientRect();
                 const range = document.createRange();
-                range.selectNodeContents(img.nextElementSibling);
+                // Pencil-edit wraps the img in a span; the copy block follows it.
+                range.selectNodeContents(img.closest('span').nextElementSibling);
                 const lines = [...range.getClientRects()].filter(r => r.width > 0 && r.height > 0);
                 return {
                     beside: lines.some(r => r.top < box.bottom && r.left >= box.right),
@@ -135,11 +136,12 @@ def main():
                 const box = img.getBoundingClientRect();
                 const joe = document.querySelector('img[src="/bls-joe-label-maker.png"]').getBoundingClientRect();
                 const range = document.createRange();
-                range.selectNodeContents(img.parentElement.lastChild);
+                // Same span wrapper: the text tail lives inside the wrapper's parent <p>.
+                range.selectNodeContents(img.closest('span').parentElement.lastChild);
                 const lines = [...range.getClientRects()].filter(r => r.width > 0);
                 return {
                     largerWidth: Math.abs(box.width - joe.width * 1.71) < 1,
-                    rightAligned: Math.abs(box.right - img.parentElement.getBoundingClientRect().right) < 1,
+                    rightAligned: Math.abs(box.right - img.closest('span').parentElement.getBoundingClientRect().right) < 1,
                     wraps: lines.some(r => r.top < box.bottom && r.right <= box.left),
                     belowJoe: box.top >= joe.bottom,
                 };
@@ -173,7 +175,7 @@ def main():
 
         page.set_viewport_size({'width': 375, 'height': 812})
         page.locator('header').get_by_role('button', name='Menu', exact=True).click()
-        page.get_by_role('menuitem', name='About This Project', exact=True).click()
+        page.get_by_role('menuitem', name='About', exact=True).click()
         expect(page).to_have_url(URL + '/')
         expect(page.locator('#catalog-area').get_by_role('heading', name='About This Project', exact=True)).to_be_focused()
         expect(page.get_by_role('menu')).to_have_count(0)
@@ -182,6 +184,15 @@ def main():
             page.set_viewport_size({'width': width, 'height': 900})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), width
         page.set_viewport_size({'width': 375, 'height': 812})
+        # Stats lives in the menu right after About and opens the popup.
+        page.locator('header').get_by_role('button', name='Menu', exact=True).click()
+        page.get_by_role('menuitem', name='Stats', exact=True).click()
+        stats_dialog = page.get_by_role('dialog', name='Labels Exported')
+        expect(stats_dialog).to_be_visible()
+        expect(stats_dialog.get_by_role('region', name='Export statistics')).to_be_visible()
+        expect(stats_dialog.get_by_role('radiogroup', name='Stats time range')).to_be_visible()
+        stats_dialog.get_by_role('button', name='Close', exact=True).click()
+        expect(page.get_by_role('dialog')).to_have_count(0)
         page.get_by_role('button', name='Back to Parts Catalog').click()
         expect(page.get_by_placeholder('Search by name or part number', exact=False)).to_be_visible()
         page.goto(URL + '/about')
@@ -192,7 +203,9 @@ def main():
         # Phones: the Joe photo and donation art are small and the paragraph text wraps beside them.
         page.set_viewport_size({'width': 375, 'height': 812})
         wrap = """(sel) => { const img = document.querySelector(sel); const r = img.getBoundingClientRect();
-            const sib = img.nextElementSibling; const p = sib.tagName === 'P' ? sib : sib.querySelector('p');
+            // Pencil-edit span wrapper: measure the img; text = first <p> after it in document order.
+            const w = img.closest('span');
+            const p = [...document.querySelectorAll('p')].find(el => el.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_PRECEDING);
             const range = document.createRange(); range.selectNodeContents(p);
             const first = range.getClientRects()[0];
             return {w: r.width, left: r.left, right: r.right, first: [first.left, first.right]}; }"""

@@ -4,7 +4,6 @@ import { SupportActions, SupportCopy } from "@/components/SupportDialogs";
 import { InfoPage, A, H2, P, Lead, Bullets } from "@/components/InfoPage";
 import { SUPPORT_EMAIL } from "@/lib/support";
 import { currentMember } from "@/lib/account";
-import StatsBanner from "@/components/StatsBanner";
 import { EditableImage, EditableText, PageContentProvider } from "@/components/EditableContent";
 
 /** The long-form project story. Standalone page sharing InfoPage chrome. */
@@ -38,7 +37,6 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
   return (
     <PageContentProvider page="about" admin={isAdmin}>
     <InfoPage title="About This Project — Brick Label Studio" h1="About This Project" embedded={embedded}>
-      <StatsBanner className="mb-8" />
       <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-[minmax(0,1fr)_318px] lg:gap-6")}>
         <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
           <EditableText page="about" k="intro" fallback="Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.">

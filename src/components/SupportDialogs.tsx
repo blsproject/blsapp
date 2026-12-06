@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { HandCoins, Heart, Info, Settings as SettingsIcon, X } from "lucide-react";
+import { BarChart3, HandCoins, Heart, Info, Settings as SettingsIcon, X } from "lucide-react";
 import { ACCESS_SCALE_LABELS, DONATE_URL, SUPPORT_EMAIL, type AccessScale, type UiInk } from "@/lib/support";
+import StatsBanner from "@/components/StatsBanner";
 
 const INK_OPTIONS: { value: UiInk; label: string; swatch: [string, string] }[] = [
   { value: "light", label: "Light", swatch: ["#27272a", "#71717a"] },
@@ -243,6 +244,27 @@ export function DonateDialog({ open, onClose }: { open: boolean; onClose: () => 
           <SupportCopy paragraphClassName="mt-3 text-[15px] leading-[1.65] text-zinc-700 first:mt-0" />
           <SupportActions className="mt-5" />
         </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Usage stats popup — the export tally + popular parts, window-switchable. */
+export function StatsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      id="stats"
+      widthClass="max-w-2xl"
+      icon={<BarChart3 className="h-6 w-6" />}
+      title="Labels Exported"
+    >
+      <p id="stats-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">
+        How much the community has printed, updated as members export label sheets.
+      </p>
+      <div className="mt-4 text-left">
+        <StatsBanner heading={false} />
       </div>
     </Modal>
   );

@@ -76,11 +76,11 @@ def main():
         }""")
         assert order[0] >= 0 and order[0] < order[1] < order[2], order
 
-        # Header: Home (icon only), About This Project, Settings (icon), Donate, Sign In last.
+        # Header: Home (icon only), About, Stats, Settings (icon), Donate, Sign In last.
         header = page.locator('header')
         names = header.locator('a[aria-label], button[aria-label]').evaluate_all(
             "els => els.filter(e => e.offsetParent).map(e => e.getAttribute('aria-label'))")
-        assert names == ['Home', 'About This Project', SETTINGS, 'Donate', 'Sign In'], names
+        assert names == ['Home', 'About', 'Stats', SETTINGS, 'Donate', 'Sign In'], names
         expect(header.get_by_role('button', name='Export', exact=False)).to_have_count(0)
         expect(header.get_by_role('button', name='Print Preview')).to_have_count(0)
         assert header.get_by_role('link', name='Home').inner_text().strip() == ''
@@ -123,7 +123,7 @@ def main():
         expect(dialog).to_have_count(0)
 
         # About opens inside the catalog area; Back restores the catalog without losing labels.
-        header.get_by_role('button', name='About This Project').click()
+        header.get_by_role('button', name='About', exact=True).click()
         expect(page).not_to_have_url(re.compile(r'/about$'))
         expect(page.get_by_role('heading', name='The Basics and How it Works', exact=True)).to_be_visible()
         assert page.get_by_role('link', name='bricklabelstudio@gmail.com').get_attribute('href') == 'mailto:bricklabelstudio@gmail.com'

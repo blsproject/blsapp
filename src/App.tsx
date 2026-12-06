@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
+  BarChart3,
   Check,
   ChevronDown,
   Download,
@@ -68,7 +69,7 @@ import {
 } from "@/lib/custom-artwork";
 import AboutPage from "@/components/AboutPage";
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
-import { DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
+import { DonateDialog, StatsDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
 import { signOut as endSession, recordLabelExport } from "@/lib/account";
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
@@ -452,6 +453,7 @@ export default function App() {
   useEffect(() => applyUiInk(uiInk), [uiInk]);
   const [showDonate, setShowDonate] = useState(false);
   const [showTextSize, setShowTextSize] = useState(false);
+  const [showStats, setShowStats] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [adminPart, setAdminPart] = useState<string | null>(null);
@@ -470,6 +472,7 @@ export default function App() {
   };
   const closeDonate = useCallback(() => setShowDonate(false), []);
   const closeTextSize = useCallback(() => setShowTextSize(false), []);
+  const closeStats = useCallback(() => setShowStats(false), []);
   // Uploaded artwork lives in a module-level library; bump to re-read it.
   const [, setArtVersion] = useState(0);
   const customArt = listCustomArt();
@@ -1590,9 +1593,13 @@ export default function App() {
               <a href={HOME_URL} aria-label="Home" title="Home" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <House className="h-[18px] w-[18px]" />
               </a>
-              <button type="button" onClick={openAbout} aria-label="About This Project" title="About This Project" aria-controls="catalog-area" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+              <button type="button" onClick={openAbout} aria-label="About" title="About This Project" aria-controls="catalog-area" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <Info className="h-4 w-4" />
-                <span className="hidden lg:inline">About This Project</span>
+                <span className="hidden lg:inline">About</span>
+              </button>
+              <button type="button" onClick={() => setShowStats(true)} aria-haspopup="dialog" aria-label="Stats" title="Labels Exported" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <BarChart3 className="h-4 w-4" />
+                <span className="hidden lg:inline">Stats</span>
               </button>
               <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <SettingsIcon className="h-[18px] w-[18px]" />
@@ -1606,7 +1613,8 @@ export default function App() {
                     <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} aria-hidden />
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
-                      <button role="menuitem" type="button" onClick={openAbout} className={MENU_ITEM}><Info className="h-4 w-4" /> About This Project</button>
+                      <button role="menuitem" type="button" onClick={openAbout} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowStats(true); }} className={MENU_ITEM}><BarChart3 className="h-4 w-4" /> Stats</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Accessibility Settings</button>
                     </div>
                   </>
@@ -1739,6 +1747,7 @@ export default function App() {
       <ThanksDialog open={showThanks} onClose={closeThanks} />
       <DonateDialog open={showDonate} onClose={closeDonate} />
       <TextSizeDialog open={showTextSize} onClose={closeTextSize} value={accessScale} onChange={setAccessScale} ink={uiInk} onInkChange={setUiInk} />
+      <StatsDialog open={showStats} onClose={closeStats} />
       <AccountDialog
         open={showAccount}
         onClose={() => setShowAccount(false)}

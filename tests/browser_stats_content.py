@@ -209,11 +209,20 @@ def new_page(browser, api, errors, width=1440):
     return context, page
 
 
-def open_about(page):
-    page.locator('header').get_by_role('button', name='About This Project', exact=True).click()
-    banner = page.get_by_role('region', name='Export statistics')
+def open_stats(page):
+    """Open the Stats popup; returns the export-statistics region inside it."""
+    page.locator('header').get_by_role('button', name='Stats', exact=True).click()
+    dialog = page.get_by_role('dialog', name='Labels Exported')
+    expect(dialog).to_be_visible()
+    banner = dialog.get_by_role('region', name='Export statistics')
     expect(banner).to_be_visible()
     return banner
+
+
+def close_stats(page):
+    """Dismiss the popup via its Close button (scoped to the dialog for strictness)."""
+    page.get_by_role('dialog', name='Labels Exported').get_by_role('button', name='Close', exact=True).click()
+    expect(page.get_by_role('dialog', name='Labels Exported')).to_have_count(0)
 
 
 def run_admin_scenario(browser, errors):
@@ -224,7 +233,7 @@ def run_admin_scenario(browser, errors):
     page.wait_for_load_state('networkidle')
     page.screenshot(path='.cache/stats-content-test/admin-before-about.png', full_page=False)
 
-    banner = open_about(page)
+    banner = open_stats(page)
 
     # Window switching refetches per window and swaps copy + data.
     group = banner.get_by_role('radiogroup', name='Stats time range')
@@ -237,6 +246,12 @@ def run_admin_scenario(browser, errors):
     expect(banner.get_by_text('past 30 days')).to_be_visible()
     expect(banner.get_by_text('Plate 1 x 1')).to_be_visible()
     assert 'month' in api.stats_windows, api.stats_windows
+
+    # The stats region lives in the popup only; the About page no longer hosts it.
+    close_stats(page)
+    page.locator('header').get_by_role('button', name='About', exact=True).click()
+    expect(page.locator('#catalog-area').get_by_role('heading', name='About This Project', exact=True)).to_be_visible()
+    assert page.get_by_role('region', name='Export statistics').count() == 0, 'stats banner on About page'
 
     # Admin pencils exist for text and images.
     intro_pencil = page.get_by_role('button', name='Edit intro text')
@@ -301,11 +316,14 @@ def run_guest_scenario(browser, errors):
     page.goto(BASE)
     page.wait_for_load_state('networkidle')
 
-    banner = open_about(page)
+    banner = open_stats(page)
 
     # Guests still see the public banner (error state on a 503)…
     expect(banner.get_by_text('Usage stats are unavailable right now.')).to_be_visible()
-    # …and the public overrides endpoint was read for them…
+    close_stats(page)
+    # …the public overrides endpoint was read for them on the About page…
+    page.locator('header').get_by_role('button', name='About', exact=True).click()
+    expect(page.locator('#catalog-area').get_by_role('heading', name='About This Project', exact=True)).to_be_visible()
     assert 'about' in api.content_reads, api.content_reads
     # …but no editing controls anywhere, including the header logo.
     assert page.get_by_role('button', name=re.compile('^Edit ')).count() == 0, 'guest sees pencils'

@@ -21,7 +21,45 @@ const RANGES: Record<StatsWindow, string> = {
   year: "past 12 months",
 };
 
-export default function StatsBanner({ className }: { className?: string }) {
+/** This Week / This Month / This Year selector shared by the banner and the dialog. */
+function RangePicker({
+  window,
+  setWindow,
+}: {
+  window: StatsWindow;
+  setWindow: (w: StatsWindow) => void;
+}) {
+  return (
+    <div className="flex rounded-[10px] bg-zinc-200/70 p-0.5" role="radiogroup" aria-label="Stats time range">
+      {WINDOWS.map((w) => (
+        <button
+          key={w.value}
+          type="button"
+          role="radio"
+          aria-checked={w.value === window}
+          onClick={() => setWindow(w.value)}
+          className={cn(
+            "rounded-[8px] px-2.5 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
+            w.value === window
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-zinc-500 hover:bg-white/70 hover:text-zinc-800",
+          )}
+        >
+          {w.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function StatsBanner({
+  className,
+  heading = true,
+}: {
+  className?: string;
+  /** Standalone usage keeps its own "Labels Exported" heading; dialogs supply the title. */
+  heading?: boolean;
+}) {
   const [window, setWindow] = useState<StatsWindow>("week");
   const [stats, setStats] = useState<ExportStats | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
@@ -55,31 +93,16 @@ export default function StatsBanner({ className }: { className?: string }) {
         className,
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight text-zinc-900 sm:text-[20px]">
-          <BarChart3 aria-hidden className="h-5 w-5 text-primary" />
-          Labels Exported
-        </h2>
-        <div className="flex rounded-[10px] bg-zinc-200/70 p-0.5" role="radiogroup" aria-label="Stats time range">
-          {WINDOWS.map((w) => (
-            <button
-              key={w.value}
-              type="button"
-              role="radio"
-              aria-checked={w.value === window}
-              onClick={() => setWindow(w.value)}
-              className={cn(
-                "rounded-[8px] px-2.5 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-1",
-                w.value === window
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-zinc-500 hover:bg-white/70 hover:text-zinc-800",
-              )}
-            >
-              {w.label}
-            </button>
-          ))}
+      {heading && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight text-zinc-900 sm:text-[20px]">
+            <BarChart3 aria-hidden className="h-5 w-5 text-primary" />
+            Labels Exported
+          </h2>
+          <RangePicker window={window} setWindow={setWindow} />
         </div>
-      </div>
+      )}
+      {!heading && <RangePicker window={window} setWindow={setWindow} />}
 
       <p className="mt-1 text-[12.5px] leading-relaxed text-zinc-500">
         Labels downloaded by signed-in members {RANGES[window]}. Counts start when tracking launched, so totals grow
