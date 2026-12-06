@@ -643,6 +643,16 @@ class _BudgetExceeded(Exception):
     pass
 
 
+def _is_whole_part(member: str) -> bool:
+    """A complete part (parts/x.dat, not a parts/s/ subpart or p/ primitive).
+
+    Assemblies such as a wheel with its tyre reference whole parts in fixed
+    colours. Those stay in the inherited body colour so the label tint still
+    covers the assembly; only patterns, subparts and primitives inherit.
+    """
+    return member.startswith(PARTS_PREFIX) and not member.startswith(PARTS_PREFIX + "s/")
+
+
 class Renderer:
     """Evaluate one part into painter-sorted 2D shapes."""
 
@@ -679,7 +689,7 @@ class Renderer:
         self._timed_out = False
         self._ticks = 0
         try:
-            self._walk(member, IDENTITY, 0, 1.0, False, ())
+            self._walk(member, IDENTITY, 0, 1.0, False, (), 16)
         except _BudgetExceeded:
             self.truncated = True
             self._timed_out = True
@@ -694,7 +704,10 @@ class Renderer:
         sign: float,
         invert: bool,
         stack: tuple[str, ...],
+        colour: int = 16,
     ) -> None:
+        """``colour`` is the inherited LDraw colour: elements in 16 (main) or
+        24 (edge) take it, so a pattern subfile referenced in black draws black."""
         if depth > MAX_DEPTH or len(self.ops) >= MAX_ITEMS:
             self.truncated = True
             return
@@ -713,6 +726,7 @@ class Renderer:
                 self.truncated = True
                 return
             kind = elem.kind
+            eff = colour if elem.color in (16, 24) else elem.color
             if kind == 1:
                 self.instances += 1
                 if self.instances > MAX_INSTANCES:
@@ -731,9 +745,10 @@ class Renderer:
                     sign * child_sign,
                     invert != elem.invert,
                     stack,
+                    colour if _is_whole_part(target) else eff,
                 )
             elif kind in (3, 4):
-                self._polygon(elem.verts, matrix, parsed.bfc, invert, sign, kind, elem.color)
+                self._polygon(elem.verts, matrix, parsed.bfc, invert, sign, kind, eff)
             elif kind == 2:
                 self._edge(elem.verts[0], elem.verts[1], matrix, EDGE_WEIGHT)
             else:

@@ -111,6 +111,69 @@ def test_face_strokes_match_face_fill(tmp_path: Path) -> None:
         assert face["stroke"] == face["fill"]
 
 
+# -- colour inheritance ---------------------------------------------------------------
+# LDraw colour 16 means "the colour this file was referenced with". Printed eyes, for
+# example, are ``1 0 ... 4-4disc.dat`` where the disc's own triangles are colour 16.
+
+
+def _surfaces(shapes: list[dict]) -> list[dict]:
+    return [s for s in shapes if s["fill"] is not None]
+
+
+def test_primitive_referenced_in_black_draws_black(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        {**_part("1 0 0 0 0 1 0 0 0 1 0 0 0 1 dot.dat\n"), "ldraw/p/dot.dat": f"0 dot\n{QUAD}"},
+    )
+    [shape] = _surfaces(main.Renderer(source).render(PART))
+    assert shape["face"] is False
+    assert shape["fill"] < 0.1
+
+
+def test_main_colour_reference_keeps_body_face(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        {**_part("1 16 0 0 0 1 0 0 0 1 0 0 0 1 dot.dat\n"), "ldraw/p/dot.dat": f"0 dot\n{QUAD}"},
+    )
+    [shape] = _surfaces(main.Renderer(source).render(PART))
+    assert shape["face"] is True
+
+
+def test_colour_is_inherited_through_nested_subfiles(tmp_path: Path) -> None:
+    source = _source(
+        tmp_path,
+        {
+            **_part("1 0 0 0 0 1 0 0 0 1 0 0 0 1 s\\tests01.dat\n"),
+            "ldraw/parts/s/tests01.dat": "0 pattern\n1 16 0 0 0 1 0 0 0 1 0 0 0 1 dot.dat\n",
+            "ldraw/p/dot.dat": f"0 dot\n{QUAD}",
+        },
+    )
+    [shape] = _surfaces(main.Renderer(source).render(PART))
+    assert shape["face"] is False
+    assert shape["fill"] < 0.1
+
+
+def test_explicit_colour_inside_inherited_subfile_wins(tmp_path: Path) -> None:
+    white_quad = QUAD.replace("4 16 ", "4 15 ", 1)
+    source = _source(
+        tmp_path,
+        {**_part("1 0 0 0 0 1 0 0 0 1 0 0 0 1 dot.dat\n"), "ldraw/p/dot.dat": f"0 dot\n{white_quad}"},
+    )
+    [shape] = _surfaces(main.Renderer(source).render(PART))
+    assert shape["face"] is False
+    assert shape["fill"] > 0.5
+
+
+def test_whole_part_in_assembly_keeps_body_tint(tmp_path: Path) -> None:
+    # e.g. a wheel rim + black tyre assembly: the label tint should still cover it.
+    source = _source(
+        tmp_path,
+        {**_part("1 0 0 0 0 1 0 0 0 1 0 0 0 1 tyre.dat\n"), "ldraw/parts/tyre.dat": f"0 tyre\n{QUAD}"},
+    )
+    [shape] = _surfaces(main.Renderer(source).render(PART))
+    assert shape["face"] is True
+
+
 def test_ldraw_edge_is_kept_when_it_coincides_with_face(tmp_path: Path) -> None:
     source = _source(tmp_path, _part(QUAD + EDGE_ON_QUAD))
     shapes = main.Renderer(source).render(PART)
