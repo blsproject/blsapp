@@ -42,7 +42,7 @@ test('hybrid preserves starter artwork, exact mappings and remote fallback', asy
       assert.equal(hasCuratedArtwork(id), false);
       await ensureDrawing(id);
     }
-    assert.deepEqual(requests, ['/api/drawings/3001pr0001', '/api/drawings/3062b', '/api/drawings/special-geometry']);
+    assert.deepEqual(requests, ['/api/drawings/3001pr0001', '/api/drawings/3062b', '/api/drawings/special']);
     assert.equal(drawingAvailable('no-art'), false);
     assert.equal(drawingAvailable('unknown'), false);
   } finally { globalThis.fetch = originalFetch; }

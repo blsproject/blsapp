@@ -1,0 +1,1194 @@
+"""Admin console backend: member tiers, catalog overrides, artwork and audit log.
+
+Admin routes live under ``/api/admin``. Every route needs an admin role read
+fresh from ``member_profiles``; writes also need a Neon session created within
+the last 15 minutes and a same-origin ``Origin``/``Referer`` header. Admin
+status is never granted over HTTP: :func:`bootstrap_admin` is the only path
+and it is run manually.
+
+Catalog edits are an overlay (``catalog_*`` tables) applied when the catalog is
+served by :func:`apply_catalog`. The imported Rebrickable/LDraw data is never
+rewritten. Replacement artwork is stored in the private storage bucket and
+served through short-lived signed URLs.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import re
+import threading
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.responses import RedirectResponse
+from PIL import Image, ImageOps
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import SQLAlchemyError
+
+from accounts import (
+    _env,
+    accounts_configured,
+    get_engine,
+    member_flags,
+    optional_member,
+    require_member,
+)
+
+__all__ = [
+    "apply_catalog",
+    "artwork_for",
+    "assert_part_visible",
+    "bootstrap_admin",
+    "configure_admin",
+    "init_admin",
+    "member_flags",
+    "part_override",
+    "public_router",
+    "router",
+]
+
+REAUTH_WINDOW = timedelta(minutes=15)
+PAGE_SIZE = 40
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_PIXELS = 20_000_000
+THUMB_PX = 256
+SIGNED_URL_TTL = 300
+SNAPSHOT_TTL = 5.0
+BASE_INDEX_TTL = 300.0
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+ARTWORK_FORMATS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}
+
+ADMIN_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS admin_audit (
+        id         BIGSERIAL PRIMARY KEY,
+        actor      TEXT NOT NULL,
+        action     TEXT NOT NULL,
+        target     TEXT NOT NULL,
+        detail     JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS admin_audit_created_idx ON admin_audit (created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS part_overrides (
+        part_id      TEXT PRIMARY KEY,
+        name         TEXT,
+        cat          TEXT,
+        hidden       BOOLEAN NOT NULL DEFAULT FALSE,
+        deleted      BOOLEAN NOT NULL DEFAULT FALSE,
+        image_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+        is_new       BOOLEAN NOT NULL DEFAULT FALSE,
+        updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by   TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS category_overrides (
+        name       TEXT PRIMARY KEY,
+        hidden     BOOLEAN NOT NULL DEFAULT FALSE,
+        deleted    BOOLEAN NOT NULL DEFAULT FALSE,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by TEXT NOT NULL DEFAULT ''
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS catalog_artwork (
+        id            TEXT PRIMARY KEY,
+        part_id       TEXT NOT NULL,
+        status        TEXT NOT NULL CHECK (status IN ('active', 'replaced', 'discarded')),
+        source_key    TEXT NOT NULL,
+        screen_key    TEXT NOT NULL,
+        print_key     TEXT NOT NULL,
+        thumb_key     TEXT NOT NULL,
+        width         INTEGER NOT NULL,
+        height        INTEGER NOT NULL,
+        source_format TEXT NOT NULL,
+        created_by    TEXT NOT NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        status_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS catalog_artwork_active_idx ON catalog_artwork (part_id) WHERE status = 'active'",
+)
+
+_schema_lock = threading.Lock()
+_schema_ready = False
+_log = logging.getLogger(__name__)
+
+
+def _db() -> Engine:
+    """Engine with the admin tables created once per process."""
+    global _schema_ready
+    engine = get_engine()
+    if not _schema_ready:
+        with _schema_lock:
+            if not _schema_ready:
+                with engine.begin() as conn:
+                    for stmt in ADMIN_SCHEMA:
+                        conn.execute(text(stmt))
+                _schema_ready = True
+    return engine
+
+
+def init_admin() -> bool:
+    """Create admin tables at startup. Returns False when accounts are not configured."""
+    if not accounts_configured():
+        return False
+    _db()
+    return True
+
+
+# -- hooks configured by main.py ------------------------------------------------
+
+_catalog_parts: Callable[[], list[dict[str, Any]]] | None = None
+_rerender: Callable[[str], None] | None = None
+_starter_ids: Callable[[], frozenset[str]] | None = None
+
+
+def configure_admin(
+    catalog_parts: Callable[[], list[dict[str, Any]]],
+    rerender: Callable[[str], None],
+    starter_ids: Callable[[], frozenset[str]] | None = None,
+) -> None:
+    """Wire the imported catalog in.
+
+    ``catalog_parts`` returns dicts with at least ``id``, ``name`` and ``cat``.
+    ``rerender`` is called with a part id after its artwork is discarded.
+    ``starter_ids`` returns the ids guests may see.
+    """
+    global _catalog_parts, _rerender, _starter_ids, _base_cache
+    _catalog_parts = catalog_parts
+    _rerender = rerender
+    _starter_ids = starter_ids
+    _base_cache = None
+
+
+_base_lock = threading.Lock()
+_base_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
+
+
+def _base_index() -> dict[str, dict[str, Any]]:
+    """Imported catalog parts keyed by id, refreshed every few minutes."""
+    global _base_cache
+    if _catalog_parts is None:
+        return {}
+    now = time.monotonic()
+    with _base_lock:
+        if _base_cache is not None and now - _base_cache[0] < BASE_INDEX_TTL:
+            return _base_cache[1]
+    index = {
+        str(part["id"]): {"id": str(part["id"]), "name": part["name"], "cat": part["cat"]}
+        for part in _catalog_parts()
+    }
+    with _base_lock:
+        _base_cache = (now, index)
+    return index
+
+
+def _guest_ids() -> frozenset[str]:
+    return _starter_ids() if _starter_ids is not None else frozenset()
+
+
+# -- overlay snapshot -------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Snapshot:
+    parts: dict[str, dict[str, Any]]
+    categories: dict[str, dict[str, Any]]
+    artwork: dict[str, dict[str, Any]]
+
+
+_EMPTY = _Snapshot({}, {}, {})
+_snap_lock = threading.Lock()
+_snap: tuple[float, _Snapshot] | None = None
+
+
+def _invalidate() -> None:
+    global _snap
+    with _snap_lock:
+        _snap = None
+
+
+def _load_snapshot() -> _Snapshot:
+    if not accounts_configured():
+        return _EMPTY
+    with _db().connect() as conn:
+        part_rows = conn.execute(
+            text("SELECT part_id, name, cat, hidden, deleted, image_hidden, is_new FROM part_overrides")
+        ).fetchall()
+        category_rows = conn.execute(text("SELECT name, hidden, deleted FROM category_overrides")).fetchall()
+        artwork_rows = conn.execute(
+            text(
+                """
+                SELECT id, part_id, width, height, screen_key, print_key, thumb_key
+                FROM catalog_artwork WHERE status = 'active'
+                """
+            )
+        ).fetchall()
+    return _Snapshot(
+        parts={
+            row.part_id: {
+                "id": row.part_id,
+                "name": row.name,
+                "cat": row.cat,
+                "hidden": row.hidden,
+                "deleted": row.deleted,
+                "imageHidden": row.image_hidden,
+                "isNew": row.is_new,
+            }
+            for row in part_rows
+        },
+        categories={
+            row.name: {"name": row.name, "hidden": row.hidden, "deleted": row.deleted} for row in category_rows
+        },
+        artwork={
+            row.part_id: {
+                "id": row.id,
+                "width": row.width,
+                "height": row.height,
+                "screenKey": row.screen_key,
+                "printKey": row.print_key,
+                "thumbKey": row.thumb_key,
+            }
+            for row in artwork_rows
+        },
+    )
+
+
+def _snapshot(force: bool = False) -> _Snapshot:
+    """Current overlay. Serves the last good copy if the database is briefly unreachable."""
+    global _snap
+    now = time.monotonic()
+    with _snap_lock:
+        if not force and _snap is not None and now - _snap[0] < SNAPSHOT_TTL:
+            return _snap[1]
+    try:
+        snap = _load_snapshot()
+    except (SQLAlchemyError, OSError):
+        with _snap_lock:
+            if _snap is not None:
+                return _snap[1]
+        raise HTTPException(status_code=503, detail="Catalog overlay is unavailable")
+    with _snap_lock:
+        _snap = (now, snap)
+    return snap
+
+
+def _effective_cat(base_cat: str, override: dict[str, Any] | None) -> str:
+    return override["cat"] if override and override["cat"] else base_cat
+
+
+def _is_visible(part_id: str, cat: str, snap: _Snapshot) -> bool:
+    override = snap.parts.get(part_id)
+    if override and (override["hidden"] or override["deleted"]):
+        return False
+    category = snap.categories.get(cat)
+    return not (category and (category["hidden"] or category["deleted"]))
+
+
+def _artwork_meta(part_id: str, snap: _Snapshot) -> dict[str, Any] | None:
+    art = snap.artwork.get(part_id)
+    override = snap.parts.get(part_id)
+    if art is None or (override and override["imageHidden"]):
+        return None
+    return {
+        "url": f"/api/catalog-artwork/{part_id}",
+        "printUrl": f"/api/catalog-artwork/{part_id}?print=true",
+        "width": art["width"],
+        "height": art["height"],
+    }
+
+
+def _decorate(item: dict[str, Any], part_id: str, snap: _Snapshot) -> dict[str, Any]:
+    """Attach admin state to one catalog item.
+
+    Hidden images and replacement artwork clear ``drawingId``. The frontend
+    requests geometry by catalog part id so overlay checks cannot be bypassed
+    through a moved-part drawing alias.
+    """
+    override = snap.parts.get(part_id)
+    artwork = _artwork_meta(part_id, snap)
+    image_hidden = bool(override and override["imageHidden"])
+    if artwork:
+        item["artwork"] = artwork
+    if image_hidden:
+        item["imageHidden"] = True
+    if image_hidden or artwork:
+        item["drawingId"] = None
+    if override is not None or item["cat"] in snap.categories:
+        item["adminOverride"] = True
+    return item
+
+
+def apply_catalog(payload: dict[str, Any], member: bool) -> dict[str, Any]:
+    """Overlay admin edits onto a catalog document without mutating it.
+
+    Hidden or deleted parts and parts in hidden or deleted categories are
+    dropped. Name and category overrides are applied. Member-only parts are
+    appended for members; guests only ever receive the parts already in
+    ``payload`` (the starter set). Top-level stats are passed through unchanged.
+    """
+    snap = _snapshot()
+    parts: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for base in payload.get("parts", []):
+        part_id = base["id"]
+        seen.add(part_id)
+        override = snap.parts.get(part_id)
+        cat = _effective_cat(base["cat"], override)
+        if not _is_visible(part_id, cat, snap):
+            continue
+        item = {**base, "cat": cat}
+        if override and override["name"]:
+            item["name"] = override["name"]
+        parts.append(_decorate(item, part_id, snap))
+    if member:
+        for part_id, override in snap.parts.items():
+            if not override["isNew"] or part_id in seen or override["deleted"]:
+                continue
+            cat = override["cat"] or ""
+            if not _is_visible(part_id, cat, snap):
+                continue
+            item: dict[str, Any] = {
+                "id": part_id,
+                "name": override["name"] or part_id,
+                "cat": cat,
+                "drawingId": None,
+                "source": "admin",
+            }
+            parts.append(_decorate(item, part_id, snap))
+    return {**payload, "parts": parts}
+
+
+def part_override(part_id: str) -> dict[str, Any] | None:
+    """Raw override for a part id (camelCase), or ``None`` when untouched."""
+    return _snapshot().parts.get(part_id)
+
+
+def artwork_for(part_id: str) -> dict[str, Any] | None:
+    """Public artwork metadata for a part, or ``None`` if no visible image exists."""
+    return _artwork_meta(part_id, _snapshot())
+
+
+def assert_part_visible(part_id: str) -> None:
+    """Raise 404 unless the part exists and is visible after overlays."""
+    snap = _snapshot()
+    override = snap.parts.get(part_id)
+    base = _base_index().get(part_id)
+    if base is None and not (override and override["isNew"] and not override["deleted"]):
+        raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+    cat = _effective_cat(base["cat"] if base else "", override)
+    if not _is_visible(part_id, cat, snap):
+        raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+
+
+# -- authorization ----------------------------------------------------------------
+
+
+def _origin_of(value: str) -> str | None:
+    parts = urlsplit(value.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        return None
+    return f"{parts.scheme}://{parts.netloc.lower()}"
+
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
+
+
+def _origin_guard(request: Request) -> None:
+    """Unsafe methods must come from the trusted origin, never from a cross-site page.
+
+    With ``WORKSHOP_CUSTOM_DOMAIN`` set, the request origin must equal
+    ``https://<domain>`` exactly. Without it (sandbox), a request is trusted when
+    the browser reports ``Sec-Fetch-Site: same-origin`` and ``Origin`` and
+    ``Referer`` name the same origin, or when it comes from localhost.
+    """
+    if request.method not in UNSAFE_METHODS:
+        return
+    forbidden = HTTPException(status_code=403, detail="Cross-origin request blocked")
+    fetch_site = request.headers.get("sec-fetch-site", "").strip().lower()
+    if fetch_site == "cross-site":
+        raise forbidden
+    origin_header = request.headers.get("origin")
+    origin = _origin_of(origin_header) if origin_header else None
+    if origin_header and origin is None:
+        raise forbidden
+    referer_header = request.headers.get("referer")
+    referer_origin = _origin_of(referer_header) if referer_header else None
+    if referer_header and referer_origin is None:
+        raise forbidden
+    if origin and referer_origin and origin != referer_origin:
+        raise forbidden
+    seen = origin or referer_origin
+    if seen is None:
+        raise forbidden
+    domain = os.environ.get("WORKSHOP_CUSTOM_DOMAIN", "").strip().lower()
+    if domain:
+        allowed = seen == f"https://{domain}"
+    else:
+        same_origin = fetch_site == "same-origin" and origin is not None and referer_origin is not None
+        allowed = same_origin or urlsplit(seen).hostname in LOCAL_HOSTS
+    if not allowed:
+        raise forbidden
+
+
+def _no_store(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+def _is_admin(user_id: str) -> bool:
+    with _db().connect() as conn:
+        row = conn.execute(
+            text("SELECT is_admin FROM member_profiles WHERE user_id = :u"),
+            {"u": user_id},
+        ).fetchone()
+    return bool(row and row.is_admin)
+
+
+def _is_admin_quiet(user_id: str) -> bool:
+    try:
+        return _is_admin(user_id)
+    except (HTTPException, SQLAlchemyError, OSError):
+        return False
+
+
+def require_admin(request: Request) -> dict[str, Any]:
+    """Signed-in member whose admin role is read fresh from the database."""
+    member = require_member(request)
+    if not _is_admin(member["id"]):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return member
+
+
+def require_admin_write(request: Request) -> dict[str, Any]:
+    """Admin plus a session created within the re-auth window."""
+    member = require_admin(request)
+    created = member.get("sessionCreatedAt")
+    if created is None:
+        raise HTTPException(status_code=403, detail="Recent sign-in required")
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    if datetime.now(UTC) - created > REAUTH_WINDOW:
+        raise HTTPException(status_code=403, detail="Recent sign-in required")
+    return member
+
+
+# -- validation helpers -------------------------------------------------------------
+
+
+def _clean_text(value: str, label: str) -> str:
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise HTTPException(status_code=422, detail=f"{label} is required")
+    return cleaned
+
+
+def _check_part_id(part_id: str) -> None:
+    if not ID_PATTERN.match(part_id):
+        raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+
+
+def _ts(value: Any) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _like(q: str) -> str:
+    escaped = q.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+    return f"%{escaped}%"
+
+
+def _lock_part(conn: Any, part_id: str) -> None:
+    """Transaction-scoped advisory lock so artwork changes for one part run one at a time."""
+    conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"catalog-artwork:{part_id}"})
+
+
+def _audit(conn: Any, actor: str, action: str, target: str, detail: dict[str, Any]) -> None:
+    conn.execute(
+        text(
+            """
+            INSERT INTO admin_audit (actor, action, target, detail)
+            VALUES (:a, :act, :t, CAST(:d AS JSONB))
+            """
+        ),
+        {"a": actor, "act": action, "t": target, "d": json.dumps(detail, separators=(",", ":"))},
+    )
+
+
+def _require_known_part(part_id: str) -> None:
+    if part_id in _base_index():
+        return
+    override = _snapshot(force=True).parts.get(part_id)
+    if not (override and override["isNew"]):
+        raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+
+
+# -- admin view builders ------------------------------------------------------------
+
+
+def _admin_part(part_id: str, base: dict[str, Any] | None, override: dict[str, Any] | None, snap: _Snapshot) -> dict[str, Any]:
+    cat = _effective_cat(base["cat"] if base else "", override)
+    item: dict[str, Any] = {
+        "id": part_id,
+        "name": (override and override["name"]) or (base["name"] if base else part_id),
+        "cat": cat,
+        "hidden": bool(override and override["hidden"]),
+        "deleted": bool(override and override["deleted"]),
+        "imageHidden": bool(override and override["imageHidden"]),
+    }
+    if part_id in snap.artwork:
+        item["artworkUrl"] = f"/api/catalog-artwork/{part_id}?thumb=true"
+    return item
+
+
+def _admin_part_view(part_id: str) -> dict[str, Any]:
+    snap = _snapshot(force=True)
+    return _admin_part(part_id, _base_index().get(part_id), snap.parts.get(part_id), snap)
+
+
+def _iter_parts(snap: _Snapshot) -> Iterator[tuple[str, dict[str, Any] | None, dict[str, Any] | None]]:
+    base = _base_index()
+    for part_id, base_part in base.items():
+        yield part_id, base_part, snap.parts.get(part_id)
+    for part_id, override in snap.parts.items():
+        if override["isNew"] and part_id not in base:
+            yield part_id, None, override
+
+
+def _category_counts(snap: _Snapshot) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for part_id, base_part, override in _iter_parts(snap):
+        if override and override["deleted"]:
+            continue
+        cat = _effective_cat(base_part["cat"] if base_part else "", override)
+        counts[cat] = counts.get(cat, 0) + 1
+    return counts
+
+
+# -- artwork processing ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NormalisedArtwork:
+    source_format: str
+    width: int
+    height: int
+    screen_png: bytes
+    print_jpeg: bytes
+    thumb_png: bytes
+
+
+def _encode_png(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def normalise_artwork(data: bytes) -> NormalisedArtwork:
+    """Decode an uploaded raster and re-encode it from pixels only.
+
+    Only PNG, JPEG and WebP are accepted, judged by the decoder rather than the
+    declared content type. SVG and other formats fail to decode. Metadata is
+    dropped because every output is a fresh encode. Animation keeps the first
+    frame.
+    """
+    if not data:
+        raise HTTPException(status_code=422, detail="Upload is empty")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Image must be 5 MB or smaller")
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            source_format = probe.format or ""
+            width, height = probe.size
+            if source_format not in ARTWORK_FORMATS:
+                raise HTTPException(status_code=415, detail="Upload a PNG, JPEG or WebP image")
+            if width < 1 or height < 1 or width * height > MAX_PIXELS:
+                raise HTTPException(status_code=413, detail="Image must be 20 megapixels or smaller")
+            rgba = ImageOps.exif_transpose(probe).convert("RGBA")
+    except HTTPException:
+        raise
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise HTTPException(status_code=422, detail="Could not read image") from exc
+
+    background = Image.new("RGB", rgba.size, (255, 255, 255))
+    background.paste(rgba, mask=rgba.getchannel("A"))
+    print_buffer = io.BytesIO()
+    background.save(print_buffer, format="JPEG", quality=92)
+
+    thumb = rgba.copy()
+    thumb.thumbnail((THUMB_PX, THUMB_PX), Image.Resampling.LANCZOS)
+    return NormalisedArtwork(
+        source_format=source_format,
+        width=rgba.size[0],
+        height=rgba.size[1],
+        screen_png=_encode_png(rgba),
+        print_jpeg=print_buffer.getvalue(),
+        thumb_png=_encode_png(thumb),
+    )
+
+
+class _PrivateStore:
+    """Private S3 bucket for artwork. Objects are reachable only via presigned URLs."""
+
+    def __init__(self) -> None:
+        self._client: Any = None
+        self._lock = threading.Lock()
+
+    def _s3(self) -> tuple[Any, str]:
+        bucket = _env("STORAGE_BUCKET")
+        if not bucket:
+            raise HTTPException(status_code=503, detail="Artwork storage is not configured")
+        with self._lock:
+            if self._client is None:
+                import boto3
+                from botocore.config import Config
+
+                self._client = boto3.client(
+                    "s3",
+                    endpoint_url=_env("STORAGE_ENDPOINT") or None,
+                    region_name=_env("STORAGE_REGION") or None,
+                    aws_access_key_id=_env("STORAGE_ACCESS_KEY_ID") or None,
+                    aws_secret_access_key=_env("STORAGE_SECRET_ACCESS_KEY") or None,
+                    config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+                )
+        return self._client, bucket
+
+    def put(self, key: str, body: bytes, content_type: str) -> None:
+        client, bucket = self._s3()
+        client.put_object(Bucket=bucket, Key=key, Body=body, ContentType=content_type)
+
+    def delete(self, key: str) -> None:
+        client, bucket = self._s3()
+        client.delete_object(Bucket=bucket, Key=key)
+
+    def read(self, key: str) -> bytes:
+        client, bucket = self._s3()
+        stream = client.get_object(Bucket=bucket, Key=key)["Body"]
+        try:
+            return stream.read()
+        finally:
+            stream.close()
+
+    def signed_url(self, key: str) -> str:
+        client, bucket = self._s3()
+        return client.generate_presigned_url(
+            "get_object", Params={"Bucket": bucket, "Key": key}, ExpiresIn=SIGNED_URL_TTL
+        )
+
+
+_storage = _PrivateStore()
+
+
+# -- bootstrap ------------------------------------------------------------------------
+
+
+def bootstrap_admin(email: str) -> str:
+    """Grant admin to an existing, verified account. Run manually, never on startup.
+
+    Resolves exactly one ``neon_auth.user`` by email, requires ``emailVerified``
+    so an unverified sign-up cannot claim the role, and records the grant in the
+    audit log. Returns the user id.
+    """
+    normalised = email.strip().lower()
+    if not normalised:
+        raise ValueError("email is required")
+    with _db().begin() as conn:
+        rows = conn.execute(
+            text('SELECT CAST(id AS TEXT) AS id, "emailVerified" AS verified FROM neon_auth."user" WHERE lower(email) = :e'),
+            {"e": normalised},
+        ).fetchall()
+        if len(rows) != 1:
+            raise ValueError(f"Expected exactly one account for {normalised}, found {len(rows)}")
+        if not rows[0].verified:
+            raise ValueError("Account email must be verified before it can be made admin")
+        user_id = rows[0].id
+        conn.execute(
+            text(
+                """
+                INSERT INTO member_profiles (user_id, tier, is_admin, updated_at)
+                VALUES (:u, 'free', TRUE, NOW())
+                ON CONFLICT (user_id) DO UPDATE SET is_admin = TRUE, updated_at = NOW()
+                """
+            ),
+            {"u": user_id},
+        )
+        _audit(conn, "bootstrap", "admin.grant", user_id, {"source": "bootstrap_admin"})
+    _invalidate()
+    return user_id
+
+
+# -- request models ---------------------------------------------------------------------
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class TierIn(_Strict):
+    tier: Literal["free", "supporter"]
+
+
+class PartCreateIn(_Strict):
+    id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    cat: str = Field(min_length=1, max_length=100)
+
+
+class PartPatchIn(_Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    cat: str | None = Field(default=None, min_length=1, max_length=100)
+    hidden: bool | None = None
+    deleted: bool | None = None
+    imageHidden: bool | None = None
+
+
+class CategoryPatchIn(_Strict):
+    hidden: bool | None = None
+    deleted: bool | None = None
+
+
+# -- routers -------------------------------------------------------------------------------
+
+router = APIRouter(
+    prefix="/api/admin",
+    dependencies=[Depends(_no_store), Depends(_origin_guard)],
+)
+public_router = APIRouter(prefix="/api")
+
+
+@router.get("/users")
+def list_users(
+    actor: dict[str, Any] = Depends(require_admin),
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1, le=10_000),
+) -> dict[str, Any]:
+    pattern = _like(q.strip())
+    where = """
+        WHERE u.email ILIKE :pat ESCAPE '!' OR u.name ILIKE :pat ESCAPE '!'
+    """
+    with _db().connect() as conn:
+        total = conn.execute(
+            text(f'SELECT COUNT(*) FROM neon_auth."user" u {where}'), {"pat": pattern}
+        ).scalar_one()
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT CAST(u.id AS TEXT) AS id, u.name, u.email,
+                       u."createdAt" AS created_at, u."emailVerified" AS email_verified,
+                       (SELECT MAX(s."createdAt") FROM neon_auth.session s WHERE s."userId" = u.id) AS last_sign_in_at,
+                       COALESCE(p.tier, 'free') AS tier, COALESCE(p.is_admin, FALSE) AS is_admin
+                FROM neon_auth."user" u
+                LEFT JOIN member_profiles p ON p.user_id = CAST(u.id AS TEXT)
+                {where}
+                ORDER BY u."createdAt" DESC NULLS LAST, u.id
+                LIMIT :limit OFFSET :offset
+                """
+            ),
+            {"pat": pattern, "limit": PAGE_SIZE, "offset": (page - 1) * PAGE_SIZE},
+        ).fetchall()
+    users = [
+        {
+            "id": row.id,
+            "name": row.name or "",
+            "email": row.email or "",
+            "createdAt": _ts(row.created_at),
+            "emailVerified": bool(row.email_verified),
+            "lastSignInAt": _ts(row.last_sign_in_at),
+            "tier": row.tier,
+            "admin": bool(row.is_admin),
+        }
+        for row in rows
+    ]
+    return {"users": users, "total": total, "page": page}
+
+
+@router.patch("/users/{user_id}")
+def set_user_tier(
+    user_id: str,
+    body: TierIn,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    if not user_id or len(user_id) > 128:
+        raise HTTPException(status_code=404, detail="User not found")
+    with _db().begin() as conn:
+        exists = conn.execute(
+            text('SELECT 1 FROM neon_auth."user" WHERE CAST(id AS TEXT) = :u'), {"u": user_id}
+        ).fetchone()
+        if not exists:
+            raise HTTPException(status_code=404, detail="User not found")
+        conn.execute(
+            text(
+                """
+                INSERT INTO member_profiles (user_id, tier, is_admin, updated_at)
+                VALUES (:u, :t, FALSE, NOW())
+                ON CONFLICT (user_id) DO UPDATE SET tier = EXCLUDED.tier, updated_at = NOW()
+                """
+            ),
+            {"u": user_id, "t": body.tier},
+        )
+        is_admin = conn.execute(
+            text("SELECT is_admin FROM member_profiles WHERE user_id = :u"), {"u": user_id}
+        ).scalar_one()
+        _audit(conn, actor["id"], "user.tier", user_id, {"tier": body.tier})
+    return {"id": user_id, "tier": body.tier, "admin": bool(is_admin)}
+
+
+@router.get("/parts")
+def list_parts(
+    actor: dict[str, Any] = Depends(require_admin),
+    q: str = Query("", max_length=100),
+    page: int = Query(1, ge=1, le=10_000),
+    status: str = Query("all", pattern="^(all|visible|hidden|deleted)$"),
+) -> dict[str, Any]:
+    needle = q.strip().lower()
+    snap = _snapshot(force=True)
+    matches: list[tuple[str, dict[str, Any] | None, dict[str, Any] | None]] = []
+    for part_id, base, override in _iter_parts(snap):
+        if needle and needle not in part_id.lower():
+            name = ((override and override["name"]) or (base["name"] if base else "")).lower()
+            if needle not in name:
+                continue
+        deleted = bool(override and override["deleted"])
+        hidden = bool(override and override["hidden"])
+        cat = _effective_cat(base["cat"] if base else "", override)
+        visible = _is_visible(part_id, cat, snap)
+        if status == "visible" and not visible:
+            continue
+        if status == "hidden" and (not hidden or deleted):
+            continue
+        if status == "deleted" and not deleted:
+            continue
+        matches.append((part_id, base, override))
+    start = (page - 1) * PAGE_SIZE
+    window = matches[start : start + PAGE_SIZE]
+    return {
+        "parts": [_admin_part(pid, base, override, snap) for pid, base, override in window],
+        "total": len(matches),
+        "page": page,
+    }
+
+
+@router.post("/parts", status_code=201)
+def create_part(body: PartCreateIn, actor: dict[str, Any] = Depends(require_admin_write)) -> dict[str, Any]:
+    if not ID_PATTERN.match(body.id):
+        raise HTTPException(status_code=422, detail="Invalid part id")
+    name = _clean_text(body.name, "Name")
+    cat = _clean_text(body.cat, "Category")
+    if body.id in _base_index():
+        raise HTTPException(status_code=409, detail="Part id already exists")
+    with _db().begin() as conn:
+        inserted = conn.execute(
+            text(
+                """
+                INSERT INTO part_overrides (part_id, name, cat, is_new, updated_at, updated_by)
+                VALUES (:p, :n, :c, TRUE, NOW(), :by)
+                ON CONFLICT (part_id) DO NOTHING
+                RETURNING part_id
+                """
+            ),
+            {"p": body.id, "n": name, "c": cat, "by": actor["id"]},
+        ).fetchone()
+        if not inserted:
+            raise HTTPException(status_code=409, detail="Part id already exists")
+        _audit(conn, actor["id"], "part.create", body.id, {"name": name, "cat": cat})
+    _invalidate()
+    return _admin_part_view(body.id)
+
+
+@router.put("/parts/{part_id}")
+def update_part(
+    part_id: str,
+    body: PartPatchIn,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    _check_part_id(part_id)
+    _require_known_part(part_id)
+    changes = body.model_dump(exclude_none=True)
+    if "name" in changes:
+        changes["name"] = _clean_text(changes["name"], "Name")
+    if "cat" in changes:
+        changes["cat"] = _clean_text(changes["cat"], "Category")
+    with _db().begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO part_overrides (part_id, name, cat, hidden, deleted, image_hidden, is_new, updated_at, updated_by)
+                VALUES (:p, :name, :cat, COALESCE(:hidden, FALSE), COALESCE(:deleted, FALSE),
+                        COALESCE(:image_hidden, FALSE), FALSE, NOW(), :by)
+                ON CONFLICT (part_id) DO UPDATE SET
+                    name = COALESCE(:name, part_overrides.name),
+                    cat = COALESCE(:cat, part_overrides.cat),
+                    hidden = COALESCE(:hidden, part_overrides.hidden),
+                    deleted = COALESCE(:deleted, part_overrides.deleted),
+                    image_hidden = COALESCE(:image_hidden, part_overrides.image_hidden),
+                    updated_at = NOW(),
+                    updated_by = :by
+                """
+            ),
+            {
+                "p": part_id,
+                "name": changes.get("name"),
+                "cat": changes.get("cat"),
+                "hidden": changes.get("hidden"),
+                "deleted": changes.get("deleted"),
+                "image_hidden": changes.get("imageHidden"),
+                "by": actor["id"],
+            },
+        )
+        _audit(conn, actor["id"], "part.update", part_id, changes)
+    _invalidate()
+    return _admin_part_view(part_id)
+
+
+@router.post("/parts/{part_id}/artwork", status_code=201)
+def upload_artwork(
+    part_id: str,
+    file: UploadFile = File(...),
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    _check_part_id(part_id)
+    _require_known_part(part_id)
+    data = file.file.read(MAX_UPLOAD_BYTES + 1)
+    artwork = normalise_artwork(data)
+    artwork_id = uuid.uuid4().hex
+    prefix = f"catalog-artwork/{part_id}/{artwork_id}"
+    source_key = f"{prefix}/source.{ARTWORK_FORMATS[artwork.source_format]}"
+    screen_key = f"{prefix}/screen.png"
+    print_key = f"{prefix}/print.jpg"
+    thumb_key = f"{prefix}/thumb.png"
+    _storage.put(source_key, data, f"image/{artwork.source_format.lower()}")
+    # Derived objects are registered before each put so a partial failure can still be cleaned up.
+    # The original upload (source_key) is deliberately not registered: it is kept for recovery.
+    written: list[str] = []
+    try:
+        for key, body, content_type in (
+            (screen_key, artwork.screen_png, "image/png"),
+            (print_key, artwork.print_jpeg, "image/jpeg"),
+            (thumb_key, artwork.thumb_png, "image/png"),
+        ):
+            written.append(key)
+            _storage.put(key, body, content_type)
+        with _db().begin() as conn:
+            _lock_part(conn, part_id)
+            conn.execute(
+                text(
+                    """
+                    UPDATE catalog_artwork SET status = 'replaced', status_at = NOW()
+                    WHERE part_id = :p AND status = 'active'
+                    """
+                ),
+                {"p": part_id},
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO catalog_artwork (id, part_id, status, source_key, screen_key, print_key, thumb_key,
+                                                 width, height, source_format, created_by)
+                    VALUES (:id, :p, 'active', :src, :scr, :prt, :thm, :w, :h, :fmt, :by)
+                    """
+                ),
+                {
+                    "id": artwork_id,
+                    "p": part_id,
+                    "src": source_key,
+                    "scr": screen_key,
+                    "prt": print_key,
+                    "thm": thumb_key,
+                    "w": artwork.width,
+                    "h": artwork.height,
+                    "fmt": artwork.source_format,
+                    "by": actor["id"],
+                },
+            )
+            _audit(conn, actor["id"], "artwork.upload", part_id, {"artwork": artwork_id, "format": artwork.source_format})
+    except BaseException:
+        # The transaction rolled back, so the previous active artwork is still live. Only this
+        # attempt's new derived objects are removed; replaced objects are kept on purpose.
+        _discard_objects(written)
+        raise
+    _invalidate()
+    return {"partId": part_id, "artwork": artwork_for(part_id)}
+
+
+def _discard_objects(keys: list[str]) -> None:
+    """Best-effort delete of objects written by a failed upload. Never raises, so the original error wins."""
+    for key in keys:
+        try:
+            _storage.delete(key)
+        except Exception:  # noqa: BLE001 - cleanup failure must not mask the upload error
+            _log.exception("could not remove orphaned artwork object %s", key)
+
+
+@router.post("/parts/{part_id}/rerender")
+def rerender_part(part_id: str, actor: dict[str, Any] = Depends(require_admin_write)) -> dict[str, Any]:
+    _check_part_id(part_id)
+    _require_known_part(part_id)
+    # Re-render first: if the LDraw source is missing, the active artwork must stay live.
+    if _rerender is not None:
+        _rerender(part_id)
+    with _db().begin() as conn:
+        _lock_part(conn, part_id)
+        conn.execute(text("""
+            INSERT INTO part_overrides (part_id, image_hidden, updated_by)
+            VALUES (:p, FALSE, :by)
+            ON CONFLICT (part_id) DO UPDATE SET image_hidden = FALSE,
+                updated_by = EXCLUDED.updated_by, updated_at = NOW()
+        """), {"p": part_id, "by": actor["id"]})
+        discarded = conn.execute(
+            text(
+                """
+                UPDATE catalog_artwork SET status = 'discarded', status_at = NOW()
+                WHERE part_id = :p AND status = 'active'
+                """
+            ),
+            {"p": part_id},
+        ).rowcount
+        _audit(conn, actor["id"], "part.rerender", part_id, {"discardedArtwork": discarded > 0})
+    _invalidate()
+    return {"partId": part_id, "discardedArtwork": discarded > 0}
+
+
+@router.get("/categories")
+def list_categories(actor: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    snap = _snapshot(force=True)
+    counts = _category_counts(snap)
+    names = sorted(set(counts) | set(snap.categories))
+    return {
+        "categories": [
+            {
+                "name": name,
+                "hidden": bool(snap.categories.get(name, {}).get("hidden")),
+                "deleted": bool(snap.categories.get(name, {}).get("deleted")),
+                "count": counts.get(name, 0),
+            }
+            for name in names
+        ]
+    }
+
+
+@router.put("/categories/{name:path}")
+def update_category(
+    name: str,
+    body: CategoryPatchIn,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    name = _clean_text(name, "Category")
+    snap = _snapshot(force=True)
+    if name not in _category_counts(snap) and name not in snap.categories:
+        raise HTTPException(status_code=404, detail="Category not found")
+    changes = body.model_dump(exclude_none=True)
+    with _db().begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO category_overrides (name, hidden, deleted, updated_at, updated_by)
+                VALUES (:n, COALESCE(:hidden, FALSE), COALESCE(:deleted, FALSE), NOW(), :by)
+                ON CONFLICT (name) DO UPDATE SET
+                    hidden = COALESCE(:hidden, category_overrides.hidden),
+                    deleted = COALESCE(:deleted, category_overrides.deleted),
+                    updated_at = NOW(),
+                    updated_by = :by
+                """
+            ),
+            {"n": name, "hidden": changes.get("hidden"), "deleted": changes.get("deleted"), "by": actor["id"]},
+        )
+        _audit(conn, actor["id"], "category.update", name, changes)
+    _invalidate()
+    snap = _snapshot(force=True)
+    counts = _category_counts(snap)
+    state = snap.categories.get(name, {})
+    return {
+        "name": name,
+        "hidden": bool(state.get("hidden")),
+        "deleted": bool(state.get("deleted")),
+        "count": counts.get(name, 0),
+    }
+
+
+@router.get("/audit")
+def list_audit(
+    actor: dict[str, Any] = Depends(require_admin),
+    limit: int = Query(100, ge=1, le=200),
+) -> dict[str, Any]:
+    with _db().connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT id, actor, action, target, created_at
+                FROM admin_audit ORDER BY id DESC LIMIT :limit
+                """
+            ),
+            {"limit": limit},
+        ).fetchall()
+    return {
+        "events": [
+            {
+                "id": row.id,
+                "actor": row.actor,
+                "action": row.action,
+                "target": row.target,
+                "createdAt": _ts(row.created_at),
+            }
+            for row in rows
+        ]
+    }
+
+
+@public_router.get("/catalog-artwork/{part_id}")
+def get_catalog_artwork(
+    part_id: str,
+    request: Request,
+    thumb: bool = False,
+    inline: bool = False,
+    printable: bool = Query(False, alias="print"),
+) -> Response:
+    """Redirect to a short-lived signed URL, under the same gates as the catalog."""
+    if not ID_PATTERN.match(part_id):
+        raise HTTPException(status_code=404, detail="Unknown part id")
+    member = optional_member(request)
+    if member is None and part_id not in _guest_ids():
+        raise HTTPException(status_code=404, detail="Unknown part id")
+    try:
+        assert_part_visible(part_id)
+    except HTTPException:
+        # Admins can still preview artwork for parts that are hidden from the catalog.
+        if member is None or not _is_admin_quiet(member["id"]):
+            raise
+    snap = _snapshot()
+    art = snap.artwork.get(part_id)
+    override = snap.parts.get(part_id)
+    if art is None or (override and override["imageHidden"]):
+        raise HTTPException(status_code=404, detail="No artwork for this part")
+    key = art["thumbKey"] if thumb else art["printKey"] if printable else art["screenKey"]
+    if inline:
+        return Response(
+            content=_storage.read(key),
+            media_type="image/jpeg" if printable and not thumb else "image/png",
+            headers={"Cache-Control": "private, max-age=60", "Vary": "Cookie", "X-Content-Type-Options": "nosniff"},
+        )
+    return RedirectResponse(
+        _storage.signed_url(key),
+        status_code=302,
+        headers={"Cache-Control": "private, no-store"},
+    )

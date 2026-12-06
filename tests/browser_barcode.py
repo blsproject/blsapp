@@ -3,7 +3,9 @@ import os
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as p:
-    browser = p.chromium.launch()
+    # BLS_CHROMIUM_PATH optionally points at an installed Chromium when the
+    # Playwright-managed browser build is unavailable in the sandbox.
+    browser = p.chromium.launch(args=['--no-sandbox'], executable_path=os.environ.get('BLS_CHROMIUM_PATH') or None)
     page = browser.new_page(viewport={"width": 1440, "height": 1000})
     page.goto('http://localhost:' + os.environ.get('APP_PORT', '3001'))
     add = page.get_by_role('switch', name='Add Barcode', exact=True)

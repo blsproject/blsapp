@@ -24,10 +24,12 @@ import {
   initials,
   listSets,
   renameSet,
+  sendVerificationEmail,
   signIn,
   signUp,
   updateSet,
   type LabelSetSummary,
+  type Member,
 } from "@/lib/account";
 import type { useAccountSync } from "@/lib/useAccountSync";
 
@@ -356,6 +358,62 @@ const defaultSetName = () =>
 
 type Pending = { id: string; kind: "open" | "update" | "delete" | "rename" } | null;
 
+function VerificationNotice({ member }: { member: Member }) {
+  const [sendState, setSendState] = useState<{ status: "idle" | "sending" | "sent" | "error"; message?: string }>({
+    status: "idle",
+  });
+
+  if (member.emailVerified === undefined) return null;
+  if (member.emailVerified) {
+    return (
+      <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-emerald-700">
+        <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
+        Email verified
+      </p>
+    );
+  }
+
+  const sending = sendState.status === "sending";
+  const send = async () => {
+    if (sending) return;
+    setSendState({ status: "sending" });
+    try {
+      await sendVerificationEmail(member.email);
+      setSendState({ status: "sent" });
+    } catch (e) {
+      setSendState({ status: "error", message: `Couldn’t send the verification email. ${errorText(e)}` });
+    }
+  };
+
+  return (
+    <div className="rounded-xl bg-amber-50 px-3 py-2.5 ring-1 ring-amber-200/70">
+      <div className="flex items-center gap-2 text-[12.5px] text-amber-800">
+        <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
+        <span className="flex-1">Email not verified</span>
+        <button
+          type="button"
+          disabled={sending}
+          onClick={send}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-semibold text-amber-900 ring-1 ring-amber-300 transition hover:bg-amber-100 disabled:opacity-50"
+        >
+          {sending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+          {sending ? "Sending…" : "Send Verification Email"}
+        </button>
+      </div>
+      {sendState.status === "sent" && (
+        <p role="status" className="mt-2 text-[12px] leading-snug text-amber-900">
+          Verification email sent to {member.email}. Check your inbox and spam folder, then open the link.
+        </p>
+      )}
+      {sendState.status === "error" && (
+        <p role="alert" className="mt-2 text-[12px] leading-snug text-red-700">
+          {sendState.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function MemberView({
   account,
   settings,
@@ -489,6 +547,8 @@ function MemberView({
           Sign Out
         </button>
       </div>
+
+      <VerificationNotice member={member} />
 
       <SyncLine account={account} />
 

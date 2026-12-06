@@ -1,0 +1,1297 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  History,
+  ImagePlus,
+  Loader2,
+  Package,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Tags,
+  Trash2,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { initials } from "@/lib/account";
+import {
+  ARTWORK_MAX_BYTES,
+  ARTWORK_TYPES,
+  createPart,
+  listAudit,
+  listCategories,
+  listParts,
+  listUsers,
+  rerenderPart,
+  updateCategory,
+  updatePart,
+  updateUserTier,
+  uploadArtwork,
+  validateArtwork,
+  type AdminAuditEvent,
+  type AdminCategory,
+  type AdminPart,
+  type AdminUser,
+  type Tier,
+} from "@/lib/admin";
+
+const PAGE_SIZE = 40;
+
+type Tab = "members" | "catalog" | "categories" | "activity";
+const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
+  { id: "members", label: "Members", icon: Users },
+  { id: "catalog", label: "Catalog", icon: Package },
+  { id: "categories", label: "Categories", icon: Tags },
+  { id: "activity", label: "Activity", icon: History },
+];
+
+const TIER_OPTIONS: { value: Tier; label: string }[] = [
+  { value: "free", label: "Free" },
+  { value: "supporter", label: "Supporter" },
+];
+
+type Notice = { kind: "status" | "error"; text: string } | null;
+/** Runs a mutation: locks all mutation controls while in flight and reports the outcome. */
+type Run = (key: string, fn: () => Promise<unknown>, success: string) => Promise<boolean>;
+
+const btnBase =
+  "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-40";
+const btnPrimary = `${btnBase} bg-primary text-primary-foreground shadow-sm hover:brightness-110 focus-visible:ring-primary/30`;
+const btnSecondary = `${btnBase} bg-white text-zinc-800 ring-1 ring-zinc-200 hover:bg-zinc-50 focus-visible:ring-primary/20`;
+const btnDanger = `${btnBase} bg-red-600 text-white shadow-sm hover:bg-red-700 focus-visible:ring-red-300`;
+const btnGhostDanger = `${btnBase} text-red-700 ring-1 ring-red-200 hover:bg-red-50 focus-visible:ring-red-200`;
+const fieldClass =
+  "h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[14px] outline-none transition placeholder:text-zinc-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:opacity-50";
+
+function messageOf(e: unknown): string {
+  return e instanceof Error ? e.message : "Something went wrong.";
+}
+
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+function formatDate(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : dateFormat.format(d);
+}
+
+/** Loads on mount and whenever `deps` change; keeps the previous data visible while reloading. */
+function useAsync<T>(load: () => Promise<T>, deps: unknown[]) {
+  const [version, setVersion] = useState(0);
+  const requestKey = JSON.stringify([...deps, version]);
+  const [state, setState] = useState<{ key: string | null; data: T | null; error: string | null }>({
+    key: null,
+    data: null,
+    error: null,
+  });
+  useEffect(() => {
+    let active = true;
+    load().then(
+      (data) => {
+        if (active) setState({ key: requestKey, data, error: null });
+      },
+      (e: unknown) => {
+        if (active) setState((s) => ({ key: requestKey, data: s.data, error: messageOf(e) }));
+      },
+    );
+    return () => {
+      active = false;
+    };
+    // `load` is intentionally excluded; `requestKey` encodes the values it depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestKey]);
+  const loading = state.key !== requestKey;
+  return {
+    data: state.data,
+    error: loading ? null : state.error,
+    loading,
+    reload: () => setVersion((v) => v + 1),
+  };
+}
+
+/** Search box whose query settles 300 ms after typing and resets pagination to page 1. */
+function useSearch(initial: string) {
+  const [draft, setDraft] = useState(initial);
+  const [query, setQuery] = useState(initial.trim());
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setQuery(draft.trim());
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [draft]);
+  return { draft, setDraft, query, page, setPage };
+}
+
+function clientPage<T>(items: T[], page: number): T[] {
+  return items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+}
+
+export function AdminPanel({ onClose, initialPartId }: { onClose: () => void; initialPartId?: string }) {
+  const [tab, setTab] = useState<Tab>(initialPartId ? "catalog" : "members");
+  const [notice, setNotice] = useState<Notice>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const pendingRef = useRef(false);
+  const uid = useId();
+
+  const run: Run = async (key, fn, success) => {
+    if (pendingRef.current) return false;
+    pendingRef.current = true;
+    setPending(key);
+    setNotice(null);
+    try {
+      await fn();
+      setNotice({ kind: "status", text: success });
+      return true;
+    } catch (e) {
+      setNotice({ kind: "error", text: messageOf(e) });
+      return false;
+    } finally {
+      pendingRef.current = false;
+      setPending(null);
+    }
+  };
+
+  const selectTab = (next: Tab, focus = false) => {
+    setTab(next);
+    setNotice(null);
+    if (focus) document.getElementById(`${uid}-tab-${next}`)?.focus();
+  };
+
+  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const idx = TABS.findIndex((t) => t.id === tab);
+    let next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = TABS.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    selectTab(TABS[next].id, true);
+  };
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-zinc-50 text-zinc-900 antialiased">
+      <header className="sticky top-0 z-20 border-b border-zinc-200/80 bg-white/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 pt-3 sm:px-6">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            <ArrowLeft aria-hidden className="h-4 w-4" />
+            Back to catalog
+          </button>
+          <h1 className="flex-1 text-[16px] font-semibold tracking-tight">Admin</h1>
+        </div>
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div
+            role="tablist"
+            aria-label="Admin sections"
+            onKeyDown={onTabKey}
+            className="-mb-px flex gap-1 overflow-x-auto"
+          >
+            {TABS.map(({ id, label, icon: Icon }) => {
+              const selected = tab === id;
+              return (
+                <button
+                  key={id}
+                  id={`${uid}-tab-${id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`${uid}-panel`}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => selectTab(id)}
+                  className={`flex items-center gap-2 border-b-2 px-3 py-2.5 text-[13.5px] font-medium transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 ${
+                    selected
+                      ? "border-primary text-primary"
+                      : "border-transparent text-zinc-500 hover:text-zinc-800"
+                  }`}
+                >
+                  <Icon aria-hidden className="h-4 w-4" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
+        <NoticeBar notice={notice} onDismiss={() => setNotice(null)} />
+        <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${tab}`}>
+          {tab === "members" && <MembersTab run={run} pending={pending} />}
+          {tab === "catalog" && <CatalogTab run={run} pending={pending} initialPartId={initialPartId} />}
+          {tab === "categories" && <CategoriesTab run={run} pending={pending} />}
+          {tab === "activity" && <ActivityTab />}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------------- shared */
+
+function NoticeBar({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
+  if (!notice) return null;
+  const isError = notice.kind === "error";
+  return (
+    <div
+      role={isError ? "alert" : "status"}
+      className={`mb-5 flex items-start gap-2.5 rounded-xl px-3.5 py-2.5 text-[13px] ring-1 ${
+        isError ? "bg-red-50 text-red-700 ring-red-200/70" : "bg-emerald-50 text-emerald-800 ring-emerald-200/70"
+      }`}
+    >
+      {isError ? (
+        <AlertCircle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+      ) : (
+        <Check aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+      )}
+      <span className="flex-1 leading-snug">{notice.text}</span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss message"
+        className="-m-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md opacity-70 transition hover:opacity-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-current/20"
+      >
+        <X aria-hidden className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function Toolbar({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <h2 id={id} className="text-[20px] font-bold tracking-tight">
+        {title}
+      </h2>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">{children}</div>
+    </div>
+  );
+}
+
+function SearchField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="relative block w-full sm:w-72">
+      <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-9 w-full rounded-lg border border-zinc-200 bg-white pl-9 pr-3 text-[14px] outline-none transition placeholder:text-zinc-400 focus:border-primary focus:ring-4 focus:ring-primary/15"
+      />
+    </label>
+  );
+}
+
+function Card({ children, labelledBy }: { children: ReactNode; labelledBy: string }) {
+  return (
+    <section
+      aria-labelledby={labelledBy}
+      className="overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200/80 shadow-sm"
+    >
+      {children}
+    </section>
+  );
+}
+
+function ListStatus({
+  loading,
+  error,
+  label,
+  onRetry,
+}: {
+  loading: boolean;
+  error: string | null;
+  label: string;
+  onRetry: () => void;
+}) {
+  if (error) {
+    return (
+      <div role="alert" className="flex items-center gap-3 px-4 py-4 text-[13px] text-red-700">
+        <AlertCircle aria-hidden className="h-4 w-4 shrink-0" />
+        <span className="flex-1">{error}</span>
+        <button type="button" onClick={onRetry} className="font-semibold text-primary hover:underline">
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (loading) {
+    return (
+      <div role="status" className="flex items-center gap-2 px-4 py-4 text-[13px] text-zinc-500">
+        <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+        Loading {label}…
+      </div>
+    );
+  }
+  return null;
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <p className="px-4 py-10 text-center text-[13px] text-zinc-500">{children}</p>;
+}
+
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 transition hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 disabled:opacity-35 disabled:hover:bg-transparent"
+    >
+      {children}
+    </button>
+  );
+}
+
+function Pager({
+  page,
+  total,
+  onPage,
+  disabled,
+}: {
+  page: number;
+  total: number;
+  onPage: (p: number) => void;
+  disabled?: boolean;
+}) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  return (
+    <nav
+      aria-label="Pagination"
+      className="flex items-center justify-between gap-3 border-t border-zinc-100 px-4 py-2 text-[12.5px] text-zinc-500"
+    >
+      <span aria-live="polite">
+        Page {page} of {pages} · {total} total
+      </span>
+      <div className="flex items-center gap-1">
+        <IconButton label="Previous page" disabled={disabled || page <= 1} onClick={() => onPage(page - 1)}>
+          <ChevronLeft aria-hidden className="h-4 w-4" />
+        </IconButton>
+        <IconButton label="Next page" disabled={disabled || page >= pages} onClick={() => onPage(page + 1)}>
+          <ChevronRight aria-hidden className="h-4 w-4" />
+        </IconButton>
+      </div>
+    </nav>
+  );
+}
+
+const BADGE_TONES = {
+  neutral: "bg-zinc-100 text-zinc-600",
+  primary: "bg-primary/10 text-primary",
+  warn: "bg-amber-50 text-amber-800",
+  danger: "bg-red-50 text-red-700",
+} as const;
+
+function Badge({ tone = "neutral", children }: { tone?: keyof typeof BADGE_TONES; children: ReactNode }) {
+  return <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${BADGE_TONES[tone]}`}>{children}</span>;
+}
+
+function Spinner() {
+  return <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />;
+}
+
+/* ---------------------------------------------------------------- members */
+
+function MembersTab({ run, pending }: { run: Run; pending: string | null }) {
+  const search = useSearch("");
+  const users = useAsync(() => listUsers(search.query, search.page), [search.query, search.page]);
+  const mutate = (key: string, fn: () => Promise<unknown>, success: string) =>
+    run(
+      key,
+      async () => {
+        await fn();
+        users.reload();
+      },
+      success,
+    );
+
+  const items = users.data?.users ?? [];
+  const total = users.data?.total ?? 0;
+
+  return (
+    <>
+      <Toolbar id="admin-members-heading" title="Members">
+        <SearchField label="Search members" value={search.draft} onChange={search.setDraft} />
+      </Toolbar>
+      <Card labelledBy="admin-members-heading">
+        <ListStatus loading={users.loading} error={users.error} label="members" onRetry={users.reload} />
+        {!users.loading && !users.error && items.length === 0 && <Empty>No members match this search.</Empty>}
+        {items.length > 0 && (
+          <ul className="divide-y divide-zinc-100" aria-label="Members">
+            {items.map((u) => (
+              <MemberRow key={u.id} user={u} busy={pending !== null} pendingKey={pending} mutate={mutate} />
+            ))}
+          </ul>
+        )}
+        <Pager page={search.page} total={total} onPage={search.setPage} disabled={users.loading} />
+      </Card>
+    </>
+  );
+}
+
+function MemberRow({
+  user,
+  busy,
+  pendingKey,
+  mutate,
+}: {
+  user: AdminUser;
+  busy: boolean;
+  pendingKey: string | null;
+  mutate: (key: string, fn: () => Promise<unknown>, success: string) => Promise<boolean>;
+}) {
+  const selectId = useId();
+  const name = user.name.trim() || user.email;
+  const key = `tier:${user.id}`;
+  const rowBusy = pendingKey === key;
+
+  const changeTier = (next: Tier) => {
+    if (next === user.tier) return;
+    const label = TIER_OPTIONS.find((o) => o.value === next)?.label ?? next;
+    void mutate(key, () => updateUserTier(user.id, next), `${name} is now ${label}.`);
+  };
+
+  return (
+    <li className="flex flex-wrap items-center gap-3 px-4 py-3">
+      <span
+        aria-hidden
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-[12px] font-semibold text-zinc-600"
+      >
+        {initials(user)}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2 text-[14px] font-semibold">
+          <span className="truncate">{name}</span>
+          {user.admin && <Badge tone="primary">Admin</Badge>}
+        </p>
+        <p className="truncate text-[12.5px] text-zinc-500">
+          {user.email}
+          {!user.emailVerified && <span className="text-amber-700"> · Email not verified</span>}
+        </p>
+        <p className="text-[12px] text-zinc-400">
+          Joined {formatDate(user.createdAt)} · Last sign-in {formatDate(user.lastSignInAt)}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <label htmlFor={selectId} className="sr-only">
+          Membership tier for {user.email}
+        </label>
+        <select
+          id={selectId}
+          value={user.tier}
+          disabled={busy}
+          onChange={(e) => changeTier(e.target.value as Tier)}
+          className="h-9 rounded-lg border border-zinc-200 bg-white pl-3 pr-8 text-[13px] font-medium outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:opacity-50"
+        >
+          {TIER_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <span className="flex h-4 w-4 items-center justify-center text-zinc-500" aria-hidden={!rowBusy}>
+          {rowBusy && <Spinner />}
+        </span>
+      </div>
+    </li>
+  );
+}
+
+/* ---------------------------------------------------------------- catalog */
+
+type Mutate = (key: string, fn: () => Promise<unknown>, success: string) => Promise<boolean>;
+
+function CatalogTab({
+  run,
+  pending,
+  initialPartId,
+}: {
+  run: Run;
+  pending: string | null;
+  initialPartId?: string;
+}) {
+  const search = useSearch(initialPartId ?? "");
+  const parts = useAsync(() => listParts(search.query, search.page), [search.query, search.page]);
+  const categories = useAsync(() => listCategories(), []);
+  const [selectedId, setSelectedId] = useState<string | null>(initialPartId ?? null);
+  const [snapshot, setSnapshot] = useState<AdminPart | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const mutate: Mutate = (key, fn, success) =>
+    run(
+      key,
+      async () => {
+        await fn();
+        parts.reload();
+      },
+      success,
+    );
+
+  const items = parts.data?.parts ?? [];
+  // Prefer the freshest copy from the list; fall back to the snapshot when the
+  // part is outside the current search results (e.g. just created or filtered out).
+  const selected = (selectedId && items.find((p) => p.id === selectedId)) || snapshot;
+  const selectedPart = selected && selected.id === selectedId ? selected : null;
+  const categoryNames = (categories.data?.categories ?? []).filter((c) => !c.deleted).map((c) => c.name);
+  const busy = pending !== null;
+
+  const select = (part: AdminPart) => {
+    setSelectedId(part.id);
+    setSnapshot(part);
+    setCreating(false);
+  };
+
+  const notFound = !!selectedId && !selectedPart && !parts.loading && !!parts.data;
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div>
+        <Toolbar id="admin-catalog-heading" title="Parts">
+          <SearchField label="Search parts" value={search.draft} onChange={search.setDraft} />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setCreating(true);
+              setSelectedId(null);
+            }}
+            className={`${btnPrimary} w-full sm:w-auto`}
+          >
+            <Plus aria-hidden className="h-4 w-4" />
+            New part
+          </button>
+        </Toolbar>
+        <Card labelledBy="admin-catalog-heading">
+          <ListStatus loading={parts.loading} error={parts.error} label="parts" onRetry={parts.reload} />
+          {!parts.loading && !parts.error && items.length === 0 && <Empty>No parts match this search.</Empty>}
+          {items.length > 0 && (
+            <ul className="divide-y divide-zinc-100" aria-label="Parts">
+              {items.map((p) => {
+                const isSelected = p.id === selectedId;
+                return (
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      onClick={() => select(p)}
+                      aria-current={isSelected ? "true" : undefined}
+                      className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary/20 ${
+                        isSelected ? "bg-primary/5" : ""
+                      }`}
+                    >
+                      <PartThumb part={p} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px] font-medium">{p.name}</span>
+                        <span className="block truncate text-[12px] text-zinc-500">
+                          {p.id} · {p.cat}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 flex-wrap justify-end gap-1">
+                        {p.deleted && <Badge tone="danger">Deleted</Badge>}
+                        {p.hidden && <Badge>Hidden</Badge>}
+                        {p.imageHidden && <Badge tone="warn">Art hidden</Badge>}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <Pager page={search.page} total={parts.data?.total ?? 0} onPage={search.setPage} disabled={parts.loading} />
+        </Card>
+      </div>
+
+      <aside aria-label="Part editor" className="lg:self-start">
+        {creating ? (
+          <NewPartForm
+            categoryNames={categoryNames}
+            busy={busy}
+            run={run}
+            onCreated={(part) => {
+              setCreating(false);
+              setSelectedId(part.id);
+              setSnapshot(part);
+              search.setDraft(part.id);
+              parts.reload();
+            }}
+            onCancel={() => setCreating(false)}
+          />
+        ) : selectedPart ? (
+          <PartEditor
+            key={selectedPart.id}
+            part={selectedPart}
+            categoryNames={categoryNames}
+            pending={pending}
+            mutate={mutate}
+          />
+        ) : (
+          <div className="rounded-2xl bg-white px-6 py-10 text-center ring-1 ring-zinc-200/80">
+            <p className="text-[14px] font-semibold">{notFound ? "Part not found" : "No part selected"}</p>
+            <p className="mt-1 text-[13px] text-zinc-500">
+              {notFound
+                ? `“${selectedId}” isn’t in the catalog. Search for another part.`
+                : "Choose a part from the list to edit it, or create a new one."}
+            </p>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+function PartThumb({ part, size = "sm" }: { part: AdminPart; size?: "sm" | "lg" }) {
+  const box = size === "lg" ? "h-40 w-full" : "h-10 w-10";
+  return (
+    <span className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100 ${box}`}>
+      {part.artworkUrl ? (
+        <img src={part.artworkUrl} alt="" loading="lazy" className="h-full w-full object-contain" />
+      ) : (
+        <Package aria-hidden className="h-4 w-4 text-zinc-400" />
+      )}
+    </span>
+  );
+}
+
+function Switch({
+  label,
+  description,
+  checked,
+  disabled,
+  busy,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled: boolean;
+  busy: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex items-center gap-3 py-3">
+      <div className="min-w-0 flex-1">
+        <p id={id} className="text-[14px] font-medium">
+          {label}
+        </p>
+        <p className="text-[12px] text-zinc-500">{description}</p>
+      </div>
+      {busy && <Spinner />}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-labelledby={id}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 disabled:opacity-40 ${
+          checked ? "justify-end bg-primary" : "justify-start bg-zinc-300"
+        }`}
+      >
+        <span className="h-5 w-5 rounded-full bg-white shadow-sm" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+function PartEditor({
+  part,
+  categoryNames,
+  pending,
+  mutate,
+}: {
+  part: AdminPart;
+  categoryNames: string[];
+  pending: string | null;
+  mutate: Mutate;
+}) {
+  const uid = useId();
+  const listId = `${uid}-cats`;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(part.name);
+  const [cat, setCat] = useState(part.cat);
+  const [confirm, setConfirm] = useState<"delete" | "rerender" | null>(null);
+  const [artVersion, setArtVersion] = useState(0);
+  const busy = pending !== null;
+
+  const trimmedName = name.trim();
+  const trimmedCat = cat.trim();
+  const dirty = trimmedName !== part.name || trimmedCat !== part.cat;
+  const valid = trimmedName.length > 0 && trimmedCat.length > 0;
+  const artSrc =
+    part.artworkUrl && artVersion ? `${part.artworkUrl}${part.artworkUrl.includes("?") ? "&" : "?"}v=${artVersion}` : part.artworkUrl;
+
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    if (!dirty || !valid || busy) return;
+    const patch: { name?: string; cat?: string } = {};
+    if (trimmedName !== part.name) patch.name = trimmedName;
+    if (trimmedCat !== part.cat) patch.cat = trimmedCat;
+    void mutate(`save:${part.id}`, () => updatePart(part.id, patch), `Saved ${trimmedName}.`);
+  };
+
+  const onFile = (file: File | undefined) => {
+    if (!file) return;
+    void mutate(
+      `art:${part.id}`,
+      async () => {
+        const problem = validateArtwork(file);
+        if (problem) throw new Error(problem);
+        await uploadArtwork(part.id, file);
+        setArtVersion(Date.now());
+      },
+      "Artwork replaced.",
+    );
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const runConfirmed = () => {
+    const kind = confirm;
+    setConfirm(null);
+    if (kind === "delete") {
+      void mutate(
+        `delete:${part.id}`,
+        () => updatePart(part.id, { deleted: true }),
+        `${part.name} deleted. Restore it at any time.`,
+      );
+    } else if (kind === "rerender") {
+      void mutate(`rerender:${part.id}`, () => rerenderPart(part.id), `Artwork re-rendered for ${part.name}.`);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl bg-white p-4 ring-1 ring-zinc-200/80 shadow-sm">
+      <div className="flex items-start gap-3">
+        <div className="w-28 shrink-0">
+          <PartThumb part={{ ...part, artworkUrl: artSrc }} size="lg" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-[12px] text-zinc-500">{part.id}</p>
+          <h2 className="truncate text-[17px] font-semibold tracking-tight">{part.name}</h2>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {part.deleted && <Badge tone="danger">Deleted</Badge>}
+            {part.hidden && <Badge>Hidden</Badge>}
+            {part.imageHidden && <Badge tone="warn">Art hidden</Badge>}
+            {!part.deleted && !part.hidden && !part.imageHidden && <Badge tone="primary">Visible</Badge>}
+          </div>
+        </div>
+      </div>
+
+      <form onSubmit={save} className="mt-4 space-y-3" aria-label={`Edit ${part.id}`}>
+        <div>
+          <label htmlFor={`${uid}-name`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+            Name
+          </label>
+          <input
+            id={`${uid}-name`}
+            value={name}
+            disabled={busy}
+            onChange={(e) => setName(e.target.value)}
+            className={fieldClass}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${uid}-cat`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+            Category
+          </label>
+          <input
+            id={`${uid}-cat`}
+            value={cat}
+            disabled={busy}
+            list={listId}
+            onChange={(e) => setCat(e.target.value)}
+            className={fieldClass}
+          />
+          <datalist id={listId}>
+            {categoryNames.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </div>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          {busy && pending === `save:${part.id}` && <Spinner />}
+          <button type="submit" disabled={busy || !dirty || !valid} className={btnPrimary}>
+            Save details
+          </button>
+        </div>
+      </form>
+
+      <div className="mt-4 divide-y divide-zinc-100 border-t border-zinc-100">
+        <Switch
+          label="Hide part"
+          description="Hidden parts are not shown in the catalog."
+          checked={part.hidden}
+          disabled={busy}
+          busy={pending === `hidden:${part.id}`}
+          onChange={(next) =>
+            void mutate(`hidden:${part.id}`, () => updatePart(part.id, { hidden: next }), next ? "Part hidden." : "Part shown.")
+          }
+        />
+        <Switch
+          label="Hide artwork"
+          description="Shows the part without its artwork image."
+          checked={part.imageHidden}
+          disabled={busy}
+          busy={pending === `imageHidden:${part.id}`}
+          onChange={(next) =>
+            void mutate(
+              `imageHidden:${part.id}`,
+              () => updatePart(part.id, { imageHidden: next }),
+              next ? "Artwork hidden." : "Artwork shown.",
+            )
+          }
+        />
+      </div>
+
+      <div className="mt-2 grid gap-2 border-t border-zinc-100 pt-4 sm:grid-cols-2">
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={btnSecondary}>
+          {pending === `art:${part.id}` ? <Spinner /> : <ImagePlus aria-hidden className="h-4 w-4" />}
+          Replace image
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setConfirm("rerender")}
+          className={btnSecondary}
+        >
+          {pending === `rerender:${part.id}` ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
+          Regenerate from LDraw
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ARTWORK_TYPES.join(",")}
+          tabIndex={-1}
+          aria-hidden
+          className="sr-only"
+          onChange={(e) => onFile(e.target.files?.[0])}
+        />
+      </div>
+      <p className="mt-1.5 text-[11.5px] text-zinc-500">
+        Replacement images must be PNG, JPEG, or WebP, up to {ARTWORK_MAX_BYTES / (1024 * 1024)} MB.
+      </p>
+
+      <div className="mt-4 border-t border-zinc-100 pt-4">
+        {part.deleted ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[12.5px] text-zinc-500">This part is deleted. Restoring it brings it back as it was.</p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void mutate(`restore:${part.id}`, () => updatePart(part.id, { deleted: false }), `${part.name} restored.`)
+              }
+              className={btnSecondary}
+            >
+              {pending === `restore:${part.id}` ? <Spinner /> : <RotateCcw aria-hidden className="h-4 w-4" />}
+              Restore part
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[12.5px] text-zinc-500">Deletes are recoverable. You can restore the part later.</p>
+            <button type="button" disabled={busy} onClick={() => setConfirm("delete")} className={btnGhostDanger}>
+              {pending === `delete:${part.id}` ? <Spinner /> : <Trash2 aria-hidden className="h-4 w-4" />}
+              Delete part
+            </button>
+          </div>
+        )}
+      </div>
+
+      {confirm && (
+        <ConfirmBox
+          title={confirm === "delete" ? `Delete ${part.name}?` : `Regenerate ${part.name} from LDraw?`}
+          body={
+            confirm === "delete"
+              ? "The part will be removed from the catalog. Nothing is permanently erased, and you can restore it at any time."
+              : "The artwork is rebuilt from the LDraw source and replaces the current image."
+          }
+          actionLabel={confirm === "delete" ? "Delete part" : "Regenerate"}
+          destructive={confirm === "delete"}
+          onCancel={() => setConfirm(null)}
+          onConfirm={runConfirmed}
+        />
+      )}
+    </div>
+  );
+}
+
+function ConfirmBox({
+  title,
+  body,
+  actionLabel,
+  destructive,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  body: string;
+  actionLabel: string;
+  destructive: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const uid = useId();
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      onCancel();
+    }
+  };
+  return (
+    <div
+      role="alertdialog"
+      aria-labelledby={`${uid}-title`}
+      aria-describedby={`${uid}-body`}
+      onKeyDown={onKey}
+      className="mt-4 rounded-xl bg-zinc-50 p-3.5 ring-1 ring-zinc-200"
+    >
+      <p id={`${uid}-title`} className="text-[13.5px] font-semibold">
+        {title}
+      </p>
+      <p id={`${uid}-body`} className="mt-1 text-[12.5px] leading-relaxed text-zinc-600">
+        {body}
+      </p>
+      <div className="mt-3 flex justify-end gap-2">
+        <button type="button" onClick={onCancel} autoFocus className={btnSecondary}>
+          Cancel
+        </button>
+        <button type="button" onClick={onConfirm} className={destructive ? btnDanger : btnPrimary}>
+          {actionLabel}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function NewPartForm({
+  categoryNames,
+  busy,
+  run,
+  onCreated,
+  onCancel,
+}: {
+  categoryNames: string[];
+  busy: boolean;
+  run: Run;
+  onCreated: (part: AdminPart) => void;
+  onCancel: () => void;
+}) {
+  const uid = useId();
+  const listId = `${uid}-cats`;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [id, setId] = useState("");
+  const [name, setName] = useState("");
+  const [cat, setCat] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+
+  const valid = id.trim() !== "" && !/\s/.test(id.trim()) && name.trim() !== "" && cat.trim() !== "";
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    const part = { id: id.trim(), name: name.trim(), cat: cat.trim() };
+    void run(
+      "create",
+      async () => {
+        if (file) {
+          const problem = validateArtwork(file);
+          if (problem) throw new Error(problem);
+        }
+        await createPart(part);
+        onCreated({ ...part, hidden: false, deleted: false, imageHidden: false });
+        if (file) {
+          try {
+            await uploadArtwork(part.id, file);
+          } catch (err) {
+            throw new Error(
+              `${part.id} was created, but the artwork upload failed: ${messageOf(err)} Replace the image from the part editor.`,
+              { cause: err },
+            );
+          }
+        }
+      },
+      `${part.name} created.`,
+    );
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      aria-labelledby={`${uid}-title`}
+      className="space-y-3.5 rounded-2xl bg-white p-5 ring-1 ring-zinc-200/80 shadow-sm"
+    >
+      <h2 id={`${uid}-title`} className="text-[17px] font-semibold tracking-tight">
+        New part
+      </h2>
+      <div>
+        <label htmlFor={`${uid}-id`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+          Part ID
+        </label>
+        <input
+          id={`${uid}-id`}
+          value={id}
+          disabled={busy}
+          required
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setId(e.target.value)}
+          className={`${fieldClass} font-mono`}
+        />
+      </div>
+      <div>
+        <label htmlFor={`${uid}-name`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+          Name
+        </label>
+        <input
+          id={`${uid}-name`}
+          value={name}
+          disabled={busy}
+          required
+          onChange={(e) => setName(e.target.value)}
+          className={fieldClass}
+        />
+      </div>
+      <div>
+        <label htmlFor={`${uid}-cat`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+          Category
+        </label>
+        <input
+          id={`${uid}-cat`}
+          value={cat}
+          disabled={busy}
+          required
+          list={listId}
+          onChange={(e) => setCat(e.target.value)}
+          className={fieldClass}
+        />
+        <datalist id={listId}>
+          {categoryNames.map((c) => (
+            <option key={c} value={c} />
+          ))}
+        </datalist>
+      </div>
+      <div>
+        <span className="mb-1 block text-[12px] font-medium text-zinc-600">Artwork (optional)</span>
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={`${btnSecondary} w-full`}>
+          <ImagePlus aria-hidden className="h-4 w-4" />
+          {file ? file.name : "Choose image"}
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={ARTWORK_TYPES.join(",")}
+          tabIndex={-1}
+          aria-hidden
+          className="sr-only"
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+        />
+        <p className="mt-1.5 text-[11.5px] text-zinc-500">PNG, JPEG, or WebP, up to 5 MB. Uploaded after the part is created.</p>
+      </div>
+      <div className="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onClick={onCancel} disabled={busy} className={btnSecondary}>
+          Cancel
+        </button>
+        <button type="submit" disabled={busy || !valid} className={btnPrimary}>
+          {busy && <Spinner />}
+          Create part
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/* ------------------------------------------------------------- categories */
+
+function CategoriesTab({ run, pending }: { run: Run; pending: string | null }) {
+  const categories = useAsync(() => listCategories().then((r) => r.categories), []);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [confirmName, setConfirmName] = useState<string | null>(null);
+  const busy = pending !== null;
+
+  const needle = q.trim().toLowerCase();
+  const filtered: AdminCategory[] = (categories.data ?? []).filter((c) => c.name.toLowerCase().includes(needle));
+
+  const mutate = (key: string, fn: () => Promise<unknown>, success: string) =>
+    run(
+      key,
+      async () => {
+        await fn();
+        categories.reload();
+      },
+      success,
+    );
+
+  const onSearch = (value: string) => {
+    setQ(value);
+    setPage(1);
+  };
+
+  return (
+    <>
+      <Toolbar id="admin-categories-heading" title="Categories">
+        <SearchField label="Search categories" value={q} onChange={onSearch} />
+      </Toolbar>
+      <Card labelledBy="admin-categories-heading">
+        <ListStatus loading={categories.loading} error={categories.error} label="categories" onRetry={categories.reload} />
+        {!categories.loading && !categories.error && filtered.length === 0 && (
+          <Empty>No categories match this search.</Empty>
+        )}
+        {filtered.length > 0 && (
+          <ul className="divide-y divide-zinc-100" aria-label="Categories">
+            {clientPage(filtered, page).map((c) => {
+              const hideKey = `cat:hidden:${c.name}`;
+              const deleteKey = `cat:deleted:${c.name}`;
+              return (
+                <li key={c.name} className="px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className={`flex items-center gap-2 truncate text-[14px] font-medium ${c.deleted ? "text-zinc-400 line-through" : ""}`}>
+                        <span className="truncate">{c.name}</span>
+                        {c.deleted && <Badge tone="danger">Deleted</Badge>}
+                        {c.hidden && <Badge>Hidden</Badge>}
+                      </p>
+                      <p className="text-[12px] text-zinc-500">
+                        {c.count} {c.count === 1 ? "part" : "parts"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void mutate(
+                            hideKey,
+                            () => updateCategory(c.name, { hidden: !c.hidden }),
+                            `${c.name} ${c.hidden ? "shown" : "hidden"}.`,
+                          )
+                        }
+                        className={btnSecondary}
+                      >
+                        {pending === hideKey ? <Spinner /> : c.hidden ? <Eye aria-hidden className="h-4 w-4" /> : <EyeOff aria-hidden className="h-4 w-4" />}
+                        {c.hidden ? "Show" : "Hide"}
+                      </button>
+                      {c.deleted ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void mutate(deleteKey, () => updateCategory(c.name, { deleted: false }), `${c.name} restored.`)}
+                          className={btnSecondary}
+                        >
+                          {pending === deleteKey ? <Spinner /> : <RotateCcw aria-hidden className="h-4 w-4" />}
+                          Restore
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setConfirmName(c.name)}
+                          className={btnGhostDanger}
+                        >
+                          {pending === deleteKey ? <Spinner /> : <Trash2 aria-hidden className="h-4 w-4" />}
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {confirmName === c.name && (
+                    <ConfirmBox
+                      title={`Delete category “${c.name}”?`}
+                      body="The category is removed from the catalog. Deletes are recoverable; restore it from this tab at any time."
+                      actionLabel="Delete category"
+                      destructive
+                      onCancel={() => setConfirmName(null)}
+                      onConfirm={() => {
+                        setConfirmName(null);
+                        void mutate(deleteKey, () => updateCategory(c.name, { deleted: true }), `${c.name} deleted. Restore it at any time.`);
+                      }}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <Pager page={page} total={filtered.length} onPage={setPage} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- activity */
+
+const activityTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function ActivityTab() {
+  const audit = useAsync(() => listAudit().then((r) => r.events), []);
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+
+  const needle = q.trim().toLowerCase();
+  const events: AdminAuditEvent[] = (audit.data ?? []).filter((e) =>
+    [e.actor, e.action, e.target].some((v) => v.toLowerCase().includes(needle)),
+  );
+
+  const onSearch = (value: string) => {
+    setQ(value);
+    setPage(1);
+  };
+
+  return (
+    <>
+      <Toolbar id="admin-activity-heading" title="Activity">
+        <SearchField label="Search activity" value={q} onChange={onSearch} />
+        <button type="button" onClick={audit.reload} disabled={audit.loading} className={btnSecondary}>
+          {audit.loading ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
+          Refresh
+        </button>
+      </Toolbar>
+      <Card labelledBy="admin-activity-heading">
+        <ListStatus loading={audit.loading && !audit.data} error={audit.error} label="activity" onRetry={audit.reload} />
+        {!audit.loading && !audit.error && events.length === 0 && <Empty>No activity matches this search.</Empty>}
+        {events.length > 0 && (
+          <ul className="divide-y divide-zinc-100" aria-label="Audit events">
+            {clientPage(events, page).map((e) => (
+              <li key={String(e.id)} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
+                <span className="text-[13.5px] font-medium">{e.action}</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-zinc-600">{e.target}</span>
+                <span className="text-[12px] text-zinc-500">{e.actor}</span>
+                <time dateTime={e.createdAt} className="w-full text-[12px] text-zinc-400 sm:w-auto">
+                  {formatActivityTime(e.createdAt)}
+                </time>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Pager page={page} total={events.length} onPage={setPage} />
+      </Card>
+    </>
+  );
+}
+
+function formatActivityTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : activityTime.format(d);
+}

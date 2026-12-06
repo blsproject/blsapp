@@ -54,6 +54,7 @@ import { PRINT_PROFILES, OTHER_PROFILE_GROUPS, PrintProfileThumb, isTileProfile 
 import { ColorField } from "@/components/ColorField";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
+import { AdminPanel } from "@/components/AdminPanel";
 import { useAccountSync } from "@/lib/useAccountSync";
 import { HOME_URL, applyAccessScale, applyUiInk, clearLocalData, loadAccessScale, loadUiInk, pageReload, type AccessScale, type UiInk } from "@/lib/support";
 import {
@@ -410,8 +411,8 @@ export default function App() {
     setPreviewUid(null);
   };
   const account = useAccountSync({ settings, queue, apply: applySaved, notify });
-  // Free tier: guests browse and label the built-in starter parts. The full
-  // catalog loads only for signed-in members.
+  // Both tiers load the authoritative catalog so admin takedowns apply to guests.
+  // The server sends only starter parts to guests and the full catalog to members.
   const memberCatalogQuery = account.probed && account.member ? 1 : 0;
   const hadMemberCatalog = useRef(false);
   useEffect(() => {
@@ -423,11 +424,10 @@ export default function App() {
     }
   }, [memberCatalogQuery]);
   useEffect(() => {
-    if (!memberCatalogQuery) return;
+    if (!account.probed) return;
     let live = true;
     loadFullCatalog().then((data) => {
       if (!live) return;
-      if (data.count < 1000) throw new Error('Sign in to load the full catalog.');
       setCatalogSource(data.source);
       setDrawingCount(data.drawingCount ?? 0);
       setCatalogStatus('ready');
@@ -436,7 +436,7 @@ export default function App() {
       setCat('All');
     }).catch(() => { if (live) setCatalogStatus('error'); });
     return () => { live = false; };
-  }, [catalogAttempt, memberCatalogQuery]);
+  }, [catalogAttempt, memberCatalogQuery, account.probed]);
   const [previewUid, setPreviewUid] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [mobileTab, setMobileTab] = useState<"catalog" | "labels">("catalog");
@@ -453,6 +453,8 @@ export default function App() {
   const [showTextSize, setShowTextSize] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [adminPart, setAdminPart] = useState<string | null>(null);
+  const openAdmin = (partId = "") => { setShowAbout(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
   const catalogAreaRef = useRef<HTMLDivElement>(null);
   const aboutHeadingRef = useRef<HTMLHeadingElement>(null);
   const openAbout = () => {
@@ -828,8 +830,9 @@ export default function App() {
           {visibleParts.map((p) => {
             const q = qtyById.get(p.id) ?? 0;
             return (
+              <div key={p.id} className="relative">
+              {account.member?.admin && <button type="button" aria-label={`Admin edit ${p.id}`} onClick={() => openAdmin(p.id)} className="absolute right-2 top-2 z-10 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-primary shadow-sm">Edit</button>}
               <button
-                key={p.id}
                 type="button"
                 onClick={() => addPart(p.id)}
                 className={cn(
@@ -858,6 +861,7 @@ export default function App() {
                   </span>
                 </div>
               </button>
+              </div>
             );
           })}
         </div>
@@ -1595,6 +1599,7 @@ export default function App() {
                 <HandCoins className="h-4 w-4" />
                 <span className="hidden sm:inline">Donate</span>
               </button>
+              {account.member?.admin && <button type="button" onClick={() => openAdmin()} className={HEADER_BTN}>Admin</button>}
               {account.enabled &&
                 (account.member ? (
                   <button
@@ -1651,7 +1656,8 @@ export default function App() {
                 <AboutPage embedded />
               </>
             )}
-            <div hidden={showAbout}>{catalog}</div>
+            {adminPart !== null && account.member?.admin && <AdminPanel initialPartId={adminPart || undefined} onClose={() => pageReload()} />}
+            <div hidden={showAbout || adminPart !== null}>{catalog}</div>
           </div>
           <div className={cn("w-full px-4 sm:px-6 lg:w-auto lg:px-0", mobileTab !== "labels" && "hidden lg:block")}>
             {sidePanel}

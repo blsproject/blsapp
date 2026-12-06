@@ -51,3 +51,28 @@ def test_state_validation_rejects_bad_queue():
 
 def test_set_names_are_trimmed():
     assert accounts._clean_name("  Drawer   1 ") == "Drawer 1"
+
+
+def test_me_reports_email_verification_without_session_time(monkeypatch):
+    monkeypatch.setattr(
+        accounts,
+        "require_member",
+        lambda request: {
+            "id": "u1",
+            "email": "owner@example.com",
+            "name": "Owner",
+            "emailVerified": False,
+            "sessionCreatedAt": "2026-01-01T00:00:00",
+        },
+    )
+    monkeypatch.setattr(accounts, "member_flags", lambda user_id: {"admin": False, "tier": "free"})
+    res = client.get("/api/account/me")
+    assert res.status_code == 200
+    assert res.json() == {
+        "id": "u1",
+        "email": "owner@example.com",
+        "name": "Owner",
+        "emailVerified": False,
+        "admin": False,
+        "tier": "free",
+    }

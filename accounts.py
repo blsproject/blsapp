@@ -67,6 +67,14 @@ SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS member_label_sets_user_idx ON member_label_sets (user_id, updated_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS member_profiles (
+        user_id    TEXT PRIMARY KEY,
+        tier       TEXT NOT NULL DEFAULT 'free' CHECK (tier IN ('free', 'supporter')),
+        is_admin   BOOLEAN NOT NULL DEFAULT FALSE,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
 )
 
 
@@ -95,7 +103,8 @@ def _session_token(request: Request) -> str:
     return ""
 
 
-def require_member(request: Request) -> dict[str, str]:
+def require_member(request: Request) -> dict[str, Any]:
+    """The signed-in member. ``sessionCreatedAt`` drives the admin re-auth window."""
     token = _session_token(request)
     if not token:
         raise HTTPException(status_code=401, detail="Sign in required")
@@ -103,7 +112,8 @@ def require_member(request: Request) -> dict[str, str]:
         row = conn.execute(
             text(
                 """
-                SELECT u.id, u.email, u.name
+                SELECT u.id, u.email, u.name, u."emailVerified" AS email_verified,
+                       s."createdAt" AS session_created_at
                 FROM neon_auth.session s
                 JOIN neon_auth."user" u ON s."userId" = u.id
                 WHERE s.token = :token AND s."expiresAt" > NOW()
@@ -113,10 +123,34 @@ def require_member(request: Request) -> dict[str, str]:
         ).fetchone()
     if not row:
         raise HTTPException(status_code=401, detail="Sign in required")
-    return {"id": str(row.id), "email": row.email or "", "name": row.name or ""}
+    return {
+        "id": str(row.id),
+        "email": row.email or "",
+        "name": row.name or "",
+        "emailVerified": bool(row.email_verified),
+        "sessionCreatedAt": row.session_created_at,
+    }
 
 
-def optional_member(request: Request) -> dict[str, str] | None:
+def member_flags(user_id: str) -> dict[str, Any]:
+    """Admin role and tier for a member, read fresh from ``member_profiles``.
+
+    Fails closed: an unreachable database reads as a free, non-admin member.
+    """
+    try:
+        with get_engine().connect() as conn:
+            row = conn.execute(
+                text("SELECT tier, is_admin FROM member_profiles WHERE user_id = :u"),
+                {"u": user_id},
+            ).fetchone()
+    except (HTTPException, SQLAlchemyError, OSError):
+        return {"admin": False, "tier": "free"}
+    if not row:
+        return {"admin": False, "tier": "free"}
+    return {"admin": bool(row.is_admin), "tier": row.tier}
+
+
+def optional_member(request: Request) -> dict[str, Any] | None:
     """The signed-in member, or ``None`` for guests (free tier applies).
 
     Unlike :func:`require_member` this never raises: an invalid session and an
@@ -209,8 +243,15 @@ def account_config() -> dict[str, bool]:
 
 
 @router.get("/account/me")
-def account_me(request: Request) -> dict[str, str]:
-    return require_member(request)
+def account_me(request: Request) -> dict[str, Any]:
+    member = require_member(request)
+    return {
+        "id": member["id"],
+        "email": member["email"],
+        "name": member["name"],
+        "emailVerified": member["emailVerified"],
+        **member_flags(member["id"]),
+    }
 
 
 @router.get("/account/state")

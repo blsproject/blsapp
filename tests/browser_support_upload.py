@@ -56,7 +56,9 @@ def main():
     out = Path('.cache/support-test')
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=['--no-sandbox'])
+        # BLS_CHROMIUM_PATH optionally points at an installed Chromium when the
+        # Playwright-managed browser build is unavailable in the sandbox.
+        browser = p.chromium.launch(args=['--no-sandbox'], executable_path=os.environ.get('BLS_CHROMIUM_PATH') or None)
         page = browser.new_page(viewport={'width': 1440, 'height': 1000}, accept_downloads=True)
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(URL)

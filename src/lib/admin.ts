@@ -1,0 +1,206 @@
+/**
+ * Admin API client. Every endpoint lives under `/api/admin` and is gated on the
+ * server; this module only forwards the same-origin session cookie and surfaces
+ * the server's own error detail.
+ */
+
+export type Tier = "free" | "supporter";
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  email: string;
+  createdAt: string;
+  emailVerified: boolean;
+  lastSignInAt: string | null;
+  tier: Tier;
+  admin: boolean;
+}
+
+export interface AdminUserPage {
+  users: AdminUser[];
+  total: number;
+  page: number;
+}
+
+export interface AdminPart {
+  id: string;
+  name: string;
+  cat: string;
+  hidden: boolean;
+  deleted: boolean;
+  imageHidden: boolean;
+  artworkUrl?: string;
+}
+
+export interface AdminPartPage {
+  parts: AdminPart[];
+  total: number;
+  page: number;
+}
+
+export interface PartPatch {
+  name?: string;
+  cat?: string;
+  hidden?: boolean;
+  deleted?: boolean;
+  imageHidden?: boolean;
+}
+
+export interface NewPart {
+  id: string;
+  name: string;
+  cat: string;
+}
+
+export interface AdminCategory {
+  name: string;
+  hidden: boolean;
+  deleted: boolean;
+  count: number;
+}
+
+export interface CategoryPatch {
+  hidden?: boolean;
+  deleted?: boolean;
+}
+
+export interface AdminAuditEvent {
+  id: string | number;
+  actor: string;
+  action: string;
+  target: string;
+  createdAt: string;
+}
+
+export const ARTWORK_MAX_BYTES = 5 * 1024 * 1024;
+export const ARTWORK_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+
+export const SESSION_MESSAGE = "Sign out and sign back in to confirm sensitive changes.";
+const READ_SESSION_MESSAGE = "Your admin session isn’t active. Sign out and sign back in to continue.";
+
+export class AdminError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "AdminError";
+  }
+}
+
+interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH";
+  json?: unknown;
+  form?: FormData;
+  /** Mutations use the recent-session wording on 401/403. */
+  mutation?: boolean;
+}
+
+function detailText(data: unknown): string | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const detail = (data as { detail?: unknown }).detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((d) => (d && typeof d === "object" && typeof (d as { msg?: unknown }).msg === "string" ? (d as { msg: string }).msg : null))
+      .filter((m): m is string => !!m);
+    if (msgs.length) return msgs.join("; ");
+  }
+  return undefined;
+}
+
+async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  let body: BodyInit | undefined;
+  if (opts.form) {
+    // Let the browser set the multipart boundary; do not set Content-Type here.
+    body = opts.form;
+  } else if (opts.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.json);
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`/api/admin${path}`, {
+      method: opts.method ?? "GET",
+      credentials: "same-origin",
+      headers,
+      body,
+    });
+  } catch {
+    throw new AdminError("Can’t reach the server. Check your connection and try again.", 0);
+  }
+
+  if (res.status === 204) return undefined as T;
+
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    /* non-JSON body */
+  }
+
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new AdminError(opts.mutation ? SESSION_MESSAGE : READ_SESSION_MESSAGE, res.status);
+    }
+    throw new AdminError(detailText(data) ?? `Request failed (${res.status}).`, res.status);
+  }
+  return data as T;
+}
+
+const mutate = <T>(path: string, opts: Omit<RequestOptions, "mutation">) =>
+  request<T>(path, { ...opts, mutation: true });
+
+export function validateArtwork(file: File): string | null {
+  if (!(ARTWORK_TYPES as readonly string[]).includes(file.type)) return "Artwork must be a PNG, JPEG, or WebP image.";
+  if (file.size > ARTWORK_MAX_BYTES) return "Artwork must be 5 MB or smaller.";
+  return null;
+}
+
+export function listUsers(q: string, page: number) {
+  const params = new URLSearchParams({ q, page: String(page) });
+  return request<AdminUserPage>(`/users?${params}`);
+}
+
+export function updateUserTier(id: string, tier: Tier) {
+  return mutate<AdminUser>(`/users/${encodeURIComponent(id)}`, { method: "PATCH", json: { tier } });
+}
+
+export function listParts(q: string, page: number) {
+  const params = new URLSearchParams({ q, page: String(page), status: "all" });
+  return request<AdminPartPage>(`/parts?${params}`);
+}
+
+export function updatePart(id: string, patch: PartPatch) {
+  return mutate<AdminPart>(`/parts/${encodeURIComponent(id)}`, { method: "PUT", json: patch });
+}
+
+export function createPart(part: NewPart) {
+  return mutate<AdminPart>("/parts", { method: "POST", json: part });
+}
+
+export function uploadArtwork(id: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  return mutate<AdminPart>(`/parts/${encodeURIComponent(id)}/artwork`, { method: "POST", form });
+}
+
+export function rerenderPart(id: string) {
+  return mutate<AdminPart>(`/parts/${encodeURIComponent(id)}/rerender`, { method: "POST" });
+}
+
+export function listCategories() {
+  return request<{ categories: AdminCategory[] }>("/categories");
+}
+
+export function updateCategory(name: string, patch: CategoryPatch) {
+  return mutate<AdminCategory>(`/categories/${encodeURIComponent(name)}`, { method: "PUT", json: patch });
+}
+
+export function listAudit() {
+  return request<{ events: AdminAuditEvent[] }>("/audit");
+}

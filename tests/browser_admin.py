@@ -1,0 +1,304 @@
+"""Playwright regression for the Admin console (AdminPanel) integration.
+
+Run against the dev server: uv run python tests/browser_admin.py
+
+Every /api/* call the browser makes is answered from in-memory fixtures, so no
+real account, role, part, or category is read or written. The only real backend
+calls are the unauthenticated and cross-origin checks at the end; both are
+rejected before any database work.
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from urllib.parse import parse_qs, unquote, urlparse
+
+from playwright.sync_api import expect, sync_playwright
+from ui_helpers import auto_dismiss_thanks
+
+PORT = os.environ.get('APP_PORT', '3001')
+BASE = f'http://localhost:{PORT}'
+NOW = '2026-12-01T10:00:00.000Z'
+NEW_NAME = 'Brick 2 x 4 Edited'
+
+
+def admin_member():
+    return {'id': 'mem-admin', 'email': 'admin@example.test', 'name': 'Test Admin', 'admin': True, 'tier': 'supporter'}
+
+
+def plain_member():
+    return {'id': 'mem-plain', 'email': 'plain@example.test', 'name': 'Plain Member', 'admin': False, 'tier': 'free'}
+
+
+class FakeApi:
+    """Stateful /api stand-in. Mutations change this state so the UI can be asserted against it."""
+
+    def __init__(self, member):
+        self.member = member
+        self.users = [
+            {'id': 'mem-free', 'name': 'Ada Free', 'email': 'ada@example.test', 'createdAt': NOW,
+             'emailVerified': True, 'lastSignInAt': None, 'tier': 'free', 'admin': False},
+        ]
+        self.parts = [
+            {'id': '3001', 'name': 'Brick 2 x 4', 'cat': 'Bricks', 'hidden': False, 'deleted': False,
+             'imageHidden': False, 'artworkUrl': None},
+            {'id': '3003', 'name': 'Brick 2 x 2', 'cat': 'Bricks', 'hidden': False, 'deleted': False,
+             'imageHidden': False, 'artworkUrl': None},
+            {'id': '3022', 'name': 'Plate 2 x 2', 'cat': 'Plates', 'hidden': False, 'deleted': False,
+             'imageHidden': False, 'artworkUrl': None},
+        ]
+        self.categories = [
+            {'name': 'Bricks', 'hidden': False, 'deleted': False, 'count': 2},
+            {'name': 'Plates', 'hidden': False, 'deleted': False, 'count': 1},
+        ]
+        self.audit = []
+        self.mutations = []
+        self.admin_reads = 0
+        self.unexpected = []
+
+    def install(self, context):
+        context.route('**/api/**', self.handle)
+
+    def handle(self, route):
+        req = route.request
+        url = urlparse(req.url)
+        path = url.path
+        body = None
+        if req.post_data:
+            body = json.loads(req.post_data)
+
+        if path == '/api/account/config':
+            return self._send(route, 200, {'enabled': True})
+        if path == '/api/account/me':
+            if self.member is None:
+                return self._send(route, 401, {'detail': 'Sign in required'})
+            return self._send(route, 200, self.member)
+        if path == '/api/account/state':
+            if req.method == 'GET':
+                return self._send(route, 200, {'settings': None, 'queue': None, 'updatedAt': None})
+            return self._send(route, 200, {'ok': True, 'updatedAt': NOW})
+        if path == '/api/account/sets':
+            return self._send(route, 200, [])
+        if path == '/api/catalog':
+            return self._send(route, 200, self._catalog())
+        if path.startswith('/api/admin/'):
+            return self._admin(route, req.method, path[len('/api/admin'):], parse_qs(url.query), body)
+
+        self.unexpected.append(f'{req.method} {path}')
+        return self._send(route, 404, {'detail': 'not mocked'})
+
+    def _send(self, route, status, payload):
+        route.fulfill(status=status, content_type='application/json', body=json.dumps(payload))
+
+    def _catalog(self):
+        parts = [{'id': p['id'], 'name': p['name'], 'cat': p['cat'], 'drawingId': None} for p in self.parts]
+        return {'source': 'mock', 'count': len(parts), 'drawingCount': 0, 'catalogCount': len(parts), 'parts': parts}
+
+    def _audit_event(self, action, target):
+        self.audit.append({'id': len(self.audit) + 1, 'actor': self.member['email'], 'action': action,
+                           'target': target, 'createdAt': NOW})
+
+    def _admin(self, route, method, path, query, body):
+        if self.member is None:
+            return self._send(route, 401, {'detail': 'Sign in required'})
+        if not self.member.get('admin'):
+            return self._send(route, 403, {'detail': 'Admin access required'})
+        self.admin_reads += method == 'GET'
+
+        if method == 'GET' and path == '/users':
+            return self._send(route, 200, {'users': self.users, 'total': len(self.users), 'page': 1})
+        if method == 'PATCH' and path.startswith('/users/'):
+            user = next((u for u in self.users if u['id'] == unquote(path.split('/')[2])), None)
+            if user is None or body is None:
+                return self._send(route, 404, {'detail': 'Member not found'})
+            self.mutations.append((method, path, body))
+            user['tier'] = body['tier']
+            self._audit_event('user.tier', user['email'])
+            return self._send(route, 200, user)
+
+        if method == 'GET' and path == '/parts':
+            needle = (query.get('q', [''])[0]).lower()
+            items = [p for p in self.parts if needle in f"{p['id']} {p['name']} {p['cat']}".lower()]
+            return self._send(route, 200, {'parts': items, 'total': len(items), 'page': 1})
+        if method == 'PUT' and path.startswith('/parts/'):
+            part = next((p for p in self.parts if p['id'] == unquote(path.split('/')[2])), None)
+            if part is None or body is None:
+                return self._send(route, 404, {'detail': 'Part not found'})
+            self.mutations.append((method, path, body))
+            part.update({k: v for k, v in body.items() if k in ('name', 'cat', 'hidden', 'deleted', 'imageHidden')})
+            self._audit_event('part.update', part['id'])
+            return self._send(route, 200, part)
+
+        if method == 'GET' and path == '/categories':
+            return self._send(route, 200, {'categories': self.categories})
+        if method == 'PUT' and path.startswith('/categories/'):
+            name = unquote(path[len('/categories/'):])
+            cat = next((c for c in self.categories if c['name'] == name), None)
+            if cat is None or body is None:
+                return self._send(route, 404, {'detail': 'Category not found'})
+            self.mutations.append((method, path, body))
+            cat.update({k: v for k, v in body.items() if k in ('hidden', 'deleted')})
+            self._audit_event('category.update', cat['name'])
+            return self._send(route, 200, cat)
+
+        if method == 'GET' and path == '/audit':
+            return self._send(route, 200, {'events': list(reversed(self.audit))})
+
+        self.unexpected.append(f'{method} /api/admin{path}')
+        return self._send(route, 404, {'detail': 'not mocked'})
+
+
+def new_page(browser, api, errors):
+    context = browser.new_context(viewport={'width': 1440, 'height': 1000})
+    api.install(context)
+    page = context.new_page()
+    auto_dismiss_thanks(page)
+    page.set_default_timeout(15000)
+    page.on('pageerror', lambda error: errors.append(f'pageerror: {error}'))
+    return context, page
+
+
+def notice(page, text):
+    expect(page.get_by_text(text, exact=True)).to_be_visible()
+
+
+def run_admin_flow(browser, errors):
+    api = FakeApi(admin_member())
+    context, page = new_page(browser, api, errors)
+    page.goto(BASE)
+
+    # Admin edit on a catalog card opens the console straight to that part.
+    edit_btn = page.get_by_role('button', name='Admin edit 3001', exact=True)
+    expect(edit_btn).to_be_visible(timeout=30000)
+    expect(page.get_by_role('button', name='Admin', exact=True)).to_be_visible()
+    edit_btn.click()
+    expect(page.get_by_role('tablist', name='Admin sections')).to_be_visible()
+    form = page.get_by_role('form', name='Edit 3001')
+    expect(form).to_be_visible()
+
+    # Part details save.
+    form.get_by_label('Name', exact=True).fill(NEW_NAME)
+    form.get_by_role('button', name='Save details', exact=True).click()
+    notice(page, f'Saved {NEW_NAME}.')
+
+    # Hide, then show again.
+    hide = page.get_by_role('switch', name='Hide part', exact=True)
+    hide.click()
+    notice(page, 'Part hidden.')
+    expect(hide).to_have_attribute('aria-checked', 'true')
+    hide.click()
+    notice(page, 'Part shown.')
+    expect(hide).to_have_attribute('aria-checked', 'false')
+
+    # Delete (recoverable), then restore.
+    page.get_by_role('button', name='Delete part', exact=True).click()
+    dialog = page.get_by_role('alertdialog')
+    dialog.get_by_role('button', name='Delete part', exact=True).click()
+    notice(page, f'{NEW_NAME} deleted. Restore it at any time.')
+    page.get_by_role('button', name='Restore part', exact=True).click()
+    notice(page, f'{NEW_NAME} restored.')
+
+    # Members: Free -> Supporter.
+    page.get_by_role('tab', name='Members', exact=True).click()
+    row = page.get_by_role('list', name='Members').get_by_role('listitem').filter(has_text='ada@example.test')
+    tier = row.get_by_label('Membership tier for ada@example.test')
+    expect(tier).to_have_value('free')
+    tier.select_option(label='Supporter')
+    notice(page, 'Ada Free is now Supporter.')
+    expect(tier).to_have_value('supporter')
+
+    # Categories: hide, then show again.
+    page.get_by_role('tab', name='Categories', exact=True).click()
+    cat_row = page.get_by_role('list', name='Categories').get_by_role('listitem').filter(has_text='Plates')
+    cat_row.get_by_role('button', name='Hide', exact=True).click()
+    notice(page, 'Plates hidden.')
+    cat_row.get_by_role('button', name='Show', exact=True).click()
+    notice(page, 'Plates shown.')
+
+    # Activity reflects the recorded mutations.
+    page.get_by_role('tab', name='Activity', exact=True).click()
+    expect(page.get_by_role('list', name='Audit events')).to_contain_text('ada@example.test')
+
+    expected = [
+        ('PUT', '/parts/3001', {'name': NEW_NAME}),
+        ('PUT', '/parts/3001', {'hidden': True}),
+        ('PUT', '/parts/3001', {'hidden': False}),
+        ('PUT', '/parts/3001', {'deleted': True}),
+        ('PUT', '/parts/3001', {'deleted': False}),
+        ('PATCH', '/users/mem-free', {'tier': 'supporter'}),
+        ('PUT', '/categories/Plates', {'hidden': True}),
+        ('PUT', '/categories/Plates', {'hidden': False}),
+    ]
+    assert api.mutations == expected, api.mutations
+    assert len(api.audit) == len(expected), api.audit
+    assert not api.unexpected, api.unexpected
+    context.close()
+
+
+def run_no_admin_scenario(browser, errors, label, member):
+    api = FakeApi(member)
+    context, page = new_page(browser, api, errors)
+    with page.expect_response(lambda r: r.url.endswith('/api/account/me')):
+        page.goto(BASE)
+    page.wait_for_load_state('networkidle')
+    expect(page.get_by_role('button', name='Admin edit 3001', exact=True)).to_have_count(0)
+    assert page.get_by_role('button', name='Admin', exact=True).count() == 0, f'{label}: Admin button visible'
+    assert page.get_by_role('button', name='Admin edit 3001', exact=True).count() == 0, f'{label}: Admin edit visible'
+    assert api.admin_reads == 0, f'{label}: admin endpoints were read'
+    assert not api.unexpected, api.unexpected
+    context.close()
+
+
+def http_status(method, path, headers=None, data=None):
+    """Status code from the live backend. Retries while the parent restarts the server."""
+    for _ in range(6):
+        req = urllib.request.Request(BASE + path, method=method, headers=headers or {}, data=data)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as res:
+                return res.status
+        except urllib.error.HTTPError as e:
+            return e.code
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            time.sleep(5)
+    raise RuntimeError(f'backend unreachable at {BASE}')
+
+
+def check_backend_guards():
+    problems = []
+    for path in ('/api/admin/users', '/api/admin/parts', '/api/admin/categories', '/api/admin/audit'):
+        status = http_status('GET', path)
+        if status != 401:
+            problems.append(f'GET {path} without auth returned {status}, expected 401')
+    # Rejected before auth or database work: no real row is touched.
+    status = http_status('PATCH', '/api/admin/users/no-such-member', headers={
+        'Content-Type': 'application/json', 'Origin': 'https://evil.example'}, data=b'{"tier":"supporter"}')
+    if status != 403:
+        problems.append(f'cross-origin PATCH returned {status}, expected 403')
+    status = http_status('PUT', '/api/admin/parts/3001', headers={
+        'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site'}, data=b'{"hidden":true}')
+    if status != 403:
+        problems.append(f'cross-site PUT returned {status}, expected 403')
+    return problems
+
+
+def main():
+    errors = []
+    with sync_playwright() as p:
+        # BLS_CHROMIUM_PATH optionally points at an installed Chromium when the
+        # bundled Playwright build is missing.
+        browser = p.chromium.launch(args=['--no-sandbox'], executable_path=os.environ.get('BLS_CHROMIUM_PATH') or None)
+        try:
+            run_admin_flow(browser, errors)
+            run_no_admin_scenario(browser, errors, 'guest', None)
+            run_no_admin_scenario(browser, errors, 'signed-in non-admin', plain_member())
+        finally:
+            browser.close()
+    problems = check_backend_guards()
+    assert not errors, errors
+    assert not problems, problems
+    print('browser_admin: OK')
+
+
+if __name__ == '__main__':
+    main()

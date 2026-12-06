@@ -1,6 +1,6 @@
 import qrcode from "qrcode-generator";
 import { bbox, type V2 } from "./geometry";
-import { PART_MAP, getDrawing } from "./artwork-catalog";
+import { PART_MAP, getDrawing, getCatalogArtwork } from "./artwork-catalog";
 import { barcodeBits } from "./barcode";
 import { getCustomArt, isCustomId } from "./custom-artwork";
 import { pluralizeType, typeNoun } from "./plural";
@@ -568,8 +568,9 @@ export function drawingPrims(
   color: string = DEFAULT_PART_COLOR,
   tint = false,
 ): Prim[] {
-  if (isCustomId(partId)) {
-    const art = getCustomArt(partId);
+  const sharedArt = getCatalogArtwork(partId);
+  if (isCustomId(partId) || sharedArt) {
+    const art = sharedArt ?? getCustomArt(partId);
     if (!art) return [];
     const k = Math.min(box.w / art.w, box.h / art.h);
     const w = art.w * k;

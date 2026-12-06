@@ -9,6 +9,9 @@ export interface Member {
   id: string;
   email: string;
   name: string;
+  admin?: boolean;
+  tier?: "free" | "supporter";
+  emailVerified?: boolean;
 }
 
 export interface SavedState {
@@ -118,6 +121,13 @@ export async function signUp(name: string, email: string, password: string): Pro
   const me = await currentMember();
   if (!me) throw new AccountError("Account created. Sign in to continue.", 401);
   return me;
+}
+
+export async function sendVerificationEmail(email: string): Promise<void> {
+  await request("/api/neon-auth/send-verification-email", {
+    method: "POST",
+    ...json({ email: email.trim(), callbackURL: window.location.origin + "/" }),
+  });
 }
 
 export async function signOut(): Promise<void> {

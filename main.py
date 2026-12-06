@@ -55,6 +55,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from accounts import optional_member, router as accounts_router
+import admin as admin_console
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("LEGO_DATA_DIR", BASE_DIR / "data"))
@@ -1044,6 +1045,12 @@ class DrawingCache:
                 self._data.move_to_end(key)
             return value
 
+    def discard(self, key: str) -> None:
+        with self._lock:
+            value = self._data.pop(key, None)
+            if value is not None:
+                self._size -= len(value)
+
     def put(self, key: str, value: bytes) -> None:
         with self._lock:
             if key in self._data:
@@ -1304,8 +1311,30 @@ def _drawing_payload(part_id: str) -> bytes:
     return payload
 
 
+def _admin_rerender(part_id: str) -> None:
+    drawing_id = catalog.drawing_for(part_id)
+    if drawing_id is None:
+        raise HTTPException(404, "This part has no LDraw source. Upload replacement artwork instead.")
+    cache.discard(drawing_id)
+    _drawing_payload(part_id)
+
+
+admin_console.configure_admin(
+    catalog_parts=lambda: json.loads(catalog.payload())["parts"],
+    rerender=_admin_rerender,
+    starter_ids=lambda: frozenset(catalog.starter_ids()),
+)
+
+
 app = FastAPI(title="LEGO Label Generator API", version="2.0.0")
 app.include_router(accounts_router)
+app.include_router(admin_console.router)
+app.include_router(admin_console.public_router)
+
+
+@app.on_event("startup")
+def _init_admin_schema() -> None:
+    admin_console.init_admin()
 
 
 _catalog_gzip: dict[bytes, bytes] = {}
@@ -1329,7 +1358,11 @@ def get_catalog(request: Request) -> Response:
     if not rebrickable.available and not source.available:
         raise HTTPException(status_code=503, detail="Part catalog data is not available")
     member = optional_member(request)
-    payload = catalog.payload() if member else catalog.starter_payload()
+    base_payload = catalog.payload() if member else catalog.starter_payload()
+    document = admin_console.apply_catalog(json.loads(base_payload), member=bool(member))
+    document["count"] = len(document["parts"])
+    document["drawingCount"] = sum(bool(p.get("artwork") or p.get("drawingId")) for p in document["parts"])
+    payload = json.dumps(document, separators=(",", ":")).encode()
     headers = {
         "Cache-Control": "private, no-store",
         "Vary": "Accept-Encoding, Cookie",
@@ -1352,6 +1385,10 @@ def get_drawing(part_id: str, request: Request) -> JSONResponse:
         if catalog.drawing_for(part_id) is None:
             raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
         raise HTTPException(status_code=401, detail="Sign in to use the full catalog")
+    admin_console.assert_part_visible(part_id)
+    override = admin_console.part_override(part_id)
+    if override and override["imageHidden"]:
+        raise HTTPException(404, "Artwork is hidden")
     return JSONResponse(
         content=json.loads(_drawing_payload(part_id)),
         headers={"Cache-Control": "private, no-store", "Vary": "Cookie"},
