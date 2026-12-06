@@ -48,3 +48,15 @@ test('barcode reserves bottom band, excludes nonstarter/brand and respects Artwo
   const pdf = pagesToPdf(buildPages([{ partId: '3001', qty: 1 }], { ...s, brandLabel: false }));
   assert.ok(pdf.size > 500);
 });
+
+
+test('compact barcode band preserves most label height for content', () => {
+  for (const tape of [6, 12, 24, 36] as const) {
+    const s = { ...DEFAULT_SETTINGS, tape, showBarcode: true, showDrawing: false };
+    const bars = black(labelPrims(part, s, 42));
+    const ys = bars.flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []);
+    const height = Math.max(...ys) - Math.min(...ys);
+    assert.ok(height <= tape * 0.20 + 1e-9);
+    assert.ok(height <= 6);
+  }
+});

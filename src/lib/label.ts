@@ -896,8 +896,8 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   }
   const bits = labelBarcode(r, s);
   const fullInnerHeight = g.ih;
-  const barcodeHeight = bits ? Math.min(10, fullInnerHeight * 0.34) : 0;
-  const barcodeGap = bits ? Math.min(0.8, fullInnerHeight * 0.08) : 0;
+  const barcodeHeight = bits ? Math.min(6, fullInnerHeight * 0.20) : 0;
+  const barcodeGap = bits ? Math.min(0.5, fullInnerHeight * 0.04) : 0;
   if (bits) {
     // Reserve a separate bottom band; artwork, text and QR never overlap it.
     g.ih -= barcodeHeight + barcodeGap;
