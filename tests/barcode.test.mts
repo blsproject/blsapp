@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { barcodeBits } from '../src/lib/barcode.ts';
-import { DEFAULT_SETTINGS, barcodePrims, labelPrims, labelLength, buildPages, BRAND_LABEL, type Prim } from '../src/lib/label.ts';
+import { DEFAULT_SETTINGS, barcodePrims, labelPrims, labelLength, buildPages, textWidth, BRAND_LABEL, type Prim, type Settings } from '../src/lib/label.ts';
 import { STARTER_SET, PART_MAP } from '../src/lib/artwork-catalog.ts';
 import { pagesToPdf } from '../src/lib/pdf.ts';
 
@@ -58,14 +58,108 @@ test('restored barcode band uses 34% of printable inner height', () => {
 });
 
 test('Barcode Only centers small text above barcode with no artwork or QR', () => {
-  const s = { ...DEFAULT_SETTINGS, barcodeOnly: true, showQr: true, showNumber: false, showName: false };
+  const s = { ...DEFAULT_SETTINGS, showBarcode: true, barcodeOnly: true, showQr: true, showNumber: false, showName: false };
   const ps = labelPrims(part, s, 42);
   const texts = ps.filter(p => p.t === 'text');
-  assert.deepEqual(texts.map(p => p.text), ['Brick', '3001']);
+  assert.deepEqual(texts.map(p => p.text), ['Brick · 3001']);
   assert.ok(texts.every(p => p.size <= 2.4));
   const ys = black(ps).flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []);
   assert.ok(texts.every(p => p.y < Math.min(...ys)));
   assert.deepEqual(ps, labelPrims(part, { ...s, showDrawing: false, showQr: false }, 42));
   const other = { ...part, partId: 'nonstarter' };
   assert.deepEqual(labelPrims(other, s, 42), labelPrims(other, { ...s, barcodeOnly: false }, 42));
+});
+
+const bo = (extra: Partial<Settings> = {}): Settings => ({ ...DEFAULT_SETTINGS, showBarcode: true, barcodeOnly: true, showDrawing: false, showQr: false, ...extra });
+const captions = (ps: Prim[]) => ps.filter(p => p.t === 'text');
+const barYs = (ps: Prim[]) => black(ps).flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []);
+const barSpan = (ps: Prim[]) => [Math.min(...barYs(ps)), Math.max(...barYs(ps))] as const;
+
+test('Barcode Only caption shows title and/or number as one centred line for every visibility combo', () => {
+  for (const placement of ['above', 'below'] as const) {
+    const cases = [
+      [true, true, 'Brick · 3001'],
+      [true, false, 'Brick'],
+      [false, true, '3001'],
+      [false, false, undefined],
+    ] as const;
+    for (const [barcodeShowTitle, barcodeShowNumber, text] of cases) {
+      const ps = labelPrims(part, bo({ barcodeShowTitle, barcodeShowNumber, barcodeTextPlacement: placement }), 42);
+      const cs = captions(ps);
+      assert.deepEqual(cs.map(p => p.text), text ? [text] : []);
+      assert.ok(cs.every(p => p.size <= 2.4));
+      assert.ok(cs.every(p => p.t === 'text' && p.x >= 0 && p.x + textWidth(p.text, p.size, false) <= 42));
+    }
+  }
+});
+
+test('Barcode Only caption keeps the same baseline across combos and placement moves it to the opposite edge', () => {
+  const baseline = (placement: 'above' | 'below', title: boolean, number: boolean) =>
+    captions(labelPrims(part, bo({ barcodeShowTitle: title, barcodeShowNumber: number, barcodeTextPlacement: placement }), 42))[0].y;
+  assert.equal(baseline('above', true, true), baseline('above', false, true));
+  assert.equal(baseline('above', true, true), baseline('above', true, false));
+  assert.equal(baseline('below', true, true), baseline('below', true, false));
+  assert.ok(baseline('below', true, true) > baseline('above', true, true));
+  const above = labelPrims(part, bo({ barcodeTextPlacement: 'above' }), 42);
+  const below = labelPrims(part, bo({ barcodeTextPlacement: 'below' }), 42);
+  assert.ok(captions(above)[0].y < barSpan(above)[0]);
+  assert.ok(captions(below)[0].y > barSpan(below)[1]);
+});
+
+test('Barcode Only bars keep the same position for any caption and fill the full inner height when hidden', () => {
+  const span = (title: boolean, number: boolean) => barSpan(labelPrims(part, bo({ barcodeShowTitle: title, barcodeShowNumber: number }), 42));
+  assert.deepEqual(span(true, true), span(true, false));
+  assert.deepEqual(span(true, true), span(false, true));
+  const [top, bottom] = span(true, true);
+  const [fullTop, fullBottom] = span(false, false);
+  const barsBoth = bottom - top;
+  const barsNone = fullBottom - fullTop;
+  assert.ok(Math.abs(barsNone - barsBoth / 0.6) < 1e-9);
+  assert.ok(Math.abs(fullBottom - fullTop) > 0);
+  const below = barSpan(labelPrims(part, bo({ barcodeTextPlacement: 'below' }), 42));
+  assert.equal(below[0], fullTop);
+  assert.ok(Math.abs(below[1] - (fullBottom - (fullBottom - fullTop) * 0.4)) < 1e-9);
+});
+
+test('Barcode Only above and below placements do not overlap and stay inside the printable padding and border', () => {
+  for (const extra of [{}, { border: true, borderStyle: 'double' as const, borderPadding: 'roomy' as const }, { border: true, borderPadding: 'tight' as const }]) {
+    for (const placement of ['above', 'below'] as const) {
+      const ps = labelPrims(part, bo({ ...extra, barcodeTextPlacement: placement }), 42);
+      const [c] = captions(ps);
+      const [barTop, barBottom] = barSpan(ps);
+      const capTop = c.y - c.size * 0.8;
+      const capBottom = c.y + c.size * 0.2;
+      assert.ok(capBottom <= barTop || capTop >= barBottom, `overlap in ${placement}`);
+      const frames = ps.filter(p => p.t === 'path' && p.fill === null);
+      const inner = frames.length ? frames[frames.length - 1] : null;
+      const lo = inner ? Math.min(...inner.pts.map(([, y]) => y)) : 0;
+      const hi = inner ? Math.max(...inner.pts.map(([, y]) => y)) : 12;
+      assert.ok(capTop >= lo && capBottom <= hi, `caption outside frame in ${placement}`);
+      assert.ok(barTop >= lo && barBottom <= hi, `bars outside frame in ${placement}`);
+    }
+  }
+});
+
+test('Barcode Only ellipsizes the title first and never shortens the number', () => {
+  const long = { ...part, name: 'Extremely long technic brick name that cannot fit' };
+  const ps = labelPrims(long, bo({ barcodeShowTitle: true, barcodeShowNumber: true }), 20);
+  const [c] = captions(ps);
+  assert.ok(c.text.endsWith(' · 3001'));
+  assert.ok(c.text.includes('...'));
+  assert.ok(c.x >= 0 && c.x + textWidth(c.text, c.size, false) <= 20);
+  const numberOnly = captions(labelPrims(long, bo({ barcodeShowTitle: false }), 20));
+  assert.deepEqual(numberOnly.map(p => p.text), ['3001']);
+});
+
+test('Barcode Only is suppressed when Add Barcode is off, even with barcodeOnly saved true', () => {
+  const s = { ...DEFAULT_SETTINGS, barcodeOnly: true, showBarcode: false, showDrawing: false };
+  const normal = { ...s, barcodeOnly: false };
+  assert.deepEqual(labelPrims(part, s, 42), labelPrims(part, normal, 42));
+  assert.equal(black(labelPrims(part, s, 42)).length, 0);
+  assert.equal(labelLength(part, { ...s, lengthMode: 'auto' }), labelLength(part, { ...normal, lengthMode: 'auto' }));
+});
+
+test('Barcode Only auto length follows the bars when Add Barcode and Barcode Only are both on', () => {
+  const length = labelLength(part, bo({ lengthMode: 'auto' }));
+  assert.ok(length >= (barcodeBits(part.number).length + 20) * 0.33);
 });

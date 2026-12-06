@@ -310,6 +310,12 @@ export interface Settings {
   showBarcode?: boolean;
   /** Starter labels: small centered text above a large barcode, no artwork/QR. */
   barcodeOnly?: boolean;
+  /** Barcode Only: include the part name in the caption (default true). */
+  barcodeShowTitle?: boolean;
+  /** Barcode Only: include the part number in the caption (default true). */
+  barcodeShowNumber?: boolean;
+  /** Barcode Only: caption above or below the bars (default above). */
+  barcodeTextPlacement?: "above" | "below";
   qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
   elementSizes: ElementSizes;
@@ -363,6 +369,9 @@ export const DEFAULT_SETTINGS: Settings = {
   showQr: false,
   showBarcode: false,
   barcodeOnly: false,
+  barcodeShowTitle: true,
+  barcodeShowNumber: true,
+  barcodeTextPlacement: "above",
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
@@ -823,8 +832,31 @@ function drawingWidth(s: Settings, ih: number, length: number, padX: number) {
 }
 
 const BARCODE_PARTS = new Set(STARTER_SET);
+/** Barcode is gated by Add Barcode alone; Barcode Only is a layout mode on top of it. */
 function labelBarcode(r: Resolved, s: Settings): string {
-  return (s.showBarcode || s.barcodeOnly) && !s.centerArtwork && BARCODE_PARTS.has(r.partId) ? barcodeBits(r.number) : "";
+  return s.showBarcode && !s.centerArtwork && BARCODE_PARTS.has(r.partId) ? barcodeBits(r.number) : "";
+}
+
+const CAPTION_SEP = " · ";
+/**
+ * Barcode Only caption: title and number on one centred line. The number is
+ * never shortened; the title is ellipsized first and dropped only if no room is left.
+ */
+function barcodeCaption(r: Resolved, s: Settings, available: number, size: number): string {
+  const title = (s.barcodeShowTitle ?? true) ? r.name.trim() : "";
+  const number = (s.barcodeShowNumber ?? true) ? r.number : "";
+  if (!title) return number;
+  if (!number) {
+    const fitted = ellipsize(title, available, size, false);
+    return textWidth(fitted, size, false) <= available ? fitted : "";
+  }
+  const full = `${title}${CAPTION_SEP}${number}`;
+  if (textWidth(full, size, false) <= available) return full;
+  const tail = `${CAPTION_SEP}${number}`;
+  const budget = available - textWidth(tail, size, false);
+  if (budget <= 0) return number;
+  const shortTitle = ellipsize(title, budget, size, false);
+  return textWidth(shortTitle, size, false) <= budget ? `${shortTitle}${tail}` : number;
 }
 
 /** Pure black vector bars with ten-module quiet zones on both sides. */
@@ -851,7 +883,7 @@ export function labelLength(r: Resolved, s: Settings): number {
   }
   if (s.lengthMode === "fixed") return s.length;
   const g = geom(s);
-  if (s.barcodeOnly && labelBarcode(r, s)) {
+  if (s.showBarcode && s.barcodeOnly && labelBarcode(r, s)) {
     return clamp(Math.ceil(g.padX * 2 + (barcodeBits(r.number).length + 20) * 0.33), 14, 160);
   }
   if (s.centerArtwork) {
@@ -901,21 +933,23 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     return !dx && !dy ? prims : prims.map((p) => shiftPrim(p, dx, dy));
   }
   const bits = labelBarcode(r, s);
-  if (bits && s.barcodeOnly) {
+  if (bits && s.showBarcode && s.barcodeOnly) {
     const available = length - 2 * g.padX;
-    const headerHeight = g.ih * 0.34;
-    const gap = g.ih * 0.06;
     const ink = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
-    const name = r.name.trim();
-    const size = Math.min(2.4, headerHeight * 0.38);
-    const lines = [name, r.number].filter(Boolean);
-    lines.forEach((text, i) => {
-      const fitted = ellipsize(text, available, size, false);
-      const width = textWidth(fitted, size, false);
-      prims.push({ t: "text", x: (length - width) / 2, y: top + size * 0.8 + i * headerHeight / 2, size, bold: false, text: fitted, gray: 0, ...(ink ? { rgb: ink } : {}) });
-    });
+    const size = Math.min(2.4, g.ih * 0.34 * 0.38);
+    const caption = barcodeCaption(r, s, available, size);
+    // A hidden caption gives the bars the full inner height.
+    const headerHeight = caption ? g.ih * 0.34 : 0;
+    const gap = caption ? g.ih * 0.06 : 0;
+    const below = s.barcodeTextPlacement === "below";
+    const captionTop = below ? top + g.ih - size : top;
+    const barsTop = below ? top : top + headerHeight + gap;
+    if (caption) {
+      const width = textWidth(caption, size, false);
+      prims.push({ t: "text", x: (length - width) / 2, y: captionTop + size * 0.8, size, bold: false, text: caption, gray: 0, ...(ink ? { rgb: ink } : {}) });
+    }
     const width = Math.min(available, (bits.length + 20) * 0.33);
-    prims.push(...barcodePrims(bits, (length - width) / 2, top + headerHeight + gap, width, g.ih - headerHeight - gap));
+    prims.push(...barcodePrims(bits, (length - width) / 2, barsTop, width, g.ih - headerHeight - gap));
     return !dx && !dy ? prims : prims.map((p) => shiftPrim(p, dx, dy));
   }
   const fullInnerHeight = g.ih;

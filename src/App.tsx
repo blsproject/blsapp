@@ -351,7 +351,7 @@ function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: s
  */
 function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r: Resolved; settings: Settings; className?: string; nested?: boolean }) {
   const { partId, name, number } = r;
-  const settings = useMemo(() => savedSettings.barcodeOnly && !savedSettings.centerArtwork && STARTER_SET.includes(partId) ? { ...savedSettings, showDrawing: false } : savedSettings, [savedSettings, partId]);
+  const settings = useMemo(() => savedSettings.showBarcode && savedSettings.barcodeOnly && !savedSettings.centerArtwork && STARTER_SET.includes(partId) ? { ...savedSettings, showDrawing: false } : savedSettings, [savedSettings, partId]);
   const { status, retry } = useDrawing(partId);
   const { len, height, prims } = useMemo(() => {
     const res = { partId, name, number };
@@ -600,6 +600,7 @@ export default function App() {
   );
   const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }) as Settings);
   const { borderStyle, borderCorners, showQr, qrPlacement, customTextColor } = settings;
+  const barcodeOnlyActive = !!(settings.showBarcode && settings.barcodeOnly && !settings.centerArtwork);
   const borderWidth = settings.borderWidth ?? "regular";
   const borderPadding = settings.borderPadding ?? "normal";
   const pluralType = settings.pluralType ?? false;
@@ -670,7 +671,7 @@ export default function App() {
     if (queue.some((item) => !isCustomId(item.partId) && !PART_MAP.has(item.partId))) {
       throw new Error(account.member ? 'Wait for the full catalog to load before exporting these labels.' : 'Sign in to restore full-catalog parts before exporting these labels.');
     }
-    if (settings.showDrawing) await Promise.all([...new Set(queue.filter((q) => !(settings.barcodeOnly && !settings.centerArtwork && STARTER_SET.includes(q.partId))).map((q) => q.partId))].map(ensureDrawing));
+    if (settings.showDrawing) await Promise.all([...new Set(queue.filter((q) => !(barcodeOnlyActive && STARTER_SET.includes(q.partId))).map((q) => q.partId))].map(ensureDrawing));
   };
 
   const exportPdf = async () => {
@@ -1019,6 +1020,7 @@ export default function App() {
       </>}
       {stock && <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600"><b>{stock.name}</b><p className="mt-1">{stock.w} × {stock.h} mm · {settings.output === 'avery4150' ? 'one die-cut label per PDF page' : `${stock.cols! * stock.rows!} labels per US Letter sheet`}</p></div>}
       <h2 className="pt-1 text-[15px] font-semibold">Customize Your Labels</h2>
+      <fieldset disabled={barcodeOnlyActive} aria-label="Standard Label Settings" className="m-0 min-w-0 space-y-4 border-0 p-0 disabled:opacity-40">
       <Field label="Artwork">
         <Seg
           value={displaySettings.style}
@@ -1141,10 +1143,11 @@ export default function App() {
         </Field>
       )}
       </>}
+      </fieldset>
       <Field label="Additional Options">
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <div className="py-0.5">
-            <Toggle label="Artwork Only" checked={settings.centerArtwork ?? false} onChange={(v) => setSettings((s) => ({ ...s, centerArtwork: v, ...(v ? { barcodeOnly: false } : {}) }))} />
+            <Toggle label="Artwork Only" disabled={barcodeOnlyActive} checked={settings.centerArtwork ?? false} onChange={(v) => setSettings((s) => ({ ...s, centerArtwork: v, ...(v ? { barcodeOnly: false } : {}) }))} />
             {settings.centerArtwork && (
               <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
                 {settings.showDrawing
@@ -1155,7 +1158,7 @@ export default function App() {
           </div>
           {!settings.centerArtwork && <>
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Use Plural for Parts" checked={pluralType} onChange={(v) => setExtra({ pluralType: v })} />
+            <Toggle label="Use Plural for Parts" disabled={barcodeOnlyActive} checked={pluralType} onChange={(v) => setExtra({ pluralType: v })} />
             {pluralType && (
               <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
                 Part types read as plurals for bins and drawers, e.g. “Plate” becomes “Plates” and “Technic Pin with Friction” becomes “Technic Pins with Friction”.
@@ -1249,8 +1252,8 @@ export default function App() {
       <Field label="Advanced Options">
         <div role="group" aria-label="Advanced Options" className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <div className="py-0.5">
-            <Toggle label="BrickLink QR Code" checked={showQr && !settings.centerArtwork} disabled={settings.centerArtwork ?? false} onChange={(v) => setExtra({ showQr: v })} />
-            {showQr && !settings.centerArtwork && (
+            <Toggle label="BrickLink QR Code" checked={showQr && !settings.centerArtwork} disabled={!!settings.centerArtwork || barcodeOnlyActive} onChange={(v) => setExtra({ showQr: v })} />
+            {showQr && !settings.centerArtwork && !barcodeOnlyActive && (
               <div className="space-y-1.5 pb-2.5">
                 <Seg<QrPlacement>
                   ariaLabel="QR Code Placement"
@@ -1279,13 +1282,24 @@ export default function App() {
             )}
           </div>
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Add Barcode" checked={(settings.showBarcode || settings.barcodeOnly || false) && !settings.centerArtwork} disabled={(settings.centerArtwork || settings.barcodeOnly) ?? false} onChange={(v) => set("showBarcode", v)} />
-            <Toggle label="Barcode Only" checked={settings.barcodeOnly ?? false} onChange={(v) => setSettings((s) => ({ ...s, barcodeOnly: v, ...(v ? { centerArtwork: false } : {}) }))} />
-            {settings.barcodeOnly && <p className="pb-2 text-[11px] leading-relaxed text-zinc-500">Starter parts only: small part text and number above a barcode, without artwork or QR codes. Other parts keep their regular layout.</p>}
-            {(settings.showBarcode || settings.barcodeOnly) && !settings.centerArtwork && (
-              <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
-                Code 128 encodes the part number at the bottom of starter catalog labels. Use longer labels and 18 mm tape or wider for reliable scanning; test-scan an actual-size print. Other catalog parts and uploaded artwork are unchanged.
-              </p>
+            <Toggle label="Add Barcode" checked={(settings.showBarcode ?? false) && !settings.centerArtwork} disabled={settings.centerArtwork ?? false} onChange={(v) => set("showBarcode", v)} />
+            {settings.showBarcode && !settings.centerArtwork && (
+              <div role="group" aria-label="Barcode Options" className="mb-2 border-l-2 border-zinc-200 pl-3">
+                <Toggle compact label="Barcode Only" checked={settings.barcodeOnly ?? false} onChange={(v) => set("barcodeOnly", v)} />
+                {barcodeOnlyActive && (
+                  <div className="space-y-2 pb-2">
+                    <div className="grid grid-cols-2 gap-x-4">
+                      <Toggle compact label="Show Title" checked={settings.barcodeShowTitle ?? true} onChange={(v) => set("barcodeShowTitle", v)} />
+                      <Toggle compact label="Show Part Number" checked={settings.barcodeShowNumber ?? true} onChange={(v) => set("barcodeShowNumber", v)} />
+                    </div>
+                    <Field label="Text Placement">
+                      <Seg ariaLabel="Barcode Text Placement" value={settings.barcodeTextPlacement ?? "above"} onChange={(v) => set("barcodeTextPlacement", v)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} options={[{ value: "above", label: "Above Barcode" }, { value: "below", label: "Below Barcode" }]} />
+                    </Field>
+                    <p className="text-[11px] leading-relaxed text-zinc-500">Starter parts only. Title and number share one line; artwork and QR codes are omitted. Standard label controls are disabled until Barcode Only is off.</p>
+                  </div>
+                )}
+                <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">Code 128 encodes the starter part number. Use longer labels and 18 mm tape or wider; test-scan an actual-size print. Other catalog parts and uploaded artwork are unchanged.</p>
+              </div>
             )}
           </div>
         </div>
