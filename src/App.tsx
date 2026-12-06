@@ -1053,6 +1053,34 @@ export default function App() {
           <ElementRow label="Part Type" checked={settings.showName} onToggle={(v) => set("showName", v)} size={sizes.name} onSize={(v) => setSize("name", v)} />
           <ElementRow label="Size" checked={settings.showSize} onToggle={(v) => set("showSize", v)} size={sizes.size} onSize={(v) => setSize("size", v)} />
           <ElementRow label="Part Number" checked={settings.showNumber} onToggle={(v) => set("showNumber", v)} size={sizes.number} onSize={(v) => setSize("number", v)} />
+          {settings.showNumber && (
+            <div role="group" aria-label="Part Number Options" className="mb-2 border-l-2 border-zinc-200 pl-3">
+              <Toggle label="Bold Part Number" checked={settings.numberBold ?? false} onChange={(v) => set("numberBold", v)} />
+              <Toggle label="Part Number Prefix" checked={settings.showNumberPrefix ?? false} onChange={(v) => set("showNumberPrefix", v)} />
+              {settings.showNumberPrefix && (
+                <div className="space-y-2 pb-2.5">
+                  <label className="block space-y-1.5 text-[12px] font-medium text-zinc-600">
+                    <span>Prefix Text</span>
+                    <input
+                      type="text"
+                      value={settings.numberPrefix ?? "Part #"}
+                      onChange={(e) => set("numberPrefix", e.target.value)}
+                      maxLength={40}
+                      placeholder="Part # or ID:"
+                      className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-[12px] text-zinc-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    />
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="mr-1 text-[11px] text-zinc-500">Suggestions</span>
+                    {["Part #", "ID:"].map((prefix) => (
+                      <button key={prefix} type="button" onClick={() => set("numberPrefix", prefix)} className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">{prefix}</button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-zinc-500">Shown before the part number at the same text size, in regular weight.</p>
+                </div>
+              )}
+            </div>
+          )}
           </>}
         </div>
       </Field>
@@ -1211,36 +1239,6 @@ export default function App() {
               )}
             </div>
           )}
-          {!settings.centerArtwork && <>
-          <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Bold Part Number" checked={settings.numberBold ?? false} onChange={(v) => set("numberBold", v)} />
-          </div>
-          <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Part Number Prefix" checked={settings.showNumberPrefix ?? false} onChange={(v) => set("showNumberPrefix", v)} />
-            {settings.showNumberPrefix && (
-              <div className="space-y-2 pb-2.5">
-                <label className="block space-y-1.5 text-[12px] font-medium text-zinc-600">
-                  <span>Prefix Text</span>
-                  <input
-                    type="text"
-                    value={settings.numberPrefix ?? "Part #"}
-                    onChange={(e) => set("numberPrefix", e.target.value)}
-                    maxLength={40}
-                    placeholder="Part # or ID:"
-                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-[12px] text-zinc-800 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  />
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <span className="mr-1 text-[11px] text-zinc-500">Suggestions</span>
-                  {["Part #", "ID:"].map((prefix) => (
-                    <button key={prefix} type="button" onClick={() => set("numberPrefix", prefix)} className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">{prefix}</button>
-                  ))}
-                </div>
-                <p className="text-[11px] leading-relaxed text-zinc-500">Shown before the part number at the same text size, in regular weight.</p>
-              </div>
-            )}
-          </div>
-          </>}
           <div className="border-t border-zinc-200/70 py-0.5">
             <Toggle label="BrickLink QR Code" checked={showQr && !settings.centerArtwork} disabled={settings.centerArtwork ?? false} onChange={(v) => setExtra({ showQr: v })} />
             {showQr && !settings.centerArtwork && (
