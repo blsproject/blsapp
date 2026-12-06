@@ -830,13 +830,13 @@ export default function App() {
           {visibleParts.map((p) => {
             const q = qtyById.get(p.id) ?? 0;
             return (
-              <div key={p.id} className="relative">
+              <div key={p.id} className="relative min-w-0">
               {account.member?.admin && <button type="button" aria-label={`Admin edit ${p.id}`} onClick={() => openAdmin(p.id)} className="absolute right-2 top-2 z-10 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-primary shadow-sm">Edit</button>}
               <button
                 type="button"
                 onClick={() => addPart(p.id)}
                 className={cn(
-                  "group relative flex flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition [content-visibility:auto] [contain-intrinsic-size:220px] hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0",
+                  "group relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition [content-visibility:auto] [contain-intrinsic-size:220px] hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0",
                   q ? "border-primary/50 ring-2 ring-primary/15" : "border-zinc-200/80 hover:border-zinc-300",
                 )}
                 aria-label={`Add ${p.name} (${p.id}) to labels`}
