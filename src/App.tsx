@@ -68,7 +68,7 @@ import {
 } from "@/lib/custom-artwork";
 import AboutPage from "@/components/AboutPage";
 import { DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
-import { signOut as endSession } from "@/lib/account";
+import { signOut as endSession, recordLabelExport } from "@/lib/account";
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
 const HEADER_BTN =
@@ -691,6 +691,7 @@ export default function App() {
       settings.output === "tape" ? `lego-labels-${settings.tape}mm.lbx` : `lego-labels-${settings.output}-sheet.pdf`;
     flushSync(() => setDownload({ url, name: fileName }));
     downloadRef.current?.click();
+    if (account.member) void recordLabelExport(totalLabels, exportFormat).catch(() => { /* Usage must not interrupt downloads. */ });
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     notify(`${exportFormat} ready · ${totalLabels} label${totalLabels === 1 ? "" : "s"}`);
     setShowThanks(true);

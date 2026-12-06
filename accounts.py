@@ -12,16 +12,17 @@ member's data in two small tables:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import uuid
-from typing import Any
-from urllib.parse import unquote
+from typing import Any, Literal
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -32,6 +33,7 @@ MAX_SETS = 200
 MAX_JSON_BYTES = 512_000
 
 router = APIRouter(prefix="/api")
+_log = logging.getLogger(__name__)
 
 _engine: Engine | None = None
 _engine_lock = threading.Lock()
@@ -75,6 +77,17 @@ SCHEMA = (
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
     """,
+    "ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT FALSE",
+    """
+    CREATE TABLE IF NOT EXISTS member_export_events (
+        user_id     TEXT NOT NULL,
+        event_id    TEXT NOT NULL,
+        format      TEXT NOT NULL CHECK (format IN ('PDF', 'LBX')),
+        label_count INTEGER NOT NULL CHECK (label_count BETWEEN 1 AND 20000000),
+        created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (user_id, event_id)
+    )
+    """,
 )
 
 
@@ -113,9 +126,11 @@ def require_member(request: Request) -> dict[str, Any]:
             text(
                 """
                 SELECT u.id, u.email, u.name, u."emailVerified" AS email_verified,
-                       s."createdAt" AS session_created_at
+                       s."createdAt" AS session_created_at,
+                       COALESCE(p.suspended, FALSE) AS suspended
                 FROM neon_auth.session s
                 JOIN neon_auth."user" u ON s."userId" = u.id
+                LEFT JOIN member_profiles p ON p.user_id = CAST(u.id AS TEXT)
                 WHERE s.token = :token AND s."expiresAt" > NOW()
                 """
             ),
@@ -123,6 +138,9 @@ def require_member(request: Request) -> dict[str, Any]:
         ).fetchone()
     if not row:
         raise HTTPException(status_code=401, detail="Sign in required")
+    if row.suspended:
+        # Fail closed: a suspended account is never treated as a member (see optional_member).
+        raise HTTPException(status_code=403, detail="This account is suspended")
     return {
         "id": str(row.id),
         "email": row.email or "",
@@ -163,6 +181,89 @@ def optional_member(request: Request) -> dict[str, Any] | None:
         return None
 
 
+# -- Neon Auth admin calls --------------------------------------------------------------
+
+
+def auth_cookie_header(request: Request) -> str:
+    """Only the Neon Auth session cookies from the browser, raw and untouched.
+
+    Every other cookie is dropped so app or analytics cookies never reach Neon.
+    """
+    pairs: list[str] = []
+    for chunk in request.headers.get("cookie", "").split(";"):
+        name, sep, value = chunk.strip().partition("=")
+        if sep and name in SESSION_COOKIES and value:
+            pairs.append(f"{name}={value}")
+    return "; ".join(pairs)
+
+
+def app_origin(request: Request) -> str:
+    """Origin Neon Auth should see: the trusted app domain, else the caller's origin.
+
+    Callers must already have passed the origin guard, so the request's Origin
+    is same-origin or localhost. ``WORKSHOP_CUSTOM_DOMAIN`` wins when set.
+    """
+    domain = os.environ.get("WORKSHOP_CUSTOM_DOMAIN", "").strip().lower()
+    if domain:
+        return f"https://{domain}"
+    parts = urlsplit(request.headers.get("origin", "").strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise HTTPException(status_code=403, detail="Cross-origin request blocked")
+    return f"{parts.scheme}://{parts.netloc.lower()}"
+
+
+def neon_auth_admin_call(request: Request, path: str, payload: dict[str, Any]) -> httpx.Response:
+    """POST to a Better Auth endpoint on Neon Auth with the caller's session cookie.
+
+    Only transport failures raise here (502). Status codes are returned to the
+    caller, which decides what each outcome means. Tokens and bodies are never logged.
+    """
+    base = _env("NEON_AUTH_URL").rstrip("/")
+    if not base:
+        raise HTTPException(status_code=503, detail="Accounts are not configured")
+    cookie = auth_cookie_header(request)
+    if not cookie:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    headers = {"Accept": "application/json", "Origin": app_origin(request), "Cookie": cookie}
+    try:
+        with httpx.Client(timeout=15, follow_redirects=False) as client:
+            return client.post(f"{base}/{path}", headers=headers, json=payload)
+    except httpx.HTTPError as exc:
+        _log.warning("Neon Auth call %s failed: %s", path, type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Neon Auth is unreachable. Try again.") from None
+
+
+def neon_auth_result(resp: httpx.Response, path: str) -> dict[str, Any]:
+    """Return the upstream JSON body on success, else raise a sanitised HTTPException."""
+    if resp.is_success:
+        try:
+            body = resp.json()
+        except ValueError:
+            return {}
+        return body if isinstance(body, dict) else {}
+    _log.warning("Neon Auth call %s returned HTTP %s", path, resp.status_code)
+    status = resp.status_code
+    if status == 401:
+        raise HTTPException(status_code=401, detail="Your sign-in expired. Sign in again.")
+    if status == 403:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Neon Auth refused this action. Member administration needs the Neon Auth admin role "
+                "on your account, which is separate from the app admin role. Grant it in the Neon "
+                "console, then sign out and sign back in."
+            ),
+        )
+    if status == 404:
+        raise HTTPException(status_code=404, detail="Account not found in Neon Auth")
+    if status in (400, 409, 422):
+        raise HTTPException(
+            status_code=422,
+            detail="Neon Auth rejected the change. Check the values; the email may already be in use.",
+        )
+    raise HTTPException(status_code=502, detail=f"Neon Auth error (HTTP {status}). Try again.")
+
+
 # -- validation -----------------------------------------------------------------
 
 
@@ -185,6 +286,14 @@ class LabelSetIn(StateIn):
 
 class RenameIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+
+
+class ExportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    eventId: uuid.UUID
+    labelCount: int = Field(ge=1, le=20_000_000)
+    format: Literal["PDF", "LBX"]
 
 
 def _dump(value: Any) -> str:
@@ -212,8 +321,37 @@ def _clean_name(name: str) -> str:
 # -- routes -----------------------------------------------------------------------
 
 
-@router.api_route("/neon-auth/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"])
+# Every Neon Auth route the browser uses (src/lib/account.ts). Anything else under
+# /api/neon-auth, including admin/* and user-management endpoints, is a 404 here:
+# those must go through the app's guarded routes so the admin checks, audit rows
+# and local cleanup always run.
+BROWSER_AUTH_ROUTES = frozenset(
+    {
+        ("POST", "sign-in/email"),
+        ("POST", "sign-up/email"),
+        ("POST", "sign-out"),
+        ("GET", "get-session"),
+        ("POST", "email-otp/send-verification-otp"),
+        ("POST", "email-otp/verify-email"),
+        ("POST", "send-verification-email"),
+    }
+)
+
+
+def browser_auth_route_allowed(method: str, path: str, raw_path: str) -> bool:
+    """Exact match on an allowlisted (method, path). Traversal and encoding variants never match."""
+    if any(marker in path for marker in ("..", "//", "\\", "\x00")) or path.startswith("/") or path.endswith("/"):
+        return False
+    if any(marker in raw_path for marker in ("%", "..", "//", "\\")):
+        return False
+    return (method.upper(), path) in BROWSER_AUTH_ROUTES
+
+
+@router.api_route("/neon-auth/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "HEAD"])
 async def neon_auth_proxy(request: Request, path: str) -> Response:
+    raw_path = request.scope.get("raw_path", b"").decode("latin-1")
+    if not browser_auth_route_allowed(request.method, path, raw_path):
+        raise HTTPException(status_code=404, detail="Not found")
     base = _env("NEON_AUTH_URL").rstrip("/")
     if not base:
         raise HTTPException(status_code=503, detail="Accounts are not configured")
@@ -412,3 +550,44 @@ def delete_set(set_id: str, request: Request) -> Response:
     if not deleted:
         raise HTTPException(status_code=404, detail="Saved set not found")
     return Response(status_code=204)
+
+
+@router.post("/account/exports")
+def record_export(body: ExportIn, request: Request, response: Response) -> dict[str, Any]:
+    """Best-effort count of a label export the member reports, one per event id.
+
+    Counts are client-reported: they record that the member exported, not that
+    anything was physically printed. Re-posting the same event is a no-op
+    (200, ``recorded: false``); reusing an event id with different details is a conflict.
+    """
+    from admin import _origin_guard  # local import: admin imports this module
+
+    _origin_guard(request)
+    member = require_member(request)
+    event_id = str(body.eventId)
+    with get_engine().begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                INSERT INTO member_export_events (user_id, event_id, format, label_count)
+                VALUES (:u, :e, :f, :n)
+                ON CONFLICT (user_id, event_id) DO NOTHING
+                RETURNING created_at
+                """
+            ),
+            {"u": member["id"], "e": event_id, "f": body.format, "n": body.labelCount},
+        ).fetchone()
+        if row is None:
+            existing = conn.execute(
+                text(
+                    "SELECT format, label_count, created_at FROM member_export_events "
+                    "WHERE user_id = :u AND event_id = :e"
+                ),
+                {"u": member["id"], "e": event_id},
+            ).fetchone()
+            if existing is None or existing.format != body.format or existing.label_count != body.labelCount:
+                raise HTTPException(status_code=409, detail="This export was already recorded with other details")
+            response.status_code = 200
+            return {"recorded": False, "eventId": event_id, "createdAt": _iso(existing.created_at)}
+    response.status_code = 201
+    return {"recorded": True, "eventId": event_id, "createdAt": _iso(row.created_at)}

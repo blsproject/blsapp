@@ -15,6 +15,13 @@ export interface AdminUser {
   lastSignInAt: string | null;
   tier: Tier;
   admin: boolean;
+  /** Optional so responses from before these fields existed still render (treated as 0 / false / null). */
+  suspended?: boolean;
+  /** Client-reported label count since usage tracking began. Not a count of physical prints. */
+  labelsExported?: number;
+  /** Client-reported export count since usage tracking began. */
+  exportCount?: number;
+  lastExportAt?: string | null;
 }
 
 export interface AdminUserPage {
@@ -90,7 +97,7 @@ export class AdminError extends Error {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PUT" | "PATCH";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   json?: unknown;
   form?: FormData;
   /** Mutations use the recent-session wording on 401/403. */
@@ -144,10 +151,15 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    const upstream = detailText(data);
+    // Neon Auth permission refusals are actionable and must reach the admin unchanged.
+    if (res.status === 403 && opts.mutation && upstream?.includes("Neon Auth")) {
+      throw new AdminError(upstream, res.status);
+    }
     if (res.status === 401 || res.status === 403) {
       throw new AdminError(opts.mutation ? SESSION_MESSAGE : READ_SESSION_MESSAGE, res.status);
     }
-    throw new AdminError(detailText(data) ?? `Request failed (${res.status}).`, res.status);
+    throw new AdminError(upstream ?? `Request failed (${res.status}).`, res.status);
   }
   return data as T;
 }
@@ -163,11 +175,65 @@ export function validateArtwork(file: File): string | null {
 
 export function listUsers(q: string, page: number) {
   const params = new URLSearchParams({ q, page: String(page) });
-  return request<AdminUserPage>(`/users?${params}`);
+  return request<AdminUserPage>(`/users?${params}`).then((data) => ({
+    ...data,
+    users: data.users.map((u) => ({
+      ...u,
+      suspended: u.suspended ?? false,
+      labelsExported: u.labelsExported ?? 0,
+      exportCount: u.exportCount ?? 0,
+      lastExportAt: u.lastExportAt ?? null,
+    })),
+  }));
 }
 
 export function updateUserTier(id: string, tier: Tier) {
   return mutate<AdminUser>(`/users/${encodeURIComponent(id)}`, { method: "PATCH", json: { tier } });
+}
+
+export interface AccountPatch {
+  name: string;
+  email: string;
+}
+
+export interface AccountUpdate {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+export function updateUserAccount(id: string, patch: AccountPatch) {
+  return mutate<AccountUpdate>(`/users/${encodeURIComponent(id)}/account`, { method: "PUT", json: patch });
+}
+
+export function resendUserVerification(id: string) {
+  return mutate<{ id: string; sent: boolean }>(`/users/${encodeURIComponent(id)}/verification-email`, {
+    method: "POST",
+    json: {},
+  });
+}
+
+export function revokeUserSessions(id: string) {
+  return mutate<{ id: string; revoked: boolean }>(`/users/${encodeURIComponent(id)}/revoke-sessions`, {
+    method: "POST",
+    json: {},
+  });
+}
+
+export function setUserSuspension(id: string, suspended: boolean) {
+  return mutate<{ id: string; suspended: boolean }>(`/users/${encodeURIComponent(id)}/suspension`, {
+    method: "POST",
+    json: { suspended },
+  });
+}
+
+/** Permanent. `confirmEmail` must equal the account's email exactly; the server rejects anything else. */
+export function deleteUser(id: string, confirmEmail: string) {
+  return mutate<{ id: string; deleted: boolean }>(`/users/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    json: { confirmEmail },
+  });
 }
 
 export function listParts(q: string, page: number) {

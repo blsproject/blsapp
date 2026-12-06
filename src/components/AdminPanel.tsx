@@ -9,8 +9,12 @@ import {
   EyeOff,
   History,
   ImagePlus,
+  LogOut,
   Loader2,
+  Mail,
   Package,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -21,18 +25,23 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { initials } from "@/lib/account";
+import { currentMember, initials } from "@/lib/account";
 import {
   ARTWORK_MAX_BYTES,
   ARTWORK_TYPES,
   createPart,
+  deleteUser,
   listAudit,
   listCategories,
   listParts,
   listUsers,
   rerenderPart,
+  resendUserVerification,
+  revokeUserSessions,
+  setUserSuspension,
   updateCategory,
   updatePart,
+  updateUserAccount,
   updateUserTier,
   uploadArtwork,
   validateArtwork,
@@ -44,6 +53,7 @@ import {
 } from "@/lib/admin";
 
 const PAGE_SIZE = 40;
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 type Tab = "members" | "catalog" | "categories" | "activity";
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
@@ -59,8 +69,8 @@ const TIER_OPTIONS: { value: Tier; label: string }[] = [
 ];
 
 type Notice = { kind: "status" | "error"; text: string } | null;
-/** Runs a mutation: locks all mutation controls while in flight and reports the outcome. */
-type Run = (key: string, fn: () => Promise<unknown>, success: string) => Promise<boolean>;
+/** Runs a mutation: locks all mutation controls while in flight and reports the outcome. `success` is optional; omit it to report only through the caller. */
+type Run = (key: string, fn: () => Promise<unknown>, success?: string) => Promise<boolean>;
 
 const btnBase =
   "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-40";
@@ -149,7 +159,7 @@ export function AdminPanel({ onClose, initialPartId }: { onClose: () => void; in
     setNotice(null);
     try {
       await fn();
-      setNotice({ kind: "status", text: success });
+      if (success) setNotice({ kind: "status", text: success });
       return true;
     } catch (e) {
       setNotice({ kind: "error", text: messageOf(e) });
@@ -417,6 +427,9 @@ function Spinner() {
 function MembersTab({ run, pending }: { run: Run; pending: string | null }) {
   const search = useSearch("");
   const users = useAsync(() => listUsers(search.query, search.page), [search.query, search.page]);
+  const me = useAsync(() => currentMember(), []);
+  const [managed, setManaged] = useState<AdminUser | null>(null);
+  const [dialogNotice, setDialogNotice] = useState<Notice>(null);
   const mutate = (key: string, fn: () => Promise<unknown>, success: string) =>
     run(
       key,
@@ -429,6 +442,48 @@ function MembersTab({ run, pending }: { run: Run; pending: string | null }) {
 
   const items = users.data?.users ?? [];
   const total = users.data?.total ?? 0;
+  // Undefined while the signed-in member is unknown; account actions stay locked until it resolves.
+  const selfId = me.data?.id;
+  // Prefer the freshest row from the list; keep the snapshot if the member drops out of the current page.
+  const live = managed ? (items.find((u) => u.id === managed.id) ?? managed) : null;
+
+  const openManage = (user: AdminUser) => {
+    setDialogNotice(null);
+    setManaged(user);
+  };
+  const closeManage = () => {
+    const id = managed?.id;
+    setManaged(null);
+    setDialogNotice(null);
+    if (id) window.setTimeout(() => document.getElementById(`manage-${id}`)?.focus(), 0);
+  };
+
+  /** Runs a member-management action. Results go to the page notice (`toPage`) or stay inside the open dialog. */
+  const act: Act = async (key, fn, success, toPage = false) => {
+    let failure: string | null = null;
+    setDialogNotice(null);
+    const ok = await run(
+      key,
+      async () => {
+        try {
+          await fn();
+        } catch (e) {
+          failure = messageOf(e);
+          throw e;
+        }
+        users.reload();
+      },
+      toPage ? success : undefined,
+    );
+    if (!toPage) {
+      setDialogNotice(
+        ok
+          ? { kind: "status", text: success }
+          : { kind: "error", text: failure ?? "Another change is still in progress." },
+      );
+    }
+    return ok;
+  };
 
   return (
     <>
@@ -441,26 +496,50 @@ function MembersTab({ run, pending }: { run: Run; pending: string | null }) {
         {items.length > 0 && (
           <ul className="divide-y divide-zinc-100" aria-label="Members">
             {items.map((u) => (
-              <MemberRow key={u.id} user={u} busy={pending !== null} pendingKey={pending} mutate={mutate} />
+              <MemberRow
+                key={u.id}
+                user={u}
+                busy={pending !== null}
+                pendingKey={pending}
+                mutate={mutate}
+                onManage={openManage}
+              />
             ))}
           </ul>
         )}
         <Pager page={search.page} total={total} onPage={search.setPage} disabled={users.loading} />
       </Card>
+      {live && (
+        <ManageMember
+          key={live.id}
+          user={live}
+          selfId={selfId}
+          busy={pending !== null}
+          pendingKey={pending}
+          notice={dialogNotice}
+          act={act}
+          onDismissNotice={() => setDialogNotice(null)}
+          onClose={closeManage}
+        />
+      )}
     </>
   );
 }
+
+type Act = (key: string, fn: () => Promise<unknown>, success: string, toPage?: boolean) => Promise<boolean>;
 
 function MemberRow({
   user,
   busy,
   pendingKey,
   mutate,
+  onManage,
 }: {
   user: AdminUser;
   busy: boolean;
   pendingKey: string | null;
   mutate: (key: string, fn: () => Promise<unknown>, success: string) => Promise<boolean>;
+  onManage: (user: AdminUser) => void;
 }) {
   const selectId = useId();
   const name = user.name.trim() || user.email;
@@ -485,6 +564,7 @@ function MemberRow({
         <p className="flex items-center gap-2 text-[14px] font-semibold">
           <span className="truncate">{name}</span>
           {user.admin && <Badge tone="primary">Admin</Badge>}
+          {user.suspended && <Badge tone="warn">Suspended</Badge>}
         </p>
         <p className="truncate text-[12.5px] text-zinc-500">
           {user.email}
@@ -514,8 +594,383 @@ function MemberRow({
         <span className="flex h-4 w-4 items-center justify-center text-zinc-500" aria-hidden={!rowBusy}>
           {rowBusy && <Spinner />}
         </span>
+        <button
+          id={`manage-${user.id}`}
+          type="button"
+          aria-label={`Manage ${user.email}`}
+          onClick={() => onManage(user)}
+          className={btnSecondary}
+        >
+          Manage
+        </button>
       </div>
     </li>
+  );
+}
+
+/** Manage Member dialog. Mounted with `key={user.id}` so drafts and confirmations reset when switching targets. */
+function ManageMember({
+  user,
+  selfId,
+  busy,
+  pendingKey,
+  notice,
+  act,
+  onDismissNotice,
+  onClose,
+}: {
+  user: AdminUser;
+  selfId: string | undefined;
+  busy: boolean;
+  pendingKey: string | null;
+  notice: Notice;
+  act: Act;
+  onDismissNotice: () => void;
+  onClose: () => void;
+}) {
+  const uid = useId();
+  const panelRef = useRef<HTMLElement>(null);
+  const [name, setName] = useState(user.name);
+  const [email, setEmail] = useState(user.email);
+  const [confirmEmail, setConfirmEmail] = useState("");
+
+  const displayName = user.name.trim() || user.email;
+  const suspended = user.suspended ?? false;
+  const isSelf = selfId !== undefined && user.id === selfId;
+  // Admin, self, and unknown-self targets: account edits, suspension, revoke, and delete are unavailable.
+  const locked = user.admin || selfId === undefined || isSelf;
+  const lockReason = isSelf
+    ? "This is your own account. It can’t be edited, suspended, or deleted from this console."
+    : user.admin
+      ? "Admin accounts can’t be edited, suspended, or deleted from this console. Resending verification is still available."
+      : "Account changes are unavailable until your session is confirmed.";
+
+  const nameTrim = name.trim();
+  const emailTrim = email.trim();
+  const emailChanging = emailTrim.toLowerCase() !== user.email.toLowerCase();
+  const accountValid =
+    nameTrim !== "" && nameTrim.length <= 120 && emailTrim.length <= 254 && EMAIL_PATTERN.test(emailTrim);
+  const accountDirty = nameTrim !== user.name || emailChanging;
+  const canSave = !busy && !locked && accountValid && accountDirty;
+  const canDelete = !busy && !locked && confirmEmail === user.email;
+
+  useEffect(() => {
+    panelRef.current?.focus();
+  }, []);
+
+  // Window-level so Escape still works after a busy button disables and drops focus.
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onClose();
+      if (e.key === "Tab" && panelRef.current) {
+        const panel = panelRef.current;
+        const controls = Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')).filter(el => el.getClientRects().length > 0);
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (!first) { e.preventDefault(); panel.focus(); }
+        else if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement) || document.activeElement === panel)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) { e.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busy, onClose]);
+
+  const saveAccount = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!canSave) return;
+    void act(
+      `account:${user.id}`,
+      () => updateUserAccount(user.id, { name: nameTrim, email: emailTrim }),
+      `Saved details for ${nameTrim}.`,
+    );
+  };
+
+  const changeTier = (next: Tier) => {
+    if (next === user.tier) return;
+    const label = TIER_OPTIONS.find((o) => o.value === next)?.label ?? next;
+    void act(`tier:${user.id}`, () => updateUserTier(user.id, next), `${displayName} is now ${label}.`);
+  };
+
+  const remove = async () => {
+    if (!canDelete) return;
+    // Deletion reports to the page after the dialog closes, so the outcome stays visible.
+    const ok = await act(
+      `delete:${user.id}`,
+      () => deleteUser(user.id, confirmEmail),
+      `${user.email} was permanently deleted.`,
+      true,
+    );
+    if (ok) onClose();
+  };
+
+  const isPending = (key: string) => pendingKey === key;
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-end justify-center bg-zinc-900/40 backdrop-blur-[2px] sm:items-center sm:p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <section
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`${uid}-title`}
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl ring-1 ring-zinc-200/80 focus:outline-none sm:rounded-2xl"
+      >
+        <header className="flex items-start gap-3 border-b border-zinc-100 px-5 py-4">
+          <span
+            aria-hidden
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-[13px] font-semibold text-zinc-600"
+          >
+            {initials(user)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h2 id={`${uid}-title`} className="truncate text-[16px] font-bold tracking-tight">
+              Manage {displayName}
+            </h2>
+            <p className="truncate text-[12.5px] text-zinc-500">{user.email}</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {user.admin && <Badge tone="primary">Admin</Badge>}
+              {suspended && <Badge tone="warn">Suspended</Badge>}
+              {!user.emailVerified && <Badge tone="warn">Email not verified</Badge>}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            aria-label="Close member details"
+            className="-m-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 disabled:opacity-40"
+          >
+            <X aria-hidden className="h-4 w-4" />
+          </button>
+        </header>
+
+        <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
+          <NoticeBar notice={notice} onDismiss={onDismissNotice} />
+
+          {locked && (
+            <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-[12.5px] leading-relaxed text-amber-900 ring-1 ring-amber-200/70">
+              {lockReason}
+            </p>
+          )}
+
+          <section aria-labelledby={`${uid}-usage`}>
+            <h3 id={`${uid}-usage`} className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-zinc-500">
+              Usage
+            </h3>
+            <dl className="grid grid-cols-3 gap-2">
+              <UsageStat label="Labels Exported" value={(user.labelsExported ?? 0).toLocaleString()} />
+              <UsageStat label="Export Count" value={(user.exportCount ?? 0).toLocaleString()} />
+              <UsageStat label="Last Export" value={formatDate(user.lastExportAt ?? null)} />
+            </dl>
+            <p className="mt-2 text-[12px] leading-relaxed text-zinc-500">
+              Client-reported since usage tracking began. These count exports, not physical prints.
+            </p>
+          </section>
+
+          <form aria-labelledby={`${uid}-account`} onSubmit={saveAccount} className="space-y-3">
+            <h3 id={`${uid}-account`} className="text-[12px] font-semibold uppercase tracking-wide text-zinc-500">
+              Account
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block text-[12.5px] font-medium text-zinc-600">Name</span>
+                <input
+                  type="text"
+                  value={name}
+                  maxLength={120}
+                  disabled={busy || locked}
+                  onChange={(e) => setName(e.target.value)}
+                  autoComplete="off"
+                  aria-invalid={nameTrim === ""}
+                  className={fieldClass}
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[12.5px] font-medium text-zinc-600">Email</span>
+                <input
+                  type="email"
+                  value={email}
+                  maxLength={254}
+                  disabled={busy || locked}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="off"
+                  aria-describedby={`${uid}-email-hint`}
+                  aria-invalid={emailTrim !== "" && !EMAIL_PATTERN.test(emailTrim)}
+                  className={fieldClass}
+                />
+              </label>
+            </div>
+            <p id={`${uid}-email-hint`} className="text-[12px] leading-relaxed text-zinc-500">
+              {emailChanging
+                ? "A changed email is marked unverified. Resend verification so the member can confirm it."
+                : "Changing the email marks it unverified."}
+            </p>
+            <div className="flex justify-end">
+              <button type="submit" disabled={!canSave} className={btnPrimary}>
+                {isPending(`account:${user.id}`) && <Spinner />}
+                Save account
+              </button>
+            </div>
+          </form>
+
+          <section aria-labelledby={`${uid}-tier`} className="space-y-2">
+            <h3 id={`${uid}-tier`} className="text-[12px] font-semibold uppercase tracking-wide text-zinc-500">
+              Membership
+            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor={`${uid}-tier-select`} className="text-[13.5px] font-medium">
+                Tier
+              </label>
+              <select
+                id={`${uid}-tier-select`}
+                value={user.tier}
+                disabled={busy}
+                onChange={(e) => changeTier(e.target.value as Tier)}
+                className="h-9 rounded-lg border border-zinc-200 bg-white pl-3 pr-8 text-[13px] font-medium outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:opacity-50"
+              >
+                {TIER_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+
+          <section aria-labelledby={`${uid}-access`} className="space-y-3">
+            <h3 id={`${uid}-access`} className="text-[12px] font-semibold uppercase tracking-wide text-zinc-500">
+              Access
+            </h3>
+            <div className="flex flex-col gap-2">
+              <ActionRow title="Resend verification email" detail={`Sends a new verification code to ${user.email}.`}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      `verify:${user.id}`,
+                      () => resendUserVerification(user.id),
+                      `Verification email sent to ${user.email}.`,
+                    )
+                  }
+                  className={btnSecondary}
+                >
+                  <Mail aria-hidden className="h-4 w-4" />
+                  Resend
+                </button>
+              </ActionRow>
+              <ActionRow
+                title="Sign out everywhere"
+                detail="Ends every active session for this member. They can sign in again afterward."
+              >
+                <button
+                  type="button"
+                  disabled={busy || locked}
+                  onClick={() =>
+                    void act(
+                      `revoke:${user.id}`,
+                      () => revokeUserSessions(user.id),
+                      `Signed ${displayName} out of every session.`,
+                    )
+                  }
+                  className={btnSecondary}
+                >
+                  <LogOut aria-hidden className="h-4 w-4" />
+                  Revoke sessions
+                </button>
+              </ActionRow>
+              <ActionRow
+                title={suspended ? "Access suspended" : "Suspend access"}
+                detail={
+                  suspended
+                    ? "This member is blocked from their account. Restoring is reversible."
+                    : "Blocks this member from their account until access is restored. Reversible."
+                }
+              >
+                <button
+                  type="button"
+                  disabled={busy || locked}
+                  onClick={() =>
+                    void act(
+                      `suspend:${user.id}`,
+                      () => setUserSuspension(user.id, !suspended),
+                      suspended ? `${displayName} is restored.` : `${displayName} is suspended.`,
+                    )
+                  }
+                  className={btnSecondary}
+                >
+                  {suspended ? <Play aria-hidden className="h-4 w-4" /> : <Pause aria-hidden className="h-4 w-4" />}
+                  {suspended ? "Restore access" : "Suspend"}
+                </button>
+              </ActionRow>
+            </div>
+          </section>
+
+          {!locked && (
+            <section
+              aria-labelledby={`${uid}-danger`}
+              aria-describedby={`${uid}-danger-body`}
+              className="space-y-3 rounded-xl p-4 ring-1 ring-red-200/80"
+            >
+              <h3 id={`${uid}-danger`} className="text-[13.5px] font-semibold text-red-700">
+                Delete account
+              </h3>
+              <p id={`${uid}-danger-body`} className="text-[12.5px] leading-relaxed text-zinc-600">
+                Permanently removes this sign-in account, all saved label sets, saved workspace state, and usage
+                history. This cannot be undone.
+              </p>
+              <label className="block">
+                <span className="mb-1 block text-[12.5px] font-medium text-zinc-600">
+                  Type <span className="font-mono text-zinc-900">{user.email}</span> to confirm
+                </span>
+                <input
+                  type="text"
+                  value={confirmEmail}
+                  disabled={busy}
+                  onChange={(e) => setConfirmEmail(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className={fieldClass}
+                />
+              </label>
+              <div className="flex justify-end">
+                <button type="button" disabled={!canDelete} onClick={() => void remove()} className={btnDanger}>
+                  {isPending(`delete:${user.id}`) ? <Spinner /> : <Trash2 aria-hidden className="h-4 w-4" />}
+                  Delete permanently
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function UsageStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-zinc-50 px-3 py-2.5 ring-1 ring-zinc-200/60">
+      <dt className="text-[11.5px] font-medium text-zinc-500">{label}</dt>
+      <dd className="mt-0.5 truncate text-[15px] font-semibold tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function ActionRow({ title, detail, children }: { title: string; detail: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-1 py-1">
+      <div className="min-w-0 flex-1">
+        <p className="text-[13.5px] font-medium">{title}</p>
+        <p className="text-[12px] leading-relaxed text-zinc-500">{detail}</p>
+      </div>
+      {children}
+    </div>
   );
 }
 

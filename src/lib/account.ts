@@ -142,6 +142,21 @@ export async function signOut(): Promise<void> {
   await request("/api/neon-auth/sign-out", { method: "POST", ...json({}) });
 }
 
+/** Best-effort, client-reported completed download; never delays or fails an export. */
+export async function recordLabelExport(labelCount: number, format: "PDF" | "LBX"): Promise<void> {
+  const eventId = crypto.randomUUID();
+  const body = json({ eventId, labelCount, format });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await request("/api/account/exports", { method: "POST", ...body, keepalive: true });
+      return;
+    } catch (error) {
+      if (error instanceof AccountError && error.status > 0 && error.status < 500) return;
+      // Reuse the event id on retry so a lost response cannot double-count.
+    }
+  }
+}
+
 // -- saved data ---------------------------------------------------------------
 
 export const getState = () => request<SavedState>("/api/account/state");

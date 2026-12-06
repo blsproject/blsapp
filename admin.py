@@ -49,6 +49,8 @@ from accounts import (
     accounts_configured,
     get_engine,
     member_flags,
+    neon_auth_admin_call,
+    neon_auth_result,
     optional_member,
     require_member,
 )
@@ -90,6 +92,14 @@ ADMIN_SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS admin_audit_created_idx ON admin_audit (created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS member_deletions (
+        user_id      TEXT PRIMARY KEY,
+        email        TEXT NOT NULL,
+        requested_by TEXT NOT NULL,
+        requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS part_overrides (
         part_id      TEXT PRIMARY KEY,
@@ -768,6 +778,23 @@ class CategoryPatchIn(_Strict):
     deleted: bool | None = None
 
 
+class AccountIn(_Strict):
+    name: str = Field(min_length=1, max_length=120)
+    email: str = Field(min_length=3, max_length=254)
+
+
+class SuspensionIn(_Strict):
+    suspended: bool
+
+
+class EmptyIn(_Strict):
+    pass
+
+
+class DeleteIn(_Strict):
+    confirmEmail: str = Field(min_length=1, max_length=254)
+
+
 # -- routers -------------------------------------------------------------------------------
 
 router = APIRouter(
@@ -797,9 +824,16 @@ def list_users(
                 SELECT CAST(u.id AS TEXT) AS id, u.name, u.email,
                        u."createdAt" AS created_at, u."emailVerified" AS email_verified,
                        (SELECT MAX(s."createdAt") FROM neon_auth.session s WHERE s."userId" = u.id) AS last_sign_in_at,
-                       COALESCE(p.tier, 'free') AS tier, COALESCE(p.is_admin, FALSE) AS is_admin
+                       COALESCE(p.tier, 'free') AS tier, COALESCE(p.is_admin, FALSE) AS is_admin,
+                       COALESCE(p.suspended, FALSE) AS suspended,
+                       x.labels AS labels_exported, x.exports AS export_count, x.last_at AS last_export_at
                 FROM neon_auth."user" u
                 LEFT JOIN member_profiles p ON p.user_id = CAST(u.id AS TEXT)
+                LEFT JOIN LATERAL (
+                    SELECT COALESCE(SUM(e.label_count), 0)::BIGINT AS labels, COUNT(*)::BIGINT AS exports,
+                           MAX(e.created_at) AS last_at
+                    FROM member_export_events e WHERE e.user_id = CAST(u.id AS TEXT)
+                ) x ON TRUE
                 {where}
                 ORDER BY u."createdAt" DESC NULLS LAST, u.id
                 LIMIT :limit OFFSET :offset
@@ -817,6 +851,10 @@ def list_users(
             "lastSignInAt": _ts(row.last_sign_in_at),
             "tier": row.tier,
             "admin": bool(row.is_admin),
+            "suspended": bool(row.suspended),
+            "labelsExported": int(row.labels_exported or 0),
+            "exportCount": int(row.export_count or 0),
+            "lastExportAt": _ts(row.last_export_at),
         }
         for row in rows
     ]
@@ -852,6 +890,270 @@ def set_user_tier(
         ).scalar_one()
         _audit(conn, actor["id"], "user.tier", user_id, {"tier": body.tier})
     return {"id": user_id, "tier": body.tier, "admin": bool(is_admin)}
+
+
+# -- member management ------------------------------------------------------------------
+#
+# Account fields, sessions and deletion go through Neon Auth's Better Auth admin
+# endpoints using the caller's own session cookie; Neon decides whether that user
+# holds the Neon Auth admin role. App-owned data (suspension, usage, saved state)
+# lives in this database. Admins cannot act on their own account or any other
+# app-admin account, so no one can lock the last admin out.
+
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+DELETE_CLEANUP = (
+    "DELETE FROM member_label_sets WHERE user_id = :u",
+    "DELETE FROM member_state WHERE user_id = :u",
+    "DELETE FROM member_export_events WHERE user_id = :u",
+    "DELETE FROM member_profiles WHERE user_id = :u",
+    "DELETE FROM member_deletions WHERE user_id = :u",
+)
+
+
+def _clean_email(value: str) -> str:
+    normalised = value.strip().lower()
+    if len(normalised) > 254 or not EMAIL_PATTERN.match(normalised):
+        raise HTTPException(status_code=422, detail="Enter a valid email address")
+    return normalised
+
+
+def _user_key(user_id: str) -> str:
+    if not user_id or len(user_id) > 128:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user_id
+
+
+def _require_target(conn: Any, user_id: str) -> Any:
+    row = conn.execute(
+        text(
+            """
+            SELECT CAST(u.id AS TEXT) AS id, u.name, u.email, u."emailVerified" AS email_verified
+            FROM neon_auth."user" u WHERE CAST(u.id AS TEXT) = :u
+            """
+        ),
+        {"u": user_id},
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return row
+
+
+def _neon_user_row(conn: Any, user_id: str) -> Any:
+    """The Neon Auth account row, or None. The only place the delete flow reads sign-in state."""
+    return conn.execute(
+        text('SELECT CAST(u.id AS TEXT) AS id, u.email FROM neon_auth."user" u WHERE CAST(u.id AS TEXT) = :u'),
+        {"u": user_id},
+    ).fetchone()
+
+
+def _guard_target(conn: Any, actor_id: str, user_id: str) -> None:
+    """Refuse changes to the acting admin or to any other app admin."""
+    if user_id == actor_id:
+        raise HTTPException(status_code=403, detail="You cannot change your own account from the admin console")
+    is_admin = conn.execute(
+        text("SELECT is_admin FROM member_profiles WHERE user_id = :u"), {"u": user_id}
+    ).scalar()
+    if is_admin:
+        raise HTTPException(status_code=403, detail="Admin accounts cannot be changed from the admin console")
+
+
+@router.put("/users/{user_id}/account")
+def update_user_account(
+    user_id: str,
+    body: AccountIn,
+    request: Request,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    """Change name and/or email. An email change also marks the address unverified.
+
+    The name and email change is one upstream call; it is not transactional with
+    the audit row written afterwards.
+    """
+    _user_key(user_id)
+    name = _clean_text(body.name, "Name")
+    if len(name) > 120:
+        raise HTTPException(status_code=422, detail="Name must be 120 characters or fewer")
+    email = _clean_email(body.email)
+    with _db().begin() as conn:
+        target = _require_target(conn, user_id)
+        _guard_target(conn, actor["id"], user_id)
+    changed = email != (target.email or "").lower()
+    data: dict[str, Any] = {"name": name}
+    if changed:
+        data["email"] = email
+        data["emailVerified"] = False
+    resp = neon_auth_admin_call(request, "admin/update-user", {"userId": user_id, "data": data})
+    neon_auth_result(resp, "admin/update-user")
+    # Neon reporting success is not proof: read the managed row back before recording anything.
+    with _db().connect() as conn:
+        stored = _require_target(conn, user_id)
+    applied = stored.name == name and (
+        not changed or (stored.email == email and not stored.email_verified)
+    )
+    if not applied:
+        _log.error("Neon Auth reported success for account %s but the change is not visible", user_id)
+        raise HTTPException(
+            status_code=502,
+            detail="Neon Auth reported success, but the account still shows the old values. Nothing was recorded; check the account in the Neon console and try again.",
+        )
+    with _db().begin() as conn:
+        _audit(conn, actor["id"], "user.account", user_id, {"fields": sorted(data)})
+    return {
+        "id": user_id,
+        "name": stored.name,
+        "email": stored.email,
+        "emailVerified": bool(stored.email_verified),
+    }
+
+
+@router.post("/users/{user_id}/verification-email")
+def resend_verification_email(
+    user_id: str,
+    body: EmptyIn,
+    request: Request,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    """Send a fresh email-verification code to the account's own address."""
+    _user_key(user_id)
+    with _db().connect() as conn:
+        target = _require_target(conn, user_id)
+    if not target.email:
+        raise HTTPException(status_code=422, detail="This account has no email address")
+    path = "email-otp/send-verification-otp"
+    resp = neon_auth_admin_call(request, path, {"email": target.email, "type": "email-verification"})
+    neon_auth_result(resp, path)
+    with _db().begin() as conn:
+        _audit(conn, actor["id"], "user.verification_email", user_id, {})
+    return {"id": user_id, "sent": True}
+
+
+@router.post("/users/{user_id}/revoke-sessions")
+def revoke_user_sessions(
+    user_id: str,
+    body: EmptyIn,
+    request: Request,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    _user_key(user_id)
+    with _db().begin() as conn:
+        _require_target(conn, user_id)
+        _guard_target(conn, actor["id"], user_id)
+    resp = neon_auth_admin_call(request, "admin/revoke-user-sessions", {"userId": user_id})
+    neon_auth_result(resp, "admin/revoke-user-sessions")
+    with _db().begin() as conn:
+        _audit(conn, actor["id"], "user.revoke_sessions", user_id, {})
+    return {"id": user_id, "revoked": True}
+
+
+@router.post("/users/{user_id}/suspension")
+def set_user_suspension(
+    user_id: str,
+    body: SuspensionIn,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    """Reversible app-level suspension, enforced on every request by require_member."""
+    _user_key(user_id)
+    with _db().begin() as conn:
+        _require_target(conn, user_id)
+        _guard_target(conn, actor["id"], user_id)
+        conn.execute(
+            text(
+                """
+                INSERT INTO member_profiles (user_id, suspended, updated_at)
+                VALUES (:u, :s, NOW())
+                ON CONFLICT (user_id) DO UPDATE SET suspended = EXCLUDED.suspended, updated_at = NOW()
+                """
+            ),
+            {"u": user_id, "s": body.suspended},
+        )
+        _audit(conn, actor["id"], "user.suspension", user_id, {"suspended": body.suspended})
+    return {"id": user_id, "suspended": body.suspended}
+
+
+@router.delete("/users/{user_id}")
+def delete_user_account(
+    user_id: str,
+    body: DeleteIn,
+    request: Request,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    """Permanently delete an account: Neon Auth first, then saved data.
+
+    Ordering keeps this recoverable. A ``member_deletions`` marker is written
+    before the upstream call. Local data is removed only after Neon confirms the
+    removal (or the managed row shows the account already gone after a 404). A
+    refusal clears the marker and leaves everything in place. A 404 while the
+    account still exists is ambiguous (missing endpoint), so the marker is kept
+    and the caller is told to remove the account upstream. An unknown outcome
+    (5xx or network failure) keeps the marker so a retry can finish safely. If the
+    local cleanup fails after Neon removed the account, the marker remains and a
+    retry completes it.
+    """
+    _user_key(user_id)
+    with _db().begin() as conn:
+        target = _neon_user_row(conn, user_id)
+        pending = conn.execute(
+            text("SELECT email FROM member_deletions WHERE user_id = :u"), {"u": user_id}
+        ).fetchone()
+        if target is None and pending is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        _guard_target(conn, actor["id"], user_id)
+    email = target.email if target is not None else pending.email
+    if body.confirmEmail != (email or ""):
+        raise HTTPException(status_code=422, detail="Type the account's email address exactly to confirm")
+    with _db().begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO member_deletions (user_id, email, requested_by)
+                VALUES (:u, :e, :a) ON CONFLICT (user_id) DO NOTHING
+                """
+            ),
+            {"u": user_id, "e": email or "", "a": actor["id"]},
+        )
+    if target is not None:
+        try:
+            resp = neon_auth_admin_call(request, "admin/remove-user", {"userId": user_id})
+        except HTTPException as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Neon Auth did not confirm the deletion. Nothing was removed locally; retry to finish.",
+            ) from exc
+        if resp.status_code >= 500:
+            raise HTTPException(
+                status_code=502,
+                detail="Neon Auth did not confirm the deletion. Nothing was removed locally; retry to finish.",
+            )
+        if resp.status_code == 404:
+            # Ambiguous: the account is already gone, or this Neon Auth build has no remove endpoint.
+            # Only the managed row tells them apart. The marker stays in both branches.
+            with _db().connect() as conn:
+                still_there = _neon_user_row(conn, user_id) is not None
+            if still_there:
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Neon Auth could not remove this account (its removal endpoint returned 404). "
+                        "Nothing was removed locally. Remove the account in the Neon console, then retry."
+                    ),
+                )
+        elif not resp.is_success:
+            # Definitively refused: nothing changed upstream, so drop the marker.
+            with _db().begin() as conn:
+                conn.execute(text("DELETE FROM member_deletions WHERE user_id = :u"), {"u": user_id})
+            neon_auth_result(resp, "admin/remove-user")
+    try:
+        with _db().begin() as conn:
+            for statement in DELETE_CLEANUP:
+                conn.execute(text(statement), {"u": user_id})
+            _audit(conn, actor["id"], "user.delete", user_id, {"localCleanup": "complete"})
+    except SQLAlchemyError:
+        _log.error("Local cleanup pending after deleting account %s; retry the delete", user_id)
+        raise HTTPException(
+            status_code=503,
+            detail="The account was removed from sign-in, but its saved data is still pending cleanup. Retry the delete to finish.",
+        ) from None
+    return {"id": user_id, "deleted": True}
 
 
 @router.get("/parts")
