@@ -1556,6 +1556,7 @@ def list_parts(
     q: str = Query("", max_length=100),
     page: int = Query(1, ge=1, le=10_000),
     status: str = Query("all", pattern="^(all|visible|hidden|deleted)$"),
+    category: str = Query("", max_length=100),
 ) -> dict[str, Any]:
     needle = q.strip().lower()
     snap = _snapshot(force=True)
@@ -1568,6 +1569,8 @@ def list_parts(
         deleted = bool(override and override["deleted"])
         hidden = bool(override and override["hidden"])
         cat = _effective_cat(base["cat"] if base else "", override)
+        if category and cat != category:
+            continue
         visible = _is_visible(part_id, cat, snap)
         if status == "visible" and not visible:
             continue

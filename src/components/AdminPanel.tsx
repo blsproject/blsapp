@@ -988,7 +988,8 @@ function CatalogTab({
   initialPartId?: string;
 }) {
   const search = useSearch(initialPartId ?? "");
-  const parts = useAsync(() => listParts(search.query, search.page), [search.query, search.page]);
+  const [category, setCategory] = useState("");
+  const parts = useAsync(() => listParts(search.query, search.page, category), [search.query, search.page, category]);
   const categories = useAsync(() => listCategories(), []);
   const [selectedId, setSelectedId] = useState<string | null>(initialPartId ?? null);
   const [snapshot, setSnapshot] = useState<AdminPart | null>(null);
@@ -1025,6 +1026,17 @@ function CatalogTab({
       <div>
         <Toolbar id="admin-catalog-heading" title="Parts">
           <SearchField label="Search parts" value={search.draft} onChange={search.setDraft} />
+          <select
+            aria-label="Filter parts by category"
+            value={category}
+            onChange={(event) => { setCategory(event.target.value); search.setPage(1); }}
+            className="h-10 w-full min-w-0 rounded-xl border border-zinc-200 bg-white px-3 text-[14px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 sm:w-48"
+          >
+            <option value="">All Categories</option>
+            {(categories.data?.categories ?? []).map((item) => (
+              <option key={item.name} value={item.name}>{item.name}{item.deleted ? " (deleted)" : item.hidden ? " (hidden)" : ""}</option>
+            ))}
+          </select>
           <button
             type="button"
             disabled={busy}
@@ -1331,7 +1343,7 @@ function PartEditor({
           className={btnSecondary}
         >
           {pending === `rerender:${part.id}` ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
-          LDraw Regenerate
+          Regenerate
         </button>
         <input
           ref={fileRef}

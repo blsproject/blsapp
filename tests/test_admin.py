@@ -385,6 +385,65 @@ def test_unconfigured_accounts_serve_the_base_catalog_without_touching_the_datab
 # -- admin paging and rerender ----------------------------------------------------------
 
 
+def test_admin_parts_filter_by_effective_category(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    res = client.get("/api/admin/parts?category=Bricks")
+    assert res.status_code == 200
+    assert {part["id"] for part in res.json()["parts"]} == {"3001", "3002"}
+    assert res.json()["total"] == 2
+
+
+def test_admin_parts_category_combines_with_search(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    res = client.get("/api/admin/parts?q=brick%202%20x%204&category=Bricks")
+    assert res.status_code == 200
+    assert [part["id"] for part in res.json()["parts"]] == ["3001"]
+    assert res.json()["total"] == 1
+
+
+def test_admin_parts_unknown_category_is_empty(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    res = client.get("/api/admin/parts?category=Not%20a%20category")
+    assert res.status_code == 200
+    assert res.json()["parts"] == []
+    assert res.json()["total"] == 0
+
+
+def test_admin_parts_category_uses_part_category_override(monkeypatch, client, overlay):
+    overlay(_snap(parts={"3001": _override(id="3001", cat="Plates")}))
+    _sign_in(monkeypatch)
+    moved = client.get("/api/admin/parts?category=Plates")
+    original = client.get("/api/admin/parts?category=Bricks")
+    assert [part["id"] for part in moved.json()["parts"]] == ["3001", "3710"]
+    assert moved.json()["total"] == 2
+    assert [part["id"] for part in original.json()["parts"]] == ["3002"]
+    assert original.json()["total"] == 1
+
+
+def test_admin_parts_category_filters_before_pagination_and_total(monkeypatch, client, overlay):
+    many = [
+        {"id": f"b{i:03d}", "name": f"Brick {i}", "cat": "Bricks", "drawingId": None}
+        for i in range(45)
+    ]
+    many.extend(
+        {"id": f"p{i:03d}", "name": f"Plate {i}", "cat": "Plates", "drawingId": None}
+        for i in range(3)
+    )
+    overlay(_snap())
+    monkeypatch.setattr(admin, "_catalog_parts", lambda: many)
+    monkeypatch.setattr(admin, "_base_cache", None)
+    _sign_in(monkeypatch)
+    first = client.get("/api/admin/parts?category=Bricks&page=1")
+    second = client.get("/api/admin/parts?category=Bricks&page=2")
+    assert first.json()["total"] == 45
+    assert len(first.json()["parts"]) == 40
+    assert second.json()["total"] == 45
+    assert len(second.json()["parts"]) == 5
+
+
 def test_admin_part_pages_hold_forty_rows(monkeypatch, client, overlay):
     many = [{"id": f"p{i:03d}", "name": f"Part {i}", "cat": "Bricks", "drawingId": None} for i in range(45)]
     overlay(_snap())

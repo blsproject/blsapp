@@ -236,8 +236,8 @@ export function deleteUser(id: string, confirmEmail: string) {
   });
 }
 
-export function listParts(q: string, page: number) {
-  const params = new URLSearchParams({ q, page: String(page), status: "all" });
+export function listParts(q: string, page: number, category = "") {
+  const params = new URLSearchParams({ q, page: String(page), status: "all", category });
   return request<AdminPartPage>(`/parts?${params}`);
 }
 

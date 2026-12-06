@@ -68,6 +68,8 @@ class FakeApi:
         if req.post_data:
             body = json.loads(req.post_data)
 
+        if path == '/api/page-content/header':
+            return self._send(route, 200, {'items': {}})
         if path == '/api/account/config':
             return self._send(route, 200, {'enabled': True})
         if path == '/api/account/me':
@@ -119,7 +121,9 @@ class FakeApi:
 
         if method == 'GET' and path == '/parts':
             needle = (query.get('q', [''])[0]).lower()
-            items = [p for p in self.parts if needle in f"{p['id']} {p['name']} {p['cat']}".lower()]
+            category = query.get('category', [''])[0]
+            items = [p for p in self.parts if needle in f"{p['id']} {p['name']}".lower()
+                     and (not category or p['cat'] == category)]
             return self._send(route, 200, {'parts': items, 'total': len(items), 'page': 1})
         if method == 'PUT' and path.startswith('/parts/'):
             part = next((p for p in self.parts if p['id'] == unquote(path.split('/')[2])), None)
@@ -176,6 +180,25 @@ def run_admin_flow(browser, errors):
     expect(page.get_by_role('tablist', name='Admin sections')).to_be_visible()
     form = page.get_by_role('form', name='Edit 3001')
     expect(form).to_be_visible()
+    expect(page.get_by_role('button', name='Regenerate', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='LDraw Regenerate', exact=True)).to_have_count(0)
+
+    # Category and text search combine; switching category resets to all matching parts.
+    search = page.get_by_role('searchbox', name='Search parts', exact=True)
+    search.fill('')
+    category = page.get_by_role('combobox', name='Filter parts by category')
+    category.select_option('Plates')
+    parts = page.get_by_role('list', name='Parts', exact=True)
+    expect(parts.get_by_role('listitem')).to_have_count(1)
+    expect(parts).to_contain_text('3022')
+    search.fill('3001')
+    expect(page.get_by_text('No parts match this search.', exact=True)).to_be_visible()
+    category.select_option('Bricks')
+    expect(parts.get_by_role('listitem')).to_have_count(1)
+    expect(parts).to_contain_text('3001')
+    search.fill('')
+    category.select_option('')
+    expect(parts.get_by_role('listitem')).to_have_count(3)
 
     # Part details save.
     form.get_by_label('Name', exact=True).fill(NEW_NAME)
