@@ -1,4 +1,41 @@
 import test from 'node:test';
+test('Barcode Only caption size presets scale monotonically and default to medium', () => {
+  const medium = captions(labelPrims(part, bo(), 42))[0];
+  const implicit = captions(labelPrims(part, { ...bo(), barcodeTextSize: undefined }, 42))[0];
+  const small = captions(labelPrims(part, bo({ barcodeTextSize: 'small' }), 42))[0];
+  const large = captions(labelPrims(part, bo({ barcodeTextSize: 'large' }), 42))[0];
+  assert.equal(implicit.size, medium.size);
+  assert.ok(small.size < medium.size);
+  assert.ok(large.size > medium.size);
+});
+
+test('Barcode Only size presets stay contained and separated from bars above and below', () => {
+  for (const size of ['small', 'medium', 'large'] as const) {
+    for (const placement of ['above', 'below'] as const) {
+      const ps = labelPrims(part, bo({ barcodeTextSize: size, barcodeTextPlacement: placement }), 42);
+      const [caption] = captions(ps);
+      const [barTop, barBottom] = barSpan(ps);
+      const capTop = caption.y - caption.size * 0.8;
+      const capBottom = caption.y + caption.size * 0.2;
+      const frames = ps.filter(p => p.t === 'path' && p.fill === null);
+      const inner = frames.at(-1);
+      const lo = inner ? Math.min(...inner.pts.map(([, y]) => y)) : 0;
+      const hi = inner ? Math.max(...inner.pts.map(([, y]) => y)) : 12;
+      assert.ok(capTop >= lo && capBottom <= hi, `${size} caption outside frame in ${placement}`);
+      assert.ok(capBottom <= barTop || capTop >= barBottom, `${size} caption overlaps bars in ${placement}`);
+    }
+  }
+});
+
+test('Barcode Only shrinks text to preserve a long number within label width', () => {
+  const number = '1234567890123456789012345678901234567890';
+  const length = 20;
+  const [caption] = captions(labelPrims({ ...part, number }, bo({ barcodeShowTitle: false }), length));
+  assert.equal(caption.text, number);
+  assert.ok(caption.x >= 0);
+  assert.ok(caption.x + textWidth(caption.text, caption.size, false) <= length);
+});
+
 import assert from 'node:assert/strict';
 import { barcodeBits } from '../src/lib/barcode.ts';
 import { DEFAULT_SETTINGS, barcodePrims, labelPrims, labelLength, buildPages, textWidth, BRAND_LABEL, type Prim, type Settings } from '../src/lib/label.ts';

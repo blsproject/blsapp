@@ -316,6 +316,8 @@ export interface Settings {
   barcodeShowNumber?: boolean;
   /** Barcode Only: caption above or below the bars (default above). */
   barcodeTextPlacement?: "above" | "below";
+  /** Barcode Only: caption size, matching the label element size presets (default medium). */
+  barcodeTextSize?: ElementSize;
   qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
   elementSizes: ElementSizes;
@@ -372,6 +374,7 @@ export const DEFAULT_SETTINGS: Settings = {
   barcodeShowTitle: true,
   barcodeShowNumber: true,
   barcodeTextPlacement: "above",
+  barcodeTextSize: "medium",
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
@@ -936,7 +939,16 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   if (bits && s.showBarcode && s.barcodeOnly) {
     const available = length - 2 * g.padX;
     const ink = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
-    const size = Math.min(2.4, g.ih * 0.34 * 0.38);
+    const baseSize = Math.min(2.4, g.ih * 0.34 * 0.38);
+    const sizeFactor = ({ small: 0.8, medium: 1, large: 1.25 } as const)[s.barcodeTextSize ?? "medium"];
+    const maxCaptionSize = g.ih * 0.34;
+    let size = Math.min(maxCaptionSize, baseSize * sizeFactor);
+    // Keep the complete number visible even on very short labels; title fitting
+    // and ellipsis are then evaluated at this final size.
+    if (s.barcodeShowNumber ?? true) {
+      const number = r.number;
+      if (number) size = Math.min(size, available / textWidth(number, 1, false));
+    }
     const caption = barcodeCaption(r, s, available, size);
     // A hidden caption gives the bars the full inner height.
     const headerHeight = caption ? g.ih * 0.34 : 0;

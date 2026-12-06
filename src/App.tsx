@@ -1289,13 +1289,16 @@ export default function App() {
                 {barcodeOnlyActive && (
                   <div className="space-y-2 pb-2">
                     <div className="grid grid-cols-2 gap-x-4">
-                      <Toggle compact label="Show Title" checked={settings.barcodeShowTitle ?? true} onChange={(v) => set("barcodeShowTitle", v)} />
-                      <Toggle compact label="Show Part Number" checked={settings.barcodeShowNumber ?? true} onChange={(v) => set("barcodeShowNumber", v)} />
+                      <Toggle compact label="Include Part Name" checked={settings.barcodeShowTitle ?? true} onChange={(v) => set("barcodeShowTitle", v)} />
+                      <Toggle compact label="Include Part Number" checked={settings.barcodeShowNumber ?? true} onChange={(v) => set("barcodeShowNumber", v)} />
                     </div>
                     <Field label="Text Placement">
                       <Seg ariaLabel="Barcode Text Placement" value={settings.barcodeTextPlacement ?? "above"} onChange={(v) => set("barcodeTextPlacement", v)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} options={[{ value: "above", label: "Above Barcode" }, { value: "below", label: "Below Barcode" }]} />
                     </Field>
-                    <p className="text-[11px] leading-relaxed text-zinc-500">Starter parts only. Title and number share one line; artwork and QR codes are omitted. Standard label controls are disabled until Barcode Only is off.</p>
+                    <Field label="Text Size">
+                      <Seg<ElementSize> ariaLabel="Barcode Text Size" className="w-[104px]" value={settings.barcodeTextSize ?? "medium"} onChange={(v) => set("barcodeTextSize", v)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} options={SIZE_OPTIONS} />
+                    </Field>
+                    <p className="text-[11px] leading-relaxed text-zinc-500">Starter parts only. Part name and number share one line; artwork and QR codes are omitted. Standard label controls are disabled until Barcode Only is off.</p>
                   </div>
                 )}
                 <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">Code 128 encodes the starter part number. Use longer labels and 18 mm tape or wider; test-scan an actual-size print. Other catalog parts and uploaded artwork are unchanged.</p>
