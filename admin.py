@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+import member_artwork
 from accounts import (
     _env,
     accounts_configured,
@@ -1552,11 +1553,14 @@ def delete_user_account(
                 conn.execute(text("DELETE FROM member_deletions WHERE user_id = :u"), {"u": user_id})
             neon_auth_result(resp, "admin/remove-user")
     try:
+        member_artwork.ensure_schema()
         with _db().begin() as conn:
+            # Synced artwork files first: a storage failure rolls everything back so a retry finds the keys.
+            member_artwork.purge_member(conn, user_id)
             for statement in DELETE_CLEANUP:
                 conn.execute(text(statement), {"u": user_id})
             _audit(conn, actor["id"], "user.delete", user_id, {"localCleanup": "complete"})
-    except SQLAlchemyError:
+    except (SQLAlchemyError, member_artwork.StorageError):
         _log.error("Local cleanup pending after deleting account %s; retry the delete", user_id)
         raise HTTPException(
             status_code=503,
@@ -1900,6 +1904,29 @@ def list_audit(
             for row in rows
         ]
     }
+
+
+class ArtworkSyncIn(_Strict):
+    enabled: bool
+
+
+@router.get("/artwork-sync")
+def get_artwork_sync(actor: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    """Member artwork sync: the on/off switch, per-member limits and storage used."""
+    return member_artwork.admin_summary()
+
+
+@router.put("/artwork-sync")
+def put_artwork_sync(
+    body: ArtworkSyncIn, actor: dict[str, Any] = Depends(require_admin_write)
+) -> dict[str, Any]:
+    """Turn artwork sync on or off for every member. Stored artwork is kept either way."""
+    member_artwork.ensure_schema()
+    with _db().begin() as conn:
+        member_artwork.set_sync_enabled(conn, body.enabled, actor["id"])
+        action = "artwork-sync.enable" if body.enabled else "artwork-sync.disable"
+        _audit(conn, actor["id"], action, "artwork-sync", {})
+    return member_artwork.admin_summary()
 
 
 @public_router.get("/catalog-artwork/{part_id}")

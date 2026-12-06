@@ -33,6 +33,7 @@ from starlette.requests import Request
 
 import accounts
 import admin
+import member_artwork
 
 ORIGIN = "http://localhost:3001"
 TOKEN_COOKIE = "__Secure-neon-auth.session_token"
@@ -379,6 +380,17 @@ def db(monkeypatch) -> FakeDB:
     fake = FakeDB()
     monkeypatch.setattr(accounts, "get_engine", lambda: fake.engine)
     monkeypatch.setattr(admin, "_db", lambda: fake.engine)
+    # Synced artwork lives in its own table and the bucket: record purges instead of touching either.
+    monkeypatch.setattr(member_artwork, "ensure_schema", lambda: None)
+
+    def purge(conn: Any, user_id: str) -> None:
+        if fake.fail_art_purge:
+            raise member_artwork.StorageError("bucket down")
+        fake.art_purged.append(user_id)
+
+    monkeypatch.setattr(member_artwork, "purge_member", purge)
+    fake.fail_art_purge = False
+    fake.art_purged = []
     monkeypatch.delenv("WORKSHOP_CUSTOM_DOMAIN", raising=False)
     fake.add_user("admin-1", "admin@example.com", admin_role=True)
     fake.sign_in("admin-tok", "admin-1")
@@ -848,6 +860,20 @@ def test_successful_delete_removes_app_state_and_keeps_audit(client, db, upstrea
         "target": "member-1",
         "detail": {"localCleanup": "complete"},
     }
+    assert db.art_purged == ["member-1"]
+
+
+def test_artwork_storage_failure_keeps_data_for_retry(client, db, upstream):
+    _seed_member_data(db, "member-1")
+    upstream.respond("admin/remove-user", 200, {})
+    db.fail_art_purge = True
+    res = _delete(client, "member-1", "member@example.com")
+    assert res.status_code == 503
+    assert "member-1" in db.saved["member_state"] and db.pending == {"member-1": "member@example.com"}
+
+    db.fail_art_purge = False
+    assert _delete(client, "member-1", "member@example.com").status_code == 200
+    assert db.art_purged == ["member-1"] and db.pending == {}
 
 
 def test_retry_completes_cleanup_after_local_failure(client, db, upstream):

@@ -31,20 +31,27 @@ const isArt = (a: unknown): a is CustomArt => {
     v.print.startsWith("data:image/jpeg;base64,") && v.w > 0 && v.h > 0;
 };
 
+let readable = true;
+
 function load(): Map<string, CustomArt> {
   try {
     const raw = globalThis.localStorage?.getItem(CUSTOM_ART_KEY);
     const list = raw ? (JSON.parse(raw) as unknown[]) : [];
     return new Map((Array.isArray(list) ? list : []).filter(isArt).map((a) => [a.id, a]));
   } catch {
+    readable = false;
     return new Map();
   }
 }
 
 const library = load();
 
+/** False when stored artwork existed but could not be read; sync must not treat that as deletions. */
+export const libraryReadable = () => readable;
+
 function persist(): void {
   globalThis.localStorage?.setItem(CUSTOM_ART_KEY, JSON.stringify([...library.values()]));
+  readable = true;
 }
 
 

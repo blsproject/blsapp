@@ -68,6 +68,7 @@ import {
   removeCustomArt,
   restoreCustomArtwork,
 } from "@/lib/custom-artwork";
+import { artworkSyncText, queueArtworkSync, type SyncResult } from "@/lib/artwork-sync";
 import { BackupControls } from "@/components/BackupControls";
 import AboutPage from "@/components/AboutPage";
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
@@ -478,6 +479,33 @@ export default function App() {
   // Uploaded artwork lives in a module-level library; bump to re-read it.
   const [, setArtVersion] = useState(0);
   const customArt = listCustomArt();
+  // Account copy of uploaded artwork: null until the first sync for this member finishes.
+  const [artSync, setArtSync] = useState<SyncResult | "error" | null>(null);
+  const memberId = account.member?.id ?? null;
+  const lastArtSync = useRef(0);
+  const syncArtwork = useCallback(() => {
+    if (!memberId) return;
+    lastArtSync.current = Date.now();
+    queueArtworkSync(memberId).then((result) => {
+      if (result.changed) setArtVersion((v) => v + 1);
+      if (result.removed.length) {
+        const gone = new Set(result.removed);
+        setQueue((q) => q.filter((i) => !gone.has(i.partId)));
+      }
+      setArtSync(result);
+    }).catch(() => setArtSync("error"));
+  }, [memberId]);
+  useEffect(() => {
+    // Sign-out reloads the page, so artSync starts at null for every member.
+    if (!memberId) return;
+    syncArtwork();
+    // Pick up changes made on another device when this tab comes back into view.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && Date.now() - lastArtSync.current > 30_000) syncArtwork();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [memberId, syncArtwork]);
   const uploadRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const downloadRef = useRef<HTMLAnchorElement>(null);
@@ -555,6 +583,7 @@ export default function App() {
       addCustomArt(art);
       setArtVersion((v) => v + 1);
       addPart(art.id);
+      syncArtwork();
     } catch (error) {
       notify(error instanceof Error ? error.message : "Could not upload that artwork.");
     } finally {
@@ -569,6 +598,7 @@ export default function App() {
     removeCustomArt(id);
     setQueue((q) => q.filter((i) => i.partId !== id));
     setArtVersion((v) => v + 1);
+    syncArtwork();
     notify(`Removed ${name}`);
   };
 
@@ -759,7 +789,7 @@ export default function App() {
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
             <h2 id="your-artwork-title" className="text-[14px] font-semibold text-zinc-900">Your Own Artwork</h2>
-            <p className="text-[12px] leading-snug text-zinc-500">Upload an image or SVG vector to make a custom label. Saved on this device only.</p>
+            <p className="text-[12px] leading-snug text-zinc-500">Upload an image or SVG vector to make a custom label. <span role="status" data-testid="artwork-sync-status">{artworkSyncText(artSync)}</span></p>
           </div>
           <input
             ref={uploadRef}
@@ -1541,6 +1571,7 @@ export default function App() {
               const ids = restoreCustomArtwork(backup.artwork);
               applySaved(backup.settings, backup.queue.map((item) => ({ ...item, partId: ids.get(item.partId) ?? item.partId })));
               setArtVersion((v) => v + 1);
+              syncArtwork();
             }} />
           </div>
 

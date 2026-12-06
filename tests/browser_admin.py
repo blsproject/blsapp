@@ -65,6 +65,8 @@ class FakeApi:
         self.part_filters = []
         self.drawing_fail = {'zz200'}
         self.audit = []
+        self.artwork_sync = {'enabled': True}
+        self.artwork_list_reads = 0
         self.mutations = []
         self.admin_reads = 0
         self.unexpected = []
@@ -94,6 +96,13 @@ class FakeApi:
             return self._send(route, 200, {'ok': True, 'updatedAt': NOW})
         if path == '/api/account/sets':
             return self._send(route, 200, [])
+        if path == '/api/account/artwork' and req.method == 'GET':
+            self.artwork_list_reads += 1
+            if not self.artwork_sync['enabled']:
+                return self._send(route, 200, {'enabled': False, 'maxPieces': 30, 'maxBytes': 5_000_000,
+                                               'usedBytes': 0, 'items': []})
+            return self._send(route, 200, {'enabled': True, 'maxPieces': 30, 'maxBytes': 5_000_000,
+                                           'usedBytes': 0, 'items': []})
         if path == '/api/catalog':
             return self._send(route, 200, self._catalog())
         if path.startswith('/api/admin/'):
@@ -188,6 +197,22 @@ class FakeApi:
 
         if method == 'GET' and path == '/audit':
             return self._send(route, 200, {'events': list(reversed(self.audit))})
+
+        if path == '/artwork-sync' and method in ('GET', 'PUT'):
+            if method == 'PUT':
+                if body is None or set(body) != {'enabled'}:
+                    return self._send(route, 422, {'detail': 'invalid body'})
+                self.mutations.append((method, path, body))
+                self.artwork_sync['enabled'] = body['enabled']
+                self._audit_event('artwork-sync.enable' if body['enabled'] else 'artwork-sync.disable',
+                                  'artwork-sync')
+            return self._send(route, 200, {
+                'enabled': self.artwork_sync['enabled'],
+                'limits': {'pieces': 30, 'bytes': 5_000_000},
+                'usage': {'members': 2, 'pieces': 7, 'bytes': 1_250_000},
+                'top': [{'id': 'mem-free', 'email': 'ada@example.test', 'pieces': 5, 'bytes': 1_000_000},
+                        {'id': 'mem-2', 'email': 'bo@example.test', 'pieces': 2, 'bytes': 250_000}],
+            })
 
         self.unexpected.append(f'{method} /api/admin{path}')
         return self._send(route, 404, {'detail': 'not mocked'})
@@ -334,6 +359,26 @@ def run_admin_flow(browser, errors):
     cat_row.get_by_role('button', name='Show', exact=True).click()
     notice(page, 'Plates shown.')
 
+    # Features: member artwork sync switch with storage usage.
+    assert api.artwork_list_reads >= 1, 'signed-in member never synced artwork'
+    page.get_by_role('tab', name='Features', exact=True).click()
+    sync = page.get_by_role('switch', name='Member artwork sync', exact=True)
+    expect(sync).to_have_attribute('aria-checked', 'true')
+    usage = page.get_by_label('Artwork storage usage')
+    expect(usage).to_contain_text('1.25 MB')
+    expect(usage).to_contain_text('Of 10 GB plan')
+    expect(usage).to_contain_text('0.01%')
+    libs = page.get_by_role('list', name='Largest artwork libraries')
+    expect(libs.get_by_role('listitem')).to_have_count(2)
+    expect(libs.get_by_role('listitem').first).to_contain_text('ada@example.test')
+    expect(libs.get_by_role('listitem').first).to_contain_text('5 / 30')
+    sync.click()
+    notice(page, 'Member artwork sync is off. Stored artwork is kept.')
+    expect(sync).to_have_attribute('aria-checked', 'false')
+    sync.click()
+    notice(page, 'Member artwork sync is on.')
+    expect(sync).to_have_attribute('aria-checked', 'true')
+
     # Activity reflects the recorded mutations.
     page.get_by_role('tab', name='Activity', exact=True).click()
     expect(page.get_by_role('list', name='Audit events')).to_contain_text('ada@example.test')
@@ -347,6 +392,8 @@ def run_admin_flow(browser, errors):
         ('PATCH', '/users/mem-free', {'tier': 'supporter'}),
         ('PUT', '/categories/Plates', {'hidden': True}),
         ('PUT', '/categories/Plates', {'hidden': False}),
+        ('PUT', '/artwork-sync', {'enabled': False}),
+        ('PUT', '/artwork-sync', {'enabled': True}),
     ]
     assert api.mutations == expected, api.mutations
     assert len(api.audit) == len(expected), api.audit
@@ -384,7 +431,8 @@ def http_status(method, path, headers=None, data=None):
 
 def check_backend_guards():
     problems = []
-    for path in ('/api/admin/users', '/api/admin/parts', '/api/admin/categories', '/api/admin/audit'):
+    for path in ('/api/admin/users', '/api/admin/parts', '/api/admin/categories', '/api/admin/audit',
+                 '/api/admin/artwork-sync', '/api/account/artwork'):
         status = http_status('GET', path)
         if status != 401:
             problems.append(f'GET {path} without auth returned {status}, expected 401')

@@ -276,3 +276,19 @@ export function updateCategory(name: string, patch: CategoryPatch) {
 export function listAudit() {
   return request<{ events: AdminAuditEvent[] }>("/audit");
 }
+
+/** Member artwork sync: global switch, per-member limits and bucket usage. */
+export interface ArtworkSyncSummary {
+  enabled: boolean;
+  limits: { pieces: number; bytes: number };
+  usage: { members: number; pieces: number; bytes: number };
+  top: { id: string; email: string; pieces: number; bytes: number }[];
+}
+
+export function getArtworkSync() {
+  return request<ArtworkSyncSummary>("/artwork-sync");
+}
+
+export function setArtworkSync(enabled: boolean) {
+  return mutate<ArtworkSyncSummary>("/artwork-sync", { method: "PUT", json: { enabled } });
+}

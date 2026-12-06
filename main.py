@@ -56,6 +56,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from accounts import optional_member, router as accounts_router
 import admin as admin_console
+import member_artwork
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("LEGO_DATA_DIR", BASE_DIR / "data"))
@@ -1352,6 +1353,7 @@ app = FastAPI(title="LEGO Label Generator API", version="2.0.0")
 app.include_router(accounts_router)
 app.include_router(admin_console.router)
 app.include_router(admin_console.public_router)
+app.include_router(member_artwork.router)
 
 
 @app.on_event("startup")

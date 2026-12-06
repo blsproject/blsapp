@@ -31,6 +31,7 @@ import {
   RotateCcw,
   Search,
   Tags,
+  ToggleRight,
   Trash2,
   Users,
   X,
@@ -46,6 +47,7 @@ import {
   ARTWORK_TYPES,
   createPart,
   deleteUser,
+  getArtworkSync,
   listAudit,
   listCategories,
   listParts,
@@ -53,6 +55,7 @@ import {
   rerenderPart,
   resendUserVerification,
   revokeUserSessions,
+  setArtworkSync,
   setUserSuspension,
   updateCategory,
   updatePart,
@@ -71,13 +74,17 @@ import {
 const PAGE_SIZE = 40;
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-type Tab = "members" | "catalog" | "categories" | "activity";
+type Tab = "members" | "catalog" | "categories" | "features" | "activity";
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "members", label: "Members", icon: Users },
   { id: "catalog", label: "Catalog", icon: Package },
   { id: "categories", label: "Categories", icon: Tags },
+  { id: "features", label: "Features", icon: ToggleRight },
   { id: "activity", label: "Activity", icon: History },
 ];
+
+/** The storage plan the bucket lives in; shown as context for the usage figure. */
+const STORAGE_PLAN_BYTES = 10_000_000_000;
 
 const TIER_OPTIONS: { value: Tier; label: string }[] = [
   { value: "free", label: "Free" },
@@ -254,6 +261,7 @@ export function AdminPanel({ onClose, initialPartId }: { onClose: () => void; in
           {tab === "members" && <MembersTab run={run} pending={pending} />}
           {tab === "catalog" && <CatalogTab run={run} pending={pending} initialPartId={initialPartId} />}
           {tab === "categories" && <CategoriesTab run={run} pending={pending} />}
+          {tab === "features" && <FeaturesTab run={run} pending={pending} />}
           {tab === "activity" && <ActivityTab />}
         </div>
       </main>
@@ -1863,6 +1871,88 @@ function CategoriesTab({ run, pending }: { run: Run; pending: string | null }) {
           </ul>
         )}
         <Pager page={page} total={filtered.length} onPage={setPage} />
+      </Card>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- features */
+
+function formatMB(bytes: number): string {
+  const mb = bytes / 1_000_000;
+  return `${mb < 10 ? mb.toFixed(2) : mb.toFixed(1)} MB`;
+}
+
+function FeaturesTab({ run, pending }: { run: Run; pending: string | null }) {
+  const sync = useAsync(getArtworkSync, []);
+  const data = sync.data;
+  const key = "feature:artwork-sync";
+
+  const toggle = (next: boolean) =>
+    run(
+      key,
+      () => setArtworkSync(next).then(sync.reload),
+      next ? "Member artwork sync is on." : "Member artwork sync is off. Stored artwork is kept.",
+    );
+
+  const planShare = data ? (data.usage.bytes / STORAGE_PLAN_BYTES) * 100 : 0;
+
+  return (
+    <>
+      <Toolbar id="admin-features-heading" title="Features">
+        <button type="button" onClick={sync.reload} disabled={sync.loading} className={btnSecondary}>
+          {sync.loading ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
+          Refresh
+        </button>
+      </Toolbar>
+      <Card labelledBy="admin-features-heading">
+        <ListStatus loading={sync.loading && !data} error={sync.error} label="features" onRetry={sync.reload} />
+        {data && (
+          <div className="px-4">
+            <Switch
+              label="Member artwork sync"
+              description={`Members' uploaded artwork is saved to their account and follows them to every device. Limit ${data.limits.pieces} pieces / ${formatMB(data.limits.bytes)} per member. Turning it off pauses uploads and downloads; stored artwork is kept and members can still delete it.`}
+              checked={data.enabled}
+              disabled={pending !== null}
+              busy={pending === key}
+              onChange={(next) => void toggle(next)}
+            />
+            <dl
+              aria-label="Artwork storage usage"
+              className="grid grid-cols-2 gap-3 border-t border-zinc-100 py-4 sm:grid-cols-4"
+            >
+              {[
+                ["Members syncing", data.usage.members.toLocaleString()],
+                ["Pieces stored", data.usage.pieces.toLocaleString()],
+                ["Storage used", formatMB(data.usage.bytes)],
+                ["Of 10 GB plan", `${planShare < 0.01 && planShare > 0 ? "<0.01" : planShare.toFixed(2)}%`],
+              ].map(([term, value]) => (
+                <div key={term} className="rounded-xl bg-zinc-50 px-3 py-2.5 ring-1 ring-zinc-200/70">
+                  <dt className="text-[12px] text-zinc-500">{term}</dt>
+                  <dd className="text-[17px] font-semibold tabular-nums tracking-tight">{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="border-t border-zinc-100 py-4">
+              <h3 className="mb-2 text-[13px] font-semibold text-zinc-700">Largest libraries</h3>
+              {data.top.length === 0 ? (
+                <p className="text-[13px] text-zinc-500">No member has synced artwork yet.</p>
+              ) : (
+                <ol aria-label="Largest artwork libraries" className="divide-y divide-zinc-100">
+                  {data.top.map((m) => (
+                    <li key={m.id} className="flex items-baseline gap-3 py-2 text-[13px]">
+                      <span className="min-w-0 flex-1 truncate">{m.email || m.id}</span>
+                      <span className="tabular-nums text-zinc-500">
+                        {m.pieces} / {data.limits.pieces}
+                      </span>
+                      <span className="w-20 text-right tabular-nums text-zinc-700">{formatMB(m.bytes)}</span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        )}
       </Card>
     </>
   );
