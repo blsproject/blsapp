@@ -1272,6 +1272,14 @@ export default function App() {
               </div>
             )}
           </div>
+          <div className="border-t border-zinc-200/70 py-0.5">
+            <Toggle label="Add Barcode" checked={(settings.showBarcode ?? false) && !settings.centerArtwork} disabled={settings.centerArtwork ?? false} onChange={(v) => set("showBarcode", v)} />
+            {settings.showBarcode && !settings.centerArtwork && (
+              <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
+                Code 128 encodes the part number at the bottom of starter catalog labels. Use longer labels and 18 mm tape or wider for reliable scanning; test-scan an actual-size print. Other catalog parts and uploaded artwork are unchanged.
+              </p>
+            )}
+          </div>
         </div>
       </Field>
       {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}

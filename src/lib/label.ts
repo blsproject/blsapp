@@ -1,6 +1,7 @@
 import qrcode from "qrcode-generator";
 import { bbox, type V2 } from "./geometry";
-import { PART_MAP, getDrawing } from "./artwork-catalog";
+import { PART_MAP, STARTER_SET, getDrawing } from "./artwork-catalog";
+import { barcodeBits } from "./barcode";
 import { getCustomArt, isCustomId } from "./custom-artwork";
 import { pluralizeType, typeNoun } from "./plural";
 import { BRAND_MARK } from "./brand-mark";
@@ -304,6 +305,8 @@ export interface Settings {
   /** Show the part type in its plural form ("Plate" -> "Plates"). */
   pluralType: boolean;
   showQr: boolean;
+  /** Bottom Code 128 barcode for starter catalog parts. */
+  showBarcode?: boolean;
   qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
   elementSizes: ElementSizes;
@@ -354,6 +357,7 @@ export const DEFAULT_SETTINGS: Settings = {
   borderPadding: "normal",
   pluralType: false,
   showQr: false,
+  showBarcode: false,
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
@@ -813,6 +817,27 @@ function drawingWidth(s: Settings, ih: number, length: number, padX: number) {
   return Number.isFinite(length) ? Math.min(ih * d.w, (length - padX * 2) * d.cap) : ih * d.w;
 }
 
+const BARCODE_PARTS = new Set(STARTER_SET);
+function labelBarcode(r: Resolved, s: Settings): string {
+  return s.showBarcode && !s.centerArtwork && BARCODE_PARTS.has(r.partId) ? barcodeBits(r.number) : "";
+}
+
+/** Pure black vector bars with ten-module quiet zones on both sides. */
+export function barcodePrims(bits: string, x: number, y: number, width: number, height: number): Prim[] {
+  if (!bits) return [];
+  const module = width / (bits.length + 20);
+  const prims: Prim[] = [];
+  // White backing keeps the quiet zones clear on previews and exports.
+  prims.push({ t: "path", pts: rectPath(x, y, width, height), closed: true, fill: 1, stroke: null, sw: 0 });
+  for (let i = 0; i < bits.length;) {
+    if (bits[i] !== "1") { i++; continue; }
+    const start = i;
+    while (bits[i] === "1") i++;
+    prims.push({ t: "path", pts: rectPath(x + (start + 10) * module, y, (i - start) * module, height), closed: true, fill: 0, stroke: null, sw: 0, crisp: true });
+  }
+  return prims;
+}
+
 export function labelLength(r: Resolved, s: Settings): number {
   // The brand label always keeps its own compact length on tape.
   if (isBrandId(r.partId)) {
@@ -831,7 +856,9 @@ export function labelLength(r: Resolved, s: Settings): number {
   const tw = rows.length ? Math.max(...rows.map(rowWidth)) : 0;
   // BrickLink QR codes only exist for catalog parts, never uploaded artwork.
   const qr = s.showQr && !isCustomId(r.partId) ? g.ih + Math.max(0.8, g.ih * 0.12) : 0;
-  return clamp(Math.ceil(g.padX * 2 + img + tw + qr + 0.5), 14, 160);
+  const bits = labelBarcode(r, s);
+  const barcodeWidth = bits ? (bits.length + 20) * 0.25 : 0;
+  return clamp(Math.ceil(g.padX * 2 + Math.max(img + tw + qr + 0.5, barcodeWidth)), 14, 160);
 }
 
 export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy = 0): Prim[] {
@@ -864,6 +891,17 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   if (isBrandId(r.partId)) {
     prims.push(...brandPrims(s, g, length));
     return !dx && !dy ? prims : prims.map((p) => shiftPrim(p, dx, dy));
+  }
+  const bits = labelBarcode(r, s);
+  const fullInnerHeight = g.ih;
+  const barcodeHeight = bits ? Math.min(10, fullInnerHeight * 0.34) : 0;
+  const barcodeGap = bits ? Math.min(0.8, fullInnerHeight * 0.08) : 0;
+  if (bits) {
+    // Reserve a separate bottom band; artwork, text and QR never overlap it.
+    g.ih -= barcodeHeight + barcodeGap;
+    const available = length - 2 * g.padX;
+    const width = Math.min(available, (bits.length + 20) * 0.33);
+    prims.push(...barcodePrims(bits, (length - width) / 2, top + fullInnerHeight - barcodeHeight, width, barcodeHeight));
   }
   // Reserve the QR square before dividing the remaining width between drawing/text.
   const showQr = s.showQr && !s.centerArtwork && !isCustomId(r.partId);
@@ -901,7 +939,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   // Optional custom ink for every text element; black stays the default.
   const textRgb = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
   if (rows.length) {
-    let base = g.y0 + g.ph / 2 - blockExtent(rows) / 2 + rowSize(rows[0]) * 0.72;
+    let base = top + g.ih / 2 - blockExtent(rows) / 2 + rowSize(rows[0]) * 0.72;
     rows.forEach((row, i) => {
       if (i) base += rowAdvance(rowSize(rows[i - 1]), rowSize(row));
       let x = textX;
