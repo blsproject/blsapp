@@ -1243,7 +1243,11 @@ export default function App() {
               )}
             </div>
           )}
-          <div className="border-t border-zinc-200/70 py-0.5">
+        </div>
+      </Field>
+      <Field label="Advanced Options">
+        <div role="group" aria-label="Advanced Options" className="rounded-xl bg-zinc-50 px-3 py-0.5">
+          <div className="py-0.5">
             <Toggle label="BrickLink QR Code" checked={showQr && !settings.centerArtwork} disabled={settings.centerArtwork ?? false} onChange={(v) => setExtra({ showQr: v })} />
             {showQr && !settings.centerArtwork && (
               <div className="space-y-1.5 pb-2.5">
