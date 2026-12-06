@@ -11,7 +11,7 @@ with sync_playwright() as p:
     expect(only).to_have_count(0)
     add.set_checked(True)
     only.set_checked(True)
-    for name in ['Artwork', 'Part Type', 'Size', 'Part Number', 'Make Bold', 'Underline', 'Add Prefix', 'Artwork Only', 'Use Plural for Parts', 'BrickLink QR Code']:
+    for name in ['Artwork', 'Part Type', 'Size', 'Part Number', 'Bold', 'Underline', 'Add Prefix', 'Artwork Only', 'Use Plural for Parts', 'BrickLink QR Code']:
         expect(page.get_by_role('switch', name=name, exact=True)).to_be_disabled()
     expect(page.get_by_role('switch', name='Add A Border', exact=True)).to_be_enabled()
     title = page.get_by_role('switch', name='Include Part Name', exact=True)
