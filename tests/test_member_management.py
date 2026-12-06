@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import socket
 import threading
 from collections.abc import Callable
@@ -68,7 +69,12 @@ class FakeDB:
         self.pending: dict[str, str] = {}
         self.audit: list[dict[str, Any]] = []
         self.exports: dict[tuple[str, str], dict[str, Any]] = {}
+        self.part_lines: dict[tuple[str, str, str], int] = {}
         self.saved: dict[str, set[str]] = {t: set() for t in ("member_state", "member_label_sets", "member_export_events")}
+        self.stats_cutoff: str | None = None
+        self.stats_limit = 10
+        self.new_parts: set[str] = set()
+        self.page_content: dict[tuple[str, str], dict[str, Any]] = {}
         self.fail_cleanup = False
         self.engine = _Engine(self)
 
@@ -98,6 +104,9 @@ class FakeDB:
                 "pending": self.pending,
                 "audit": self.audit,
                 "exports": self.exports,
+                "part_lines": self.part_lines,
+                "new_parts": self.new_parts,
+                "page_content": self.page_content,
                 "saved": self.saved,
             }
         )
@@ -105,6 +114,9 @@ class FakeDB:
     def restore(self, snap: dict[str, Any]) -> None:
         self.users, self.admins, self.suspended = snap["users"], snap["admins"], snap["suspended"]
         self.pending, self.audit, self.exports, self.saved = snap["pending"], snap["audit"], snap["exports"], snap["saved"]
+        self.part_lines = snap["part_lines"]
+        self.new_parts = snap["new_parts"]
+        self.page_content = snap["page_content"]
 
     # -- SQL dispatch ------------------------------------------------------------------
 
@@ -178,7 +190,77 @@ class FakeDB:
         if sql.startswith("SELECT format, label_count, created_at FROM member_export_events"):
             found = self.exports.get((p["u"], p["e"]))
             return _Result([_Row(**found)]) if found else _Result()
+        if sql.startswith("INSERT INTO member_export_parts"):
+            key = (p["u"], p["e"], p["p"])
+            self.part_lines.setdefault(key, p["q"])
+            return _Result()
+        if "FROM member_export_parts p" in sql:
+            cutoff = self._cutoff_from_sql(sql)
+            agg: dict[str, dict[str, int]] = {}
+            for (u, e, part), qty in self.part_lines.items():
+                event = self.exports.get((u, e))
+                if event is None:
+                    continue
+                created = event["created_at"]
+                if cutoff is not None and created.isoformat() < cutoff:
+                    continue
+                row = agg.setdefault(part, {"qty": 0, "exports": 0})
+                row["qty"] += qty
+                row["exports"] += 1
+            ordered = sorted(agg.items(), key=lambda kv: (-kv[1]["qty"], kv[0]))[: self.stats_limit]
+            return _Result([_Row(part_id=part, qty=v["qty"], exports=v["exports"]) for part, v in ordered])
+        if "SUM(e.label_count)" in sql and "COUNT(DISTINCT e.user_id)" in sql:
+            cutoff = self._cutoff_from_sql(sql)
+            labels = exports = 0
+            members: set[str] = set()
+            for (u, e), event in self.exports.items():
+                if cutoff is not None and event["created_at"].isoformat() < cutoff:
+                    continue
+                labels += event["label_count"]
+                exports += 1
+                members.add(u)
+            return _Result([_Row(labels=labels, exports=exports, members=len(members))])
+        if sql.startswith("SELECT part_id, name, cat, hidden, deleted, image_hidden, is_new FROM part_overrides"):
+            rows = [
+                _Row(part_id=pid, name=None, cat=None, hidden=False, deleted=False, image_hidden=False, is_new=True)
+                for pid in self.new_parts
+            ]
+            return _Result(rows)
+        if sql.startswith("SELECT name, hidden, deleted FROM category_overrides"):
+            return _Result()
+        if "FROM catalog_artwork WHERE status = 'active'" in sql:
+            return _Result()
+        if sql.startswith("SELECT key, kind, value, image_key FROM page_content"):
+            rows = [
+                _Row(key=k, kind=v["kind"], value=v["value"], image_key=v.get("image_key"))
+                for (page, k), v in self.page_content.items()
+                if page == p["p"]
+            ]
+            return _Result(rows)
+        if sql.startswith("SELECT image_key FROM page_content"):
+            row = self.page_content.get((p["p"], p["k"]))
+            return _Result([_Row(image_key=row.get("image_key"))]) if row else _Result()
+        if sql.startswith("INSERT INTO page_content"):
+            entry = self.page_content.setdefault((p["p"], p["k"]), {"kind": "text", "value": "", "image_key": None})
+            entry["kind"] = "image" if "kind = 'image'" in sql or "'image', ''" in sql else "text"
+            if "kind = 'image'" in sql:
+                entry["kind"] = "image"
+                entry["image_key"] = p.get("ik")
+            else:
+                entry["value"] = p["v"]
+            return _Result()
+        if sql.startswith("DELETE FROM page_content"):
+            row = self.page_content.pop((p["p"], p["k"]), None)
+            return _Result([_Row(image_key=row.get("image_key"))]) if row else _Result()
         raise AssertionError(f"unexpected SQL: {sql[:120]}")
+
+    def _cutoff_from_sql(self, sql: str) -> str | None:
+        """Turn ``created_at > NOW() - INTERVAL '7 days'`` into a comparable ISO timestamp."""
+        match = re.search(r"INTERVAL '(\d+) days'", sql)
+        if not match:
+            return self.stats_cutoff
+        cutoff = datetime.now(UTC) - timedelta(days=int(match.group(1)))
+        return cutoff.isoformat()
 
     def _list_row(self, uid: str, user: dict[str, Any]) -> _Row:
         exports = [v for (u, _), v in self.exports.items() if u == uid]

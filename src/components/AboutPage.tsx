@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { SupportActions, SupportArt, SupportCopy } from "@/components/SupportDialogs";
+import { SupportActions, SupportCopy } from "@/components/SupportDialogs";
 import { InfoPage, A, H2, P, Lead, Bullets } from "@/components/InfoPage";
 import { SUPPORT_EMAIL } from "@/lib/support";
+import { currentMember } from "@/lib/account";
+import StatsBanner from "@/components/StatsBanner";
+import { EditableImage, EditableText, PageContentProvider } from "@/components/EditableContent";
 
 /** The long-form project story. Standalone page sharing InfoPage chrome. */
 
@@ -10,27 +13,49 @@ import { SUPPORT_EMAIL } from "@/lib/support";
 const ABOUT_IMAGE = "/bls-animated-logo.gif";
 const JOE_IMAGE = "/bls-joe-label-maker.png";
 
-export default function AboutPage({ embedded = false }: { embedded?: boolean }) {
+export default function AboutPage({ embedded = false, admin = false }: { embedded?: boolean; admin?: boolean }) {
   // Keep the story readable even if the artwork cannot be loaded.
   const [showArt, setShowArt] = useState(true);
   const [showJoe, setShowJoe] = useState(true);
+  // Standalone /about route probes the account once; embedded rendering gets `admin` from App.
+  const [isAdmin, setIsAdmin] = useState(admin);
+  useEffect(() => {
+    if (embedded || admin) return;
+    let active = true;
+    currentMember().then(
+      (m) => {
+        if (active && m?.admin) setIsAdmin(true);
+      },
+      () => {
+        /* guests keep defaults */
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [embedded, admin]);
 
   return (
+    <PageContentProvider page="about" admin={isAdmin}>
     <InfoPage title="About This Project — Brick Label Studio" h1="About This Project" embedded={embedded}>
+      <StatsBanner className="mb-8" />
       <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-[minmax(0,1fr)_318px] lg:gap-6")}>
         <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
-          <strong className="font-bold text-zinc-900">Brick Label Studio</strong> is a free, independent label generator built for LEGO® builders, collectors, and
-          sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your
-          collection.
+          <EditableText page="about" k="intro" fallback="Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.">
+            <strong className="font-bold text-zinc-900">Brick Label Studio</strong> is a free, independent label generator built for LEGO® builders, collectors, and
+            sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your
+            collection.
+          </EditableText>
         </p>
         {showArt && (
           <figure className="w-[72.25%] max-w-[318px] justify-self-center lg:w-full lg:justify-self-end">
-            <img
+            <EditableImage
+              page="about"
+              k="art"
               src={ABOUT_IMAGE}
               alt="Animated Brick Label Studio logo"
               width={422}
               height={355}
-              decoding="async"
               onError={() => setShowArt(false)}
               className="h-auto w-full object-contain"
             />
@@ -42,33 +67,39 @@ export default function AboutPage({ embedded = false }: { embedded?: boolean }) 
         {/* Float the photo so the intro wraps beside it, then uses the full width below. */}
         <div className="mt-8 flow-root">
           {showJoe && (
-            <img
+            <EditableImage
+              page="about"
+              k="creatorPhoto"
               src={JOE_IMAGE}
               alt="Joe, the creator of Brick Label Studio"
               width={448}
               height={600}
-              decoding="async"
               onError={() => setShowJoe(false)}
-              className="float-left mb-3 mr-4 mt-1 h-auto w-24 object-contain sm:mb-4 sm:mr-6 sm:w-[170px]"
+              wrapperClassName="float-left mb-3 mr-4 mt-1 sm:mb-4 sm:mr-6"
+              className="h-auto w-24 object-contain sm:w-[170px]"
             />
           )}
           <div className="space-y-4 text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
-            <p>
-              Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region
-              of upstate New York. I created Brick Label Studio to organize my own collection using my handy P-touch
-              label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow bins, I
-              needed a single tool that could handle both formats, print in bulk, and output the same part across
-              multiple label sizes for different drawer and bin setups. I wondered if fellow builders and sorters were
-              running into the exact same headache—so I put it all online and here we are!
-            </p>
+            <EditableText page="about" k="creatorIntro" className="block" fallback="Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region of upstate New York. I created Brick Label Studio to organize my own collection using my handy P-touch label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow bins, I needed a single tool that could handle both formats, print in bulk, and output the same part across multiple label sizes for different drawer and bin setups. I wondered if fellow builders and sorters were running into the exact same headache—so I put it all online and here we are!">
+              <p>
+                Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region
+                of upstate New York. I created Brick Label Studio to organize my own collection using my handy P-touch
+                label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow bins, I
+                needed a single tool that could handle both formats, print in bulk, and output the same part across
+                multiple label sizes for different drawer and bin setups. I wondered if fellow builders and sorters were
+                running into the exact same headache—so I put it all online and here we are!
+              </p>
+            </EditableText>
             <p className="clear-left">
-              <img
+              <EditableImage
+                page="about"
+                k="sortingPhoto"
                 src="/bls-joe-sorting-bins.png"
                 alt="Sorting drawers for a LEGO parts collection"
                 width={600}
                 height={511}
-                decoding="async"
-                className="float-right mb-3 ml-4 mt-1 h-auto w-[164.16px] object-contain sm:mb-4 sm:ml-6 sm:w-[290.7px]"
+                wrapperClassName="float-right mb-3 ml-4 mt-1 sm:mb-4 sm:ml-6"
+                className="h-auto w-[164.16px] object-contain sm:w-[290.7px]"
               />
               If you’re sorting and labeling a collection of your own—from a few small bins to multiple drawer
               setups, all the way to a BrickLink store with a warehouse full of parts—I hope you find this useful and
@@ -163,7 +194,18 @@ export default function AboutPage({ embedded = false }: { embedded?: boolean }) 
         />
 
         <section aria-labelledby="looking-ahead" className="mt-12 flow-root sm:mt-14 sm:grid sm:grid-cols-[1fr_180px] sm:items-center sm:gap-8">
-        <SupportArt />
+        <span className="block sm:col-start-2 sm:row-start-1 sm:float-none sm:m-0 sm:w-full sm:max-w-[180px] sm:justify-self-center">
+          <EditableImage
+            page="about"
+            k="supportArt"
+            src="/bls-donate-joe-transparent.png"
+            alt="Illustration supporting the Studio Tip Jar"
+            width={448}
+            height={600}
+            wrapperClassName="block"
+            className="float-right mb-2 ml-4 mt-1 h-auto w-24 object-contain sm:float-none sm:m-0 sm:w-full"
+          />
+        </span>
         <div className="sm:col-start-1 sm:row-start-1">
         <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Help Support Brick Label Studio</h2>
         <SupportCopy paragraphClassName={P} />
@@ -230,5 +272,6 @@ export default function AboutPage({ embedded = false }: { embedded?: boolean }) 
         </aside>
       </article>
     </InfoPage>
+    </PageContentProvider>
   );
 }

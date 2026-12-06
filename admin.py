@@ -140,6 +140,19 @@ ADMIN_SCHEMA = (
     )
     """,
     "CREATE UNIQUE INDEX IF NOT EXISTS catalog_artwork_active_idx ON catalog_artwork (part_id) WHERE status = 'active'",
+    """
+    CREATE TABLE IF NOT EXISTS page_content (
+        page       TEXT NOT NULL,
+        key        TEXT NOT NULL,
+        kind       TEXT NOT NULL CHECK (kind IN ('text', 'image')),
+        value      TEXT NOT NULL DEFAULT '',
+        image_key  TEXT,
+        alt        TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (page, key)
+    )
+    """,
 )
 
 _schema_lock = threading.Lock()
@@ -802,6 +815,387 @@ router = APIRouter(
     dependencies=[Depends(_no_store), Depends(_origin_guard)],
 )
 public_router = APIRouter(prefix="/api")
+
+# -- public export stats (About page banner) ----------------------------------------------
+#
+# Aggregates over member_export_events / member_export_parts. The tally is
+# client-reported and starts when this feature deployed; historical exports do
+# not exist. Deleted accounts already lost their events, so the total can
+# decrease only through admin deletion, never by normal site use.
+
+STAT_RANGES: dict[str, str] = {"week": "7 days", "month": "30 days", "year": "365 days"}
+STAT_TOP = 10
+STATS_TTL = 15.0
+
+_stats_lock = threading.Lock()
+_stats_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+# -- editable page content ---------------------------------------------------------------
+#
+# Whitelisted plain-text strings and uploaded images only. No HTML: React renders
+# values as text nodes, so an edit can never inject markup or script. Images are
+# re-encoded PNG/JPEG/WebP stored in the private bucket and served inline from
+# this origin, so a page image can never be an arbitrary remote URL.
+
+CONTENT_PAGES: dict[str, dict[str, dict[str, Any]]] = {
+    "about": {
+        "intro": {"kind": "text", "max": 600},
+        "art": {"kind": "image", "alt": "Animated Brick Label Studio logo"},
+        "creatorIntro": {"kind": "text", "max": 2000},
+        "creatorPhoto": {"kind": "image", "alt": "Joe, the creator of Brick Label Studio"},
+        "sortingPhoto": {"kind": "image", "alt": "Sorting drawers for a LEGO parts collection"},
+        "supportArt": {"kind": "image", "alt": "Illustration supporting the Studio Tip Jar"},
+    },
+    "header": {
+        "logo": {"kind": "image", "alt": "Brick Label Studio"},
+    },
+}
+CONTENT_TEXT_LIMIT = 2000
+CONTENT_IMAGE_BYTES = 5 * 1024 * 1024
+
+_content_lock = threading.Lock()
+_content_cache: dict[str, tuple[float, dict[str, str]]] = {}
+CONTENT_TTL = 5.0
+
+
+def _content_keys(page: str) -> dict[str, dict[str, Any]] | None:
+    return CONTENT_PAGES.get(page)
+
+
+def _load_content(page: str) -> dict[str, str]:
+    """Editable values for one page as ``{key: value}``; text in value, image as ``image:<key>``."""
+    rows: list[Any] = []
+    try:
+        with _db().connect() as conn:
+            rows = conn.execute(
+                text("SELECT key, kind, value, image_key FROM page_content WHERE page = :p"),
+                {"p": page},
+            ).fetchall()
+    except (SQLAlchemyError, OSError):
+        raise HTTPException(status_code=503, detail="Page content is temporarily unavailable") from None
+    values: dict[str, str] = {}
+    for row in rows:
+        if row.kind == "image" and row.image_key:
+            values[row.key] = f"image:{row.image_key}"
+        elif row.kind == "text":
+            values[row.key] = row.value
+    return values
+
+
+def page_content(page: str) -> dict[str, str]:
+    """Public override values for a page, cached a few seconds."""
+    now = time.monotonic()
+    with _content_lock:
+        cached = _content_cache.get(page)
+        if cached is not None and now - cached[0] < CONTENT_TTL:
+            return cached[1]
+    values = _load_content(page)
+    with _content_lock:
+        _content_cache[page] = (now, values)
+    return values
+
+
+def _invalidate_content(page: str | None = None) -> None:
+    with _content_lock:
+        if page is None:
+            _content_cache.clear()
+        else:
+            _content_cache.pop(page, None)
+
+
+class ContentTextIn(_Strict):
+    value: str = Field(min_length=1, max_length=CONTENT_TEXT_LIMIT)
+
+
+class ContentImageIn(_Strict):
+    alt: str = Field(default="", max_length=300)
+
+
+@router.get("/content/{page}")
+def list_content(page: str, actor: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    """Editable keys with their current overrides for the admin editor."""
+    spec = _content_keys(page)
+    if spec is None:
+        raise HTTPException(status_code=404, detail="Unknown page")
+    values = page_content(page)
+    items: list[dict[str, Any]] = []
+    for key, rule in spec.items():
+        raw = values.get(key, "")
+        item: dict[str, Any] = {"key": key, "kind": rule["kind"]}
+        if rule["kind"] == "text":
+            item["value"] = raw
+        else:
+            item["url"] = f"/api/page-content/{page}/{key}" if raw.startswith("image:") else ""
+            item["alt"] = rule.get("alt", "")
+        items.append(item)
+    return {"page": page, "items": items}
+
+
+@router.put("/content/{page}/{key}")
+def set_content_text(
+    page: str,
+    key: str,
+    body: ContentTextIn,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    spec = _content_keys(page)
+    rule = spec.get(key) if spec else None
+    if not rule or rule["kind"] != "text":
+        raise HTTPException(status_code=404, detail="Unknown content key")
+    value = body.value.strip()
+    if not value:
+        raise HTTPException(status_code=422, detail="Text is required")
+    if len(value) > rule["max"]:
+        raise HTTPException(status_code=422, detail=f"Text must be {rule['max']} characters or fewer")
+    with _db().begin() as conn:
+        conn.execute(
+            text(
+                """
+                INSERT INTO page_content (page, key, kind, value, updated_at, updated_by)
+                VALUES (:p, :k, 'text', :v, NOW(), :by)
+                ON CONFLICT (page, key) DO UPDATE SET
+                    value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+                """
+            ),
+            {"p": page, "k": key, "v": value, "by": actor["id"]},
+        )
+        _audit(conn, actor["id"], "content.text", f"{page}/{key}", {"length": len(value)})
+    _invalidate_content(page)
+    return {"page": page, "key": key, "kind": "text", "value": value}
+
+
+@router.put("/content/{page}/{key}/image")
+def set_content_image(
+    page: str,
+    key: str,
+    file: UploadFile = File(...),
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    spec = _content_keys(page)
+    rule = spec.get(key) if spec else None
+    if not rule or rule["kind"] != "image":
+        raise HTTPException(status_code=404, detail="Unknown content key")
+    data = file.file.read(CONTENT_IMAGE_BYTES + 1)
+    artwork = normalise_artwork(data)
+    image_key = f"page-content/{page}/{key}/{uuid.uuid4().hex}.png"
+    # Upload first: a failed upload must not leave a row pointing at a missing object.
+    _storage.put(image_key, artwork.screen_png, "image/png")
+    try:
+        with _db().begin() as conn:
+            old = conn.execute(
+                text("SELECT image_key FROM page_content WHERE page = :p AND key = :k"),
+                {"p": page, "k": key},
+            ).fetchone()
+            previous = old.image_key if old else None
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO page_content (page, key, kind, value, image_key, alt, updated_at, updated_by)
+                    VALUES (:p, :k, 'image', '', :ik, :alt, NOW(), :by)
+                    ON CONFLICT (page, key) DO UPDATE SET
+                        kind = 'image', image_key = EXCLUDED.image_key, alt = EXCLUDED.alt,
+                        updated_at = NOW(), updated_by = EXCLUDED.updated_by
+                    """
+                ),
+                {"p": page, "k": key, "ik": image_key, "alt": rule.get("alt", ""), "by": actor["id"]},
+            )
+            _audit(conn, actor["id"], "content.image", f"{page}/{key}", {"image": image_key.rsplit("/", 1)[-1]})
+    except BaseException:
+        # The row kept the previous image, so this upload is now an orphan.
+        try:
+            _storage.delete(image_key)
+        except Exception:  # noqa: BLE001 - cleanup failure must not mask the error
+            _log.exception("could not remove orphaned page image %s", image_key)
+        raise
+    if previous and previous != image_key:
+        try:
+            _storage.delete(previous)
+        except Exception:  # noqa: BLE001 - a stale image must not fail the request
+            _log.exception("could not remove replaced page image %s", previous)
+    _invalidate_content(page)
+    return {"page": page, "key": key, "kind": "image", "url": f"/api/page-content/{page}/{key}"}
+
+
+@router.delete("/content/{page}/{key}")
+def reset_content(
+    page: str,
+    key: str,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    """Remove an override so the page falls back to its built-in content."""
+    spec = _content_keys(page)
+    if spec is None or key not in spec:
+        raise HTTPException(status_code=404, detail="Unknown content key")
+    with _db().begin() as conn:
+        row = conn.execute(
+            text("DELETE FROM page_content WHERE page = :p AND key = :k RETURNING image_key"),
+            {"p": page, "k": key},
+        ).fetchone()
+        _audit(conn, actor["id"], "content.reset", f"{page}/{key}", {})
+    if row and row.image_key:
+        try:
+            _storage.delete(row.image_key)
+        except Exception:  # noqa: BLE001
+            _log.exception("could not remove reset page image %s", row.image_key)
+    _invalidate_content(page)
+    return {"page": page, "key": key, "reset": True}
+
+
+@public_router.get("/page-content/{page}")
+def get_public_content(page: str) -> dict[str, Any]:
+    """Current overrides for a page, visible to everyone: edits apply site-wide."""
+    if _content_keys(page) is None:
+        raise HTTPException(status_code=404, detail="Unknown page")
+    try:
+        values = page_content(page)
+    except HTTPException:
+        raise
+    items: list[dict[str, Any]] = []
+    for key, rule in _content_keys(page).items():  # type: ignore[union-attr]
+        raw = values.get(key, "")
+        if rule["kind"] == "text":
+            if raw:
+                items.append({"key": key, "kind": "text", "value": raw})
+        elif raw.startswith("image:"):
+            items.append({"key": key, "kind": "image", "url": f"/api/page-content/{page}/{key}"})
+    return {"page": page, "items": items}
+
+
+@public_router.get("/page-content/{page}/{key}")
+def get_content_image(page: str, key: str) -> Response:
+    """Serve an uploaded page image inline. Public: About/header imagery is site chrome."""
+    spec = _content_keys(page)
+    if spec is None or key not in spec or spec[key]["kind"] != "image":
+        raise HTTPException(status_code=404, detail="Unknown content key")
+    values = page_content(page)
+    raw = values.get(key, "")
+    if not raw.startswith("image:"):
+        raise HTTPException(status_code=404, detail="No uploaded image for this key")
+    image_key = raw.split(":", 1)[1]
+    try:
+        data = _storage.read(image_key)
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001 - missing or unreachable object renders as 404
+        raise HTTPException(status_code=404, detail="Image is not available") from None
+    return Response(
+        content=data,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+def _stat_since(days: str) -> str:
+    """SQL interval filter: events created within the window, timezone-aware."""
+    return f"created_at > NOW() - INTERVAL '{days}'"
+
+
+def _invalidate_stats() -> None:
+    with _stats_lock:
+        _stats_cache.clear()
+
+
+def _popular_parts(since_sql: str) -> list[dict[str, Any]]:
+    """Top catalog parts by exported quantity within a window.
+
+    Joins the authoritative catalog index for names/categories; parts the
+    catalog no longer lists (or admin-removed ids) keep counting but render
+    as their raw id, never as a name the client invented.
+    """
+    base = _base_index()
+    try:
+        snap = _snapshot()
+    except HTTPException:
+        snap = _EMPTY  # overlay unavailable: parts still rank, without admin renaming
+    with _db().connect() as conn:
+        rows = conn.execute(
+            text(
+                f"""
+                SELECT p.part_id AS part_id, SUM(p.qty)::BIGINT AS qty, COUNT(DISTINCT p.event_id)::BIGINT AS exports
+                FROM member_export_parts p
+                JOIN member_export_events e ON e.user_id = p.user_id AND e.event_id = p.event_id
+                WHERE e.{since_sql}
+                GROUP BY p.part_id
+                ORDER BY qty DESC, part_id
+                LIMIT :limit
+                """
+            ),
+            {"limit": STAT_TOP},
+        ).fetchall()
+    parts: list[dict[str, Any]] = []
+    for row in rows:
+        part_id = str(row.part_id)
+        base_row = base.get(part_id)
+        override = snap.parts.get(part_id)
+        if override and override["deleted"]:
+            continue  # admin-removed parts drop out of the public list
+        name = (override and override["name"]) or (base_row["name"] if base_row else None)
+        cat = _effective_cat(base_row["cat"] if base_row else "", override)
+        parts.append(
+            {
+                "partId": part_id,
+                "name": name or part_id,
+                "cat": cat or "Parts",
+                "qty": int(row.qty),
+                "exports": int(row.exports),
+            }
+        )
+    return parts
+
+
+def _export_stats(window: str) -> dict[str, Any]:
+    since_sql = _stat_since(STAT_RANGES[window])
+    with _db().connect() as conn:
+        totals = conn.execute(
+            text(
+                f"""
+                SELECT COALESCE(SUM(e.label_count), 0)::BIGINT AS labels,
+                       COUNT(*)::BIGINT AS exports,
+                       COUNT(DISTINCT e.user_id)::BIGINT AS members
+                FROM member_export_events e
+                WHERE e.{since_sql}
+                """
+            ),
+            {},
+        ).fetchone()
+    return {
+        "window": window,
+        "labelsExported": int(totals.labels),
+        "exports": int(totals.exports),
+        "members": int(totals.members),
+        "popularParts": _popular_parts(since_sql),
+    }
+
+
+@public_router.get("/stats/exports")
+def export_stats(request: Request, window: str = Query("week", pattern="^(week|month|year)$")) -> dict[str, Any]:
+    """Running export tally and popular parts, safe for anonymous display."""
+    if not accounts_configured():
+        return {
+            "window": window,
+            "labelsExported": 0,
+            "exports": 0,
+            "members": 0,
+            "popularParts": [],
+            "available": False,
+        }
+    now = time.monotonic()
+    with _stats_lock:
+        cached = _stats_cache.get(window)
+        if cached is not None and now - cached[0] < STATS_TTL:
+            body = dict(cached[1])
+            body["available"] = True
+            return body
+    try:
+        stats = _export_stats(window)
+    except (SQLAlchemyError, OSError, HTTPException):
+        # Stats are decoration on the About page; the page must render without them.
+        raise HTTPException(status_code=503, detail="Usage statistics are temporarily unavailable") from None
+    with _stats_lock:
+        _stats_cache[window] = (now, stats)
+    body = dict(stats)
+    body["available"] = True
+    return body
 
 
 @router.get("/users")

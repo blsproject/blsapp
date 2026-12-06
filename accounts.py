@@ -88,6 +88,15 @@ SCHEMA = (
         PRIMARY KEY (user_id, event_id)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS member_export_parts (
+        user_id     TEXT NOT NULL,
+        event_id    TEXT NOT NULL,
+        part_id     TEXT NOT NULL,
+        qty         INTEGER NOT NULL CHECK (qty BETWEEN 1 AND 9999),
+        PRIMARY KEY (user_id, event_id, part_id)
+    )
+    """,
 )
 
 
@@ -294,6 +303,16 @@ class ExportIn(BaseModel):
     eventId: uuid.UUID
     labelCount: int = Field(ge=1, le=20_000_000)
     format: Literal["PDF", "LBX"]
+    """Per-part breakdown for popularity stats. Optional so pre-existing clients still record."""
+    partLines: list[ExportPartLine] = Field(default_factory=list, max_length=500)
+
+
+class ExportPartLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    partId: str = Field(min_length=1, max_length=120)
+    """Catalog part id; uploaded custom artwork (``custom-…``) never reports a line."""
+    qty: int = Field(ge=1, le=9999)
 
 
 def _dump(value: Any) -> str:
@@ -559,12 +578,22 @@ def record_export(body: ExportIn, request: Request, response: Response) -> dict[
     Counts are client-reported: they record that the member exported, not that
     anything was physically printed. Re-posting the same event is a no-op
     (200, ``recorded: false``); reusing an event id with different details is a conflict.
+    Per-part lines land in ``member_export_parts`` for the popularity banner.
     """
     from admin import _origin_guard  # local import: admin imports this module
 
     _origin_guard(request)
     member = require_member(request)
     event_id = str(body.eventId)
+    # Skip a custom-artwork line that slipped through: popularity counts catalog parts only.
+    lines = [(line.partId[:120], line.qty) for line in body.partLines if line.partId and not line.partId.startswith("custom-")]
+    seen: set[str] = set()
+    deduped: list[tuple[str, int]] = []
+    for part_id, qty in lines:
+        if part_id in seen:
+            continue
+        seen.add(part_id)
+        deduped.append((part_id, qty))
     with get_engine().begin() as conn:
         row = conn.execute(
             text(
@@ -589,5 +618,16 @@ def record_export(body: ExportIn, request: Request, response: Response) -> dict[
                 raise HTTPException(status_code=409, detail="This export was already recorded with other details")
             response.status_code = 200
             return {"recorded": False, "eventId": event_id, "createdAt": _iso(existing.created_at)}
+        for part_id, qty in deduped:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO member_export_parts (user_id, event_id, part_id, qty)
+                    VALUES (:u, :e, :p, :q)
+                    ON CONFLICT (user_id, event_id, part_id) DO NOTHING
+                    """
+                ),
+                {"u": member["id"], "e": event_id, "p": part_id, "q": qty},
+            )
     response.status_code = 201
     return {"recorded": True, "eventId": event_id, "createdAt": _iso(row.created_at)}

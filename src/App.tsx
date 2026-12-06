@@ -67,6 +67,7 @@ import {
   removeCustomArt,
 } from "@/lib/custom-artwork";
 import AboutPage from "@/components/AboutPage";
+import { EditableImage, PageContentProvider } from "@/components/EditableContent";
 import { DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
 import { signOut as endSession, recordLabelExport } from "@/lib/account";
 
@@ -691,7 +692,14 @@ export default function App() {
       settings.output === "tape" ? `lego-labels-${settings.tape}mm.lbx` : `lego-labels-${settings.output}-sheet.pdf`;
     flushSync(() => setDownload({ url, name: fileName }));
     downloadRef.current?.click();
-    if (account.member) void recordLabelExport(totalLabels, exportFormat).catch(() => { /* Usage must not interrupt downloads. */ });
+    if (account.member) {
+      // Popularity breakdown: one line per catalog part; uploaded custom artwork stays out.
+      const partLines = [...queue.reduce((m, q) => {
+        if (!isCustomId(q.partId)) m.set(q.partId, (m.get(q.partId) ?? 0) + Math.max(1, Math.round(q.qty || 1)));
+        return m;
+      }, new Map<string, number>())].map(([partId, qty]) => ({ partId, qty }));
+      void recordLabelExport(totalLabels, exportFormat, partLines).catch(() => { /* Usage must not interrupt downloads. */ });
+    }
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     notify(`${exportFormat} ready · ${totalLabels} label${totalLabels === 1 ? "" : "s"}`);
     setShowThanks(true);
@@ -1554,13 +1562,28 @@ export default function App() {
           <div className="flex h-full items-center gap-3 px-4 sm:px-6">
             <h1 className="min-w-0 flex-1">
               <a href={HOME_URL} title="Brick Label Studio Home" className="block w-full max-w-[420px] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-                <img
-                  src="/bls-header-logo-b-transparent.png"
-                  alt="Brick Label Studio"
-                  width={600}
-                  height={150}
-                  className="h-auto max-h-[108px] w-full object-contain object-left"
-                />
+                {account.member?.admin ? (
+                  <PageContentProvider page="header" admin>
+                    <EditableImage
+                      page="header"
+                      k="logo"
+                      src="/bls-header-logo-b-transparent.png"
+                      alt="Brick Label Studio"
+                      width={600}
+                      height={150}
+                      wrapperClassName="block"
+                      className="h-auto max-h-[108px] w-full object-contain object-left"
+                    />
+                  </PageContentProvider>
+                ) : (
+                  <img
+                    src="/bls-header-logo-b-transparent.png"
+                    alt="Brick Label Studio"
+                    width={600}
+                    height={150}
+                    className="h-auto max-h-[108px] w-full object-contain object-left"
+                  />
+                )}
               </a>
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -1654,7 +1677,7 @@ export default function App() {
                   <h2 ref={aboutHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">About This Project</h2>
                   <button type="button" onClick={closeAbout} className={HEADER_BTN}>Back to Parts Catalog</button>
                 </div>
-                <AboutPage embedded />
+                <AboutPage embedded admin={!!account.member?.admin} />
               </>
             )}
             {adminPart !== null && account.member?.admin && <AdminPanel initialPartId={adminPart || undefined} onClose={() => pageReload()} />}

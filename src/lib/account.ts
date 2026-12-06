@@ -143,9 +143,19 @@ export async function signOut(): Promise<void> {
 }
 
 /** Best-effort, client-reported completed download; never delays or fails an export. */
-export async function recordLabelExport(labelCount: number, format: "PDF" | "LBX"): Promise<void> {
+export async function recordLabelExport(
+  labelCount: number,
+  format: "PDF" | "LBX",
+  partLines: { partId: string; qty: number }[] = [],
+): Promise<void> {
   const eventId = crypto.randomUUID();
-  const body = json({ eventId, labelCount, format });
+  const body = json({
+    eventId,
+    labelCount,
+    format,
+    // Popularity breakdown; the server drops custom artwork ids itself.
+    ...(partLines.length ? { partLines } : {}),
+  });
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await request("/api/account/exports", { method: "POST", ...body, keepalive: true });
