@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "boto3>=1.44.19",
+    "brotli>=1.2.1",
     "fastapi>=0.163.2",
     "httpx>=0.28.1",
     "pillow>=13.0.0",

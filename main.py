@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -49,6 +50,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+import brotli
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -1110,6 +1112,7 @@ class Catalog:
         self._payload: bytes = b""
         self._by_id: dict[str, CatalogPart] = {}
         self._starter_ids: frozenset[str] | None = None
+        self._starter_memo: tuple[bytes, bytes] | None = None
 
     # -- build -----------------------------------------------------------
     def _stamp(self) -> str:
@@ -1258,8 +1261,19 @@ class Catalog:
         return self._starter_ids
 
     def starter_payload(self) -> bytes:
-        """Free tier: just the starter parts, derived from the full catalog."""
+        """Free tier: just the starter parts, derived from the full catalog.
+
+        Memoised per base payload so the per-tier response cache can key on it.
+        """
         self.entries()
+        memo = self._starter_memo
+        if memo is not None and memo[0] is self._payload:
+            return memo[1]
+        payload = self._starter_payload()
+        self._starter_memo = (self._payload, payload)
+        return payload
+
+    def _starter_payload(self) -> bytes:
         starter_ids = self.starter_ids()
         picked = list(dict.fromkeys(
             [i for i in STARTER_IDS if i in self._by_id]
@@ -1361,20 +1375,126 @@ def _init_admin_schema() -> None:
     admin_console.init_admin()
 
 
-_catalog_gzip: dict[bytes, bytes] = {}
-_catalog_gzip_lock = threading.Lock()
+# ---------------------------------------------------------------------------
+# Catalog response cache
+#
+# The member catalog is ~12.5 MB of JSON (80k parts). Building it (overlay +
+# serialise) and compressing it costs ~0.5 s, so each tier's response is built
+# once and reused until the base data or the admin overlay *content* changes.
+# Browsers keep a copy (private, no-cache) and revalidate with If-None-Match;
+# an unchanged catalog costs a 304 with no body.
+# ---------------------------------------------------------------------------
+
+BROTLI_QUALITY = 6  # ~1.23 MB for the member catalog in ~0.13 s, vs gzip-6 ~1.54 MB
+CATALOG_CACHE_CONTROL = "private, no-cache"
+CATALOG_VARY = "Accept-Encoding, Cookie"
 
 
-def _gzipped_catalog(payload: bytes) -> bytes:
-    """Compress the ~12 MB catalog once; it shrinks roughly 10x."""
-    key = payload
-    with _catalog_gzip_lock:
-        cached = _catalog_gzip.get(key)
-        if cached is None:
-            _catalog_gzip.clear()
-            cached = gzip.compress(payload, compresslevel=6, mtime=0)
-            _catalog_gzip[key] = cached
-        return cached
+class _BuiltCatalog:
+    """One tier's serialised catalog plus lazily compressed encodings."""
+
+    def __init__(self, base: bytes, digest: str, raw: bytes, tier: str) -> None:
+        self.base = base
+        self.digest = digest
+        self.raw = raw
+        # Weak validator: one ETag for every Content-Encoding of the same JSON.
+        # The tier prefix keeps a guest copy from ever matching a member copy.
+        self.etag = f'W/"{tier}-{hashlib.sha256(raw).hexdigest()[:24]}"'
+        self._encoded: dict[str, bytes] = {}
+        self._lock = threading.Lock()
+
+    def encoded(self, encoding: str) -> bytes:
+        if encoding == "identity":
+            return self.raw
+        with self._lock:
+            body = self._encoded.get(encoding)
+            if body is None:
+                if encoding == "br":
+                    body = brotli.compress(self.raw, quality=BROTLI_QUALITY)
+                else:
+                    body = gzip.compress(self.raw, compresslevel=6, mtime=0)
+                self._encoded[encoding] = body
+            return body
+
+
+_catalog_built: dict[str, _BuiltCatalog] = {}
+_catalog_build_locks = {"member": threading.Lock(), "guest": threading.Lock()}
+
+
+def _built_catalog(member: bool) -> _BuiltCatalog:
+    tier = "member" if member else "guest"
+    base = catalog.payload() if member else catalog.starter_payload()
+    snap = admin_console.overlay_snapshot()
+    digest = admin_console.overlay_digest(snap)
+    hit = _catalog_built.get(tier)
+    if hit is not None and hit.base is base and hit.digest == digest:
+        return hit
+    with _catalog_build_locks[tier]:
+        hit = _catalog_built.get(tier)
+        if hit is not None and hit.base is base and hit.digest == digest:
+            return hit
+        # Apply the exact overlay the digest was taken from.
+        document = admin_console.apply_catalog(json.loads(base), member=member, snap=snap)
+        document["count"] = len(document["parts"])
+        document["drawingCount"] = sum(bool(p.get("artwork") or p.get("drawingId")) for p in document["parts"])
+        raw = json.dumps(document, separators=(",", ":")).encode()
+        built = _BuiltCatalog(base, digest, raw, tier)
+        _catalog_built[tier] = built
+        return built
+
+
+def _accepted_encodings(header: str) -> set[str]:
+    """Content codings the client accepts (q > 0)."""
+    accepted: set[str] = set()
+    for item in header.lower().split(","):
+        coding, _, params = item.strip().partition(";")
+        quality = 1.0
+        for param in params.split(";"):
+            key, _, value = param.strip().partition("=")
+            if key == "q":
+                try:
+                    quality = float(value)
+                except ValueError:
+                    quality = 0.0
+        if coding and quality > 0:
+            accepted.add(coding.strip())
+    return accepted
+
+
+def _pick_encoding(header: str) -> str:
+    accepted = _accepted_encodings(header)
+    if "br" in accepted:
+        return "br"
+    if "gzip" in accepted:
+        return "gzip"
+    return "identity"
+
+
+def _etag_matches(if_none_match: str, etag: str) -> bool:
+    """Weak comparison (RFC 9110 13.1.2): ignore W/ prefixes."""
+    if not if_none_match:
+        return False
+    if if_none_match.strip() == "*":
+        return True
+    target = etag.removeprefix("W/")
+    return any(tag.strip().removeprefix("W/") == target for tag in if_none_match.split(","))
+
+
+def _warm_catalog() -> None:
+    """Build both tiers in the background so the first sign-in after a restart is fast."""
+    if not rebrickable.available and not source.available:
+        return
+    for member in (True, False):
+        try:
+            _built_catalog(member).encoded("br")
+        except Exception as error:  # noqa: BLE001 - warming is best effort
+            print(f"[catalog] warm-up skipped: {error}")
+            return
+
+
+@app.on_event("startup")
+def _start_catalog_warmup() -> None:
+    threading.Thread(target=_warm_catalog, name="catalog-warmup", daemon=True).start()
 
 
 @app.get("/api/catalog")
@@ -1382,19 +1502,18 @@ def get_catalog(request: Request) -> Response:
     if not rebrickable.available and not source.available:
         raise HTTPException(status_code=503, detail="Part catalog data is not available")
     member = optional_member(request)
-    base_payload = catalog.payload() if member else catalog.starter_payload()
-    document = admin_console.apply_catalog(json.loads(base_payload), member=bool(member))
-    document["count"] = len(document["parts"])
-    document["drawingCount"] = sum(bool(p.get("artwork") or p.get("drawingId")) for p in document["parts"])
-    payload = json.dumps(document, separators=(",", ":")).encode()
+    built = _built_catalog(bool(member))
     headers = {
-        "Cache-Control": "private, no-store",
-        "Vary": "Accept-Encoding, Cookie",
+        "Cache-Control": CATALOG_CACHE_CONTROL,
+        "Vary": CATALOG_VARY,
+        "ETag": built.etag,
     }
-    if "gzip" in request.headers.get("accept-encoding", "").lower():
-        headers["Content-Encoding"] = "gzip"
-        return Response(content=_gzipped_catalog(payload), media_type="application/json", headers=headers)
-    return Response(content=payload, media_type="application/json", headers=headers)
+    if _etag_matches(request.headers.get("if-none-match", ""), built.etag):
+        return Response(status_code=304, headers=headers)
+    encoding = _pick_encoding(request.headers.get("accept-encoding", ""))
+    if encoding != "identity":
+        headers["Content-Encoding"] = encoding
+    return Response(content=built.encoded(encoding), media_type="application/json", headers=headers)
 
 
 @app.get("/api/drawings/{part_id:path}")

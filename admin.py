@@ -14,6 +14,7 @@ served through short-lived signed URLs.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -375,15 +376,44 @@ def _decorate(item: dict[str, Any], part_id: str, snap: _Snapshot) -> dict[str, 
     return item
 
 
-def apply_catalog(payload: dict[str, Any], member: bool) -> dict[str, Any]:
+def overlay_snapshot() -> _Snapshot:
+    """Current admin overlay (cached for SNAPSHOT_TTL seconds)."""
+    return _snapshot()
+
+
+_digest_memo: tuple[_Snapshot, str] | None = None
+
+
+def overlay_digest(snap: _Snapshot) -> str:
+    """Stable content hash of an overlay.
+
+    The snapshot object is rebuilt every few seconds even when nothing changed;
+    the digest only changes when an admin edit does, so the catalog response
+    cache (and browser ETags) survive routine refreshes.
+    """
+    global _digest_memo
+    memo = _digest_memo
+    if memo is not None and memo[0] is snap:
+        return memo[1]
+    body = json.dumps(
+        {"p": snap.parts, "c": snap.categories, "a": snap.artwork}, sort_keys=True, separators=(",", ":"), default=str
+    ).encode()
+    digest = hashlib.sha256(body).hexdigest()[:16]
+    _digest_memo = (snap, digest)
+    return digest
+
+
+def apply_catalog(payload: dict[str, Any], member: bool, snap: _Snapshot | None = None) -> dict[str, Any]:
     """Overlay admin edits onto a catalog document without mutating it.
 
     Hidden or deleted parts and parts in hidden or deleted categories are
     dropped. Name and category overrides are applied. Member-only parts are
     appended for members; guests only ever receive the parts already in
     ``payload`` (the starter set). Top-level stats are passed through unchanged.
+    Pass ``snap`` to apply a specific overlay (the one a cache key was built from).
     """
-    snap = _snapshot()
+    if snap is None:
+        snap = _snapshot()
     parts: list[dict[str, Any]] = []
     seen: set[str] = set()
     for base in payload.get("parts", []):

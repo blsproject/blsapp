@@ -27,7 +27,7 @@ def main():
         page.goto(f"http://localhost:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
-        expect(page.get_by_role('status')).to_contain_text('Starter Catalog')
+        expect(page.get_by_role('status').filter(has_text='Starter Catalog')).to_be_visible()
         expect(page.get_by_text('Sign in for a larger catalog of over 20,000 parts')).to_be_visible()
         guest = page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/catalog")
         assert guest.ok and guest.json()['tier'] == 'starter'
@@ -37,7 +37,7 @@ def main():
             sign_in(page, create=True)
         page.keyboard.press('Escape')
         select_profile(page, 'a4')
-        expect(page.get_by_role('status')).to_contain_text('Rebrickable + LDraw', timeout=60000)
+        expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_visible(timeout=60000)
         expect(page.get_by_role('checkbox', name='Only Parts With Artwork')).to_be_checked()
         assert page.get_by_label('Part category').locator('option').count() > 60
         expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()
@@ -75,7 +75,7 @@ def main():
         page.get_by_role('button', name='Account:', exact=False).click()
         page.get_by_role('dialog').get_by_role('button', name='Sign Out', exact=True).click()
         expect(page.get_by_role('button', name='Sign In', exact=True)).to_be_visible(timeout=15000)
-        expect(page.get_by_role('status')).to_contain_text('Starter Catalog')
+        expect(page.get_by_role('status').filter(has_text='Starter Catalog')).to_be_visible()
         search.fill('003381')
         expect(unmatched).not_to_be_visible()
         assert page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/drawings/2357").status == 401

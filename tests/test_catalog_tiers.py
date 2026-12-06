@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.requests import Request
 
 import accounts
+import admin
 import main
 
 MEMBER = {"id": "member-1", "email": "member@example.com", "name": "Member"}
@@ -178,7 +179,9 @@ def test_catalog_is_private_and_varies_on_cookie(
 ) -> None:
     _session_cookie(client, signed_in=False)
     response = client.get("/api/catalog")
-    assert response.headers["cache-control"] == "private, no-store"
+    # Browsers may keep a copy but must revalidate every time (tier + admin edits).
+    assert response.headers["cache-control"] == "private, no-cache"
+    assert response.headers["etag"].startswith('W/"guest-')
     vary = {part.strip().lower() for part in response.headers["vary"].split(",")}
     assert {"accept-encoding", "cookie"} <= vary
 
@@ -224,3 +227,141 @@ def test_gzip_and_plain_catalog_agree_for_each_tier(
         assert "content-encoding" not in plain.headers
         assert _ids(gzipped) == _ids(plain)
         assert gzipped.json()["count"] == plain.json()["count"]
+
+
+# ---------------------------------------------------------------------------
+# Browser caching (ETag / 304), brotli and the per-tier response cache
+# ---------------------------------------------------------------------------
+
+
+def _override(part_id: str, **changes: object) -> dict[str, object]:
+    base = {"id": part_id, "name": None, "cat": None, "hidden": False, "deleted": False,
+            "imageHidden": False, "isNew": False}
+    return {**base, **changes}
+
+
+@pytest.fixture
+def overlay(monkeypatch: pytest.MonkeyPatch):
+    """Pin the admin overlay in memory (no database), defaulting to no edits."""
+
+    def install(parts: dict[str, dict[str, object]] | None = None) -> None:
+        snap = admin._Snapshot(parts=parts or {}, categories={}, artwork={})
+        monkeypatch.setattr(admin, "_snapshot", lambda force=False: snap)
+
+    install()
+    return install
+
+
+def test_unchanged_catalog_revalidates_with_304(
+    session_lookup: None, overlay, client: TestClient
+) -> None:
+    for signed_in in (False, True):
+        _session_cookie(client, signed_in=signed_in)
+        first = client.get("/api/catalog", headers={"Accept-Encoding": "br"})
+        etag = first.headers["etag"]
+        again = client.get("/api/catalog", headers={"If-None-Match": etag, "Accept-Encoding": "br"})
+        assert again.status_code == 304
+        assert again.content == b""
+        assert again.headers["etag"] == etag
+        assert again.headers["cache-control"] == "private, no-cache"
+        assert "cookie" in again.headers["vary"].lower()
+        # A stale or foreign tag gets the full body.
+        miss = client.get("/api/catalog", headers={"If-None-Match": 'W/"member-stale"'})
+        assert miss.status_code == 200
+        assert miss.headers["etag"] == etag
+
+
+def test_tiers_never_share_an_etag(
+    session_lookup: None, overlay, client: TestClient
+) -> None:
+    _session_cookie(client, signed_in=True)
+    member_tag = client.get("/api/catalog").headers["etag"]
+    _session_cookie(client, signed_in=False)
+    guest = client.get("/api/catalog", headers={"If-None-Match": member_tag})
+    guest_tag = guest.headers["etag"]
+    assert member_tag != guest_tag
+    assert member_tag.startswith('W/"member-') and guest_tag.startswith('W/"guest-')
+    # Signed out with a member copy in the browser cache: full starter body, never a 304.
+    assert guest.status_code == 200
+    assert _ids(guest) == set(main.catalog.starter_ids())
+    # Signed in with a guest copy: full member body.
+    _session_cookie(client, signed_in=True)
+    member = client.get("/api/catalog", headers={"If-None-Match": guest_tag})
+    assert member.status_code == 200
+    assert member.json()["count"] >= FULL_CATALOG_MIN
+
+
+def test_admin_edit_changes_the_etag_and_body(
+    session_lookup: None, overlay, client: TestClient
+) -> None:
+    _session_cookie(client, signed_in=True)
+    before = client.get("/api/catalog")
+    assert "3001" in _ids(before)
+    overlay({"3001": _override("3001", hidden=True)})
+    after = client.get("/api/catalog", headers={"If-None-Match": before.headers["etag"]})
+    assert after.status_code == 200
+    assert after.headers["etag"] != before.headers["etag"]
+    assert "3001" not in _ids(after)
+    # Same overlay content in a fresh snapshot object (routine TTL refresh) keeps the cache.
+    built = main._catalog_built["member"]
+    overlay({"3001": _override("3001", hidden=True)})
+    same = client.get("/api/catalog", headers={"If-None-Match": after.headers["etag"]})
+    assert same.status_code == 304
+    assert main._catalog_built["member"] is built
+
+
+def test_member_catalog_is_built_once_and_reused(
+    session_lookup: None, overlay, client: TestClient
+) -> None:
+    _session_cookie(client, signed_in=True)
+    client.get("/api/catalog")
+    built = main._catalog_built["member"]
+    client.get("/api/catalog", headers={"Accept-Encoding": "gzip"})
+    client.get("/api/catalog", headers={"Accept-Encoding": "br"})
+    assert main._catalog_built["member"] is built
+
+
+def test_brotli_is_preferred_and_matches_plain(
+    session_lookup: None, overlay, client: TestClient
+) -> None:
+    _session_cookie(client, signed_in=True)
+    br = client.get("/api/catalog", headers={"Accept-Encoding": "gzip, deflate, br"})
+    assert br.headers["content-encoding"] == "br"
+    plain = client.get("/api/catalog", headers={"Accept-Encoding": "identity"})
+    assert br.content == plain.content  # httpx decodes br when the brotli package is installed
+    gz = client.get("/api/catalog", headers={"Accept-Encoding": "gzip"})
+    assert gz.headers["content-encoding"] == "gzip"
+    assert br.headers["etag"] == gz.headers["etag"] == plain.headers["etag"]
+    built = main._catalog_built["member"]
+    assert len(built.encoded("br")) < len(built.encoded("gzip")) < len(built.raw) / 5
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("gzip, deflate, br, zstd", "br"),
+        ("br;q=0, gzip", "gzip"),
+        ("gzip;q=0, br;q=0", "identity"),
+        ("BR", "br"),
+        ("", "identity"),
+        ("gzip;q=0.5", "gzip"),
+        ("gzip;q=oops", "identity"),
+    ],
+)
+def test_encoding_negotiation(header: str, expected: str) -> None:
+    assert main._pick_encoding(header) == expected
+
+
+@pytest.mark.parametrize(
+    ("header", "matches"),
+    [
+        ('W/"member-abc"', True),
+        ('"member-abc"', True),
+        ('W/"x", W/"member-abc"', True),
+        ("*", True),
+        ('W/"guest-abc"', False),
+        ("", False),
+    ],
+)
+def test_etag_weak_comparison(header: str, matches: bool) -> None:
+    assert main._etag_matches(header, 'W/"member-abc"') is matches
