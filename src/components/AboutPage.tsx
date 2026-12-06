@@ -8,7 +8,7 @@ import { SUPPORT_EMAIL } from "@/lib/support";
 
 // Local copy of the supplied artwork avoids third-party hotlink failures.
 const ABOUT_IMAGE = "/bls-animated-logo.gif";
-const JOE_IMAGE = "/bls-lego-joe-hq.jpg";
+const JOE_IMAGE = "/bls-joe-label-maker.png";
 
 export default function AboutPage({ embedded = false }: { embedded?: boolean }) {
   // Keep the story readable even if the artwork cannot be loaded.
@@ -45,8 +45,8 @@ export default function AboutPage({ embedded = false }: { embedded?: boolean }) 
             <img
               src={JOE_IMAGE}
               alt="Joe, the creator of Brick Label Studio"
-              width={1792}
-              height={2400}
+              width={448}
+              height={600}
               decoding="async"
               onError={() => setShowJoe(false)}
               className="float-left mb-3 mr-4 mt-1 h-auto w-24 object-contain sm:mb-4 sm:mr-6 sm:w-[170px]"
@@ -63,10 +63,10 @@ export default function AboutPage({ embedded = false }: { embedded?: boolean }) 
             </p>
             <p className="clear-left">
               <img
-                src="/bls-sorting-bins.png"
+                src="/bls-joe-sorting-bins.png"
                 alt="Sorting drawers for a LEGO parts collection"
-                width={660}
-                height={563}
+                width={600}
+                height={511}
                 decoding="async"
                 className="float-right mb-3 ml-4 mt-1 h-auto w-[164.16px] object-contain sm:mb-4 sm:ml-6 sm:w-[290.7px]"
               />

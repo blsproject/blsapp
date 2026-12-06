@@ -107,9 +107,9 @@ def main():
         assert y(page.get_by_text('Hi, I’m Joe —')) > logo_box['y'] + logo_box['height'] - 1
         expect(page.locator('article aside')).to_contain_text('not affiliated with, authorized, or endorsed by the LEGO Group')
         # Joe's photo: smaller than the logo, to the left of his paragraph.
-        joe = page.locator('img[src="/bls-lego-joe-hq.jpg"]')
+        joe = page.locator('img[src="/bls-joe-label-maker.png"]')
         expect(joe).to_be_visible()
-        assert joe.evaluate('e => e.complete && e.naturalWidth === 1792')
+        assert joe.evaluate('e => e.complete && e.naturalWidth === 448')
         jb = joe.bounding_box()
         # Paragraph boxes span the full container; actual text lines flow beside and below the float.
         for width in [320, 375, 768, 1440]:
@@ -127,11 +127,11 @@ def main():
             }''')
             assert flow['beside'] and flow['below'] and not flow['overflow'], (width, flow)
             drawers = page.get_by_alt_text('Sorting drawers for a LEGO parts collection')
-            expect(drawers).to_have_attribute('src', '/bls-sorting-bins.png')
-            expect(drawers).to_have_js_property('naturalWidth', 660)
+            expect(drawers).to_have_attribute('src', '/bls-joe-sorting-bins.png')
+            expect(drawers).to_have_js_property('naturalWidth', 600)
             drawer_flow = drawers.evaluate('''img => {
                 const box = img.getBoundingClientRect();
-                const joe = document.querySelector('img[src="/bls-lego-joe-hq.jpg"]').getBoundingClientRect();
+                const joe = document.querySelector('img[src="/bls-joe-label-maker.png"]').getBoundingClientRect();
                 const range = document.createRange();
                 range.selectNodeContents(img.parentElement.lastChild);
                 const lines = [...range.getClientRects()].filter(r => r.width > 0);
@@ -194,7 +194,7 @@ def main():
             const range = document.createRange(); range.selectNodeContents(p);
             const first = range.getClientRects()[0];
             return {w: r.width, left: r.left, right: r.right, first: [first.left, first.right]}; }"""
-        joe_m = page.evaluate(wrap, 'img[src="/bls-lego-joe-hq.jpg"]')
+        joe_m = page.evaluate(wrap, 'img[src="/bls-joe-label-maker.png"]')
         assert joe_m['w'] <= 110 and joe_m['first'][0] >= joe_m['right'], joe_m  # text starts right of the photo
         don_m = page.evaluate(wrap, 'img[src="/bls-donate-joe-transparent.png"]')
         assert don_m['w'] <= 110 and don_m['first'][1] <= don_m['left'] + 1, don_m  # text ends left of the art
