@@ -1058,6 +1058,7 @@ export default function App() {
             <div role="group" aria-label="Part Number Options" className="mb-2 border-l-2 border-zinc-200 pl-3">
               <div className="grid grid-cols-2 gap-x-4">
                 <Toggle compact label="Make Bold" checked={settings.numberBold ?? false} onChange={(v) => set("numberBold", v)} />
+                <Toggle compact label="Underline" checked={settings.numberUnderline ?? false} onChange={(v) => set("numberUnderline", v)} />
                 <Toggle compact label="Add Prefix" checked={settings.showNumberPrefix ?? false} onChange={(v) => set("showNumberPrefix", v)} />
               </div>
               {settings.showNumberPrefix && (

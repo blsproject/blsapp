@@ -293,6 +293,7 @@ export interface Settings {
   /** Hide label text and centre the artwork across the label. */
   centerArtwork: boolean;
   numberBold: boolean;
+  numberUnderline?: boolean;
   showNumberPrefix: boolean;
   numberPrefix: string;
   border: boolean;
@@ -348,6 +349,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showNumber: true,
   centerArtwork: false,
   numberBold: false,
+  numberUnderline: false,
   showNumberPrefix: false,
   numberPrefix: "Part #",
   border: false,
@@ -721,7 +723,7 @@ export function elementSizesOf(s: Settings): ElementSizes {
   return { ...DEFAULT_SETTINGS.elementSizes, ...(s.elementSizes ?? {}) };
 }
 
-interface Seg { text: string; size: number; bold: boolean; gray: number }
+interface Seg { text: string; size: number; bold: boolean; gray: number; underline?: boolean }
 type Row = Seg[];
 const ROW_GAP = 0.3; // space between inline segments, x segment size
 const rowWidth = (row: Row) =>
@@ -771,7 +773,7 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
       const prefix = s.showNumberPrefix ? (s.numberPrefix ?? "Part #").trim() : "";
       const row: Row = [
         ...(prefix ? [{ text: prefix, size: base.number * k, bold: false, gray: 0.1 }] : []),
-        { text: number, size: base.number * k, bold: s.numberBold ?? false, gray: 0.1 },
+        { text: number, size: base.number * k, bold: s.numberBold ?? false, gray: 0.1, underline: s.numberUnderline ?? false },
       ];
       const fit = Math.min(1, tw * 0.999 / Math.max(1e-6, rowWidth(row)));
       numRow.push(row.map((sg) => ({ ...sg, size: sg.size * fit })));
@@ -946,7 +948,11 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
       row.forEach((sg, j) => {
         if (j) x += sg.size * ROW_GAP;
         prims.push({ t: "text", x, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray, ...(textRgb ? { rgb: textRgb } : {}) });
-        x += textWidth(sg.text, sg.size, sg.bold);
+        const width = textWidth(sg.text, sg.size, sg.bold);
+        if (sg.underline) {
+          prims.push({ t: "path", pts: rectPath(x, base + sg.size * 0.1, width, sg.size * 0.055), closed: true, fill: sg.gray, stroke: null, sw: 0, ...(textRgb ? { fillRgb: textRgb } : {}) });
+        }
+        x += width;
       });
     });
   }
