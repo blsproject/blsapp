@@ -64,6 +64,7 @@ import {
   type AdminCategory,
   type AdminPart,
   type AdminUser,
+  type PartFilter,
   type Tier,
 } from "@/lib/admin";
 
@@ -1004,7 +1005,11 @@ function CatalogTab({
 }) {
   const search = useSearch(initialPartId ?? "");
   const [category, setCategory] = useState("");
-  const parts = useAsync(() => listParts(search.query, search.page, category), [search.query, search.page, category]);
+  const [filter, setFilter] = useState<PartFilter>("all");
+  const parts = useAsync(
+    () => listParts(search.query, search.page, category, filter),
+    [search.query, search.page, category, filter],
+  );
   const categories = useAsync(() => listCategories(), []);
   const [selectedId, setSelectedId] = useState<string | null>(initialPartId ?? null);
   const [snapshot, setSnapshot] = useState<AdminPart | null>(null);
@@ -1065,9 +1070,20 @@ function CatalogTab({
             New part
           </button>
         </Toolbar>
+        <PartFilterChips
+          value={filter}
+          total={parts.data?.total}
+          loading={parts.loading}
+          onChange={(next) => {
+            setFilter(next);
+            search.setPage(1);
+          }}
+        />
         <Card labelledBy="admin-catalog-heading">
           <ListStatus loading={parts.loading} error={parts.error} label="parts" onRetry={parts.reload} />
-          {!parts.loading && !parts.error && items.length === 0 && <Empty>No parts match this search.</Empty>}
+          {!parts.loading && !parts.error && items.length === 0 && (
+            <Empty>{filter === "all" ? "No parts match this search." : "No parts match this filter and search."}</Empty>
+          )}
           {items.length > 0 && (
             <ul className="divide-y divide-zinc-100" aria-label="Parts">
               {items.map((p) => {
@@ -1138,6 +1154,54 @@ function CatalogTab({
           </div>
         )}
       </aside>
+    </div>
+  );
+}
+
+const PART_FILTERS: { value: PartFilter; label: string; hint: string }[] = [
+  { value: "all", label: "All", hint: "Every part" },
+  { value: "hidden", label: "Hidden", hint: "Hidden from the catalog" },
+  { value: "deleted", label: "Deleted", hint: "Deleted parts" },
+  { value: "imageHidden", label: "Art hidden", hint: "Parts whose artwork is hidden" },
+  { value: "edited", label: "Edited", hint: "Parts or categories with admin edits" },
+  { value: "uploaded", label: "Uploaded art", hint: "Parts with uploaded replacement artwork" },
+  { value: "noArtwork", label: "No artwork", hint: "Parts with no artwork of any kind" },
+];
+
+function PartFilterChips({
+  value,
+  total,
+  loading,
+  onChange,
+}: {
+  value: PartFilter;
+  total: number | undefined;
+  loading: boolean;
+  onChange: (next: PartFilter) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label="Quick filter" className="mb-4 flex flex-wrap gap-2">
+      {PART_FILTERS.map((f) => {
+        const on = f.value === value;
+        return (
+          <button
+            key={f.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={f.hint}
+            onClick={() => !on && onChange(f.value)}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] ring-1 transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 ${
+              on ? "bg-primary text-white ring-primary" : "bg-white text-zinc-700 ring-zinc-200 hover:bg-zinc-50"
+            }`}
+          >
+            {f.label}
+            {on && !loading && total !== undefined && (
+              <span className="rounded-full bg-white/25 px-1.5 text-[12px] tabular-nums">{total.toLocaleString()}</span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

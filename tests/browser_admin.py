@@ -9,6 +9,7 @@ rejected before any database work.
 """
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -61,6 +62,7 @@ class FakeApi:
             {'name': 'Tiles', 'hidden': False, 'deleted': False, 'count': 3},
         ]
         self.drawing_reads = []
+        self.part_filters = []
         self.drawing_fail = {'zz200'}
         self.audit = []
         self.mutations = []
@@ -133,8 +135,24 @@ class FakeApi:
         if method == 'GET' and path == '/parts':
             needle = (query.get('q', [''])[0]).lower()
             category = query.get('category', [''])[0]
+            quick = query.get('filter', ['all'])[0]
+            self.part_filters.append(quick)
+
+            def matches_filter(p):
+                if quick == 'hidden':
+                    return p['hidden'] and not p['deleted']
+                if quick == 'deleted':
+                    return p['deleted']
+                if quick == 'imageHidden':
+                    return p['imageHidden']
+                if quick == 'uploaded':
+                    return bool(p['artworkUrl'])
+                if quick == 'noArtwork':
+                    return not (p['artworkUrl'] or p.get('drawingUrl') or p['imageHidden'])
+                return True
+
             items = [p for p in self.parts if needle in f"{p['id']} {p['name']}".lower()
-                     and (not category or p['cat'] == category)]
+                     and (not category or p['cat'] == category) and matches_filter(p)]
             return self._send(route, 200, {'parts': items, 'total': len(items), 'page': 1})
         if method == 'GET' and path.startswith('/parts/') and path.endswith('/drawing'):
             part_id = unquote(path.split('/')[2])
@@ -222,6 +240,35 @@ def run_admin_flow(browser, errors):
     category.select_option('')
     expect(parts.get_by_role('listitem')).to_have_count(6)
 
+    # Quick filters: server-side, exclusive, combine with search and category.
+    quick = page.get_by_role('radiogroup', name='Quick filter', exact=True)
+    expect(quick.get_by_role('radio')).to_have_count(7)
+    expect(quick.get_by_role('radio', name='All')).to_have_attribute('aria-checked', 'true')
+
+    def chip(label):
+        return quick.get_by_role('radio', name=re.compile(rf'^{label}\b'))
+
+    chip('Deleted').click()
+    expect(chip('Deleted')).to_have_attribute('aria-checked', 'true')
+    expect(chip('Deleted')).to_contain_text('1')
+    expect(parts.get_by_role('listitem')).to_have_count(1)
+    expect(parts).to_contain_text('zz100')
+    chip('Hidden').click()  # hidden-but-not-deleted: none in the mock
+    expect(page.get_by_text('No parts match this filter and search.', exact=True)).to_be_visible()
+    chip('No artwork').click()
+    expect(chip('No artwork')).to_contain_text('4')
+    expect(parts.get_by_role('listitem')).to_have_count(4)
+    search.fill('zz')
+    expect(parts.get_by_role('listitem')).to_have_count(1)
+    expect(parts).to_contain_text('zz300')
+    category.select_option('Plates')
+    expect(page.get_by_text('No parts match this filter and search.', exact=True)).to_be_visible()
+    category.select_option('')
+    search.fill('')
+    chip('All').click()
+    expect(parts.get_by_role('listitem')).to_have_count(6)
+    assert api.part_filters[0] == 'all', api.part_filters
+    assert {'deleted', 'hidden', 'noArtwork'} <= set(api.part_filters), api.part_filters
     # Previews: built-in drawings render locally, LDraw parts load from the admin-only
     # route (even when hidden/deleted), failures show an error, no-source parts a placeholder.
     def thumb(text):

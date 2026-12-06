@@ -505,6 +505,84 @@ def test_admin_parts_flag_overrides_like_the_public_catalog(monkeypatch, client,
     assert "adminOverride" not in rows["3002"]
 
 
+# -- admin quick filters ----------------------------------------------------------------
+
+FILTER_PARTS = [
+    {"id": "a1", "name": "Has LDraw", "cat": "Bricks", "drawingId": "a1"},
+    {"id": "a2", "name": "Plain no art", "cat": "Bricks", "drawingId": None},
+    {"id": "a3", "name": "Uploaded art", "cat": "Bricks", "drawingId": None},
+    {"id": "a4", "name": "Art hidden", "cat": "Bricks", "drawingId": None},
+    {"id": "a5", "name": "Hidden part", "cat": "Bricks", "drawingId": None},
+    {"id": "a6", "name": "Deleted part", "cat": "Bricks", "drawingId": None},
+    {"id": "a7", "name": "Starter built-in", "cat": "Bricks", "drawingId": None},
+    {"id": "a8", "name": "Odd category", "cat": "Odd", "drawingId": None},
+]
+
+
+@pytest.fixture
+def filter_client(monkeypatch, client, overlay):
+    overlay(
+        _snap(
+            parts={
+                "a4": _override(id="a4", imageHidden=True),
+                "a5": _override(id="a5", hidden=True),
+                "a6": _override(id="a6", deleted=True),
+            },
+            categories={"Odd": {"name": "Odd", "hidden": False, "deleted": False}},
+            artwork={"a3": ART},
+        )
+    )
+    monkeypatch.setattr(admin, "_catalog_parts", lambda: FILTER_PARTS)
+    monkeypatch.setattr(admin, "_starter_ids", lambda: frozenset({"a7"}))
+    monkeypatch.setattr(admin, "_base_cache", None)
+    _sign_in(monkeypatch)
+    return client
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("all", {"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8"}),
+        ("hidden", {"a5"}),
+        ("deleted", {"a6"}),
+        ("imageHidden", {"a4"}),
+        ("edited", {"a4", "a5", "a6", "a8"}),
+        ("uploaded", {"a3"}),
+        # Hidden and deleted parts still have no artwork; art-hidden, uploaded,
+        # LDraw-backed and built-in starter parts do.
+        ("noArtwork", {"a2", "a5", "a6", "a8"}),
+    ],
+)
+def test_admin_parts_quick_filters(filter_client, name, expected):
+    body = filter_client.get(f"/api/admin/parts?filter={name}").json()
+    assert {p["id"] for p in body["parts"]} == expected
+    assert body["total"] == len(expected)
+
+
+def test_admin_parts_quick_filter_combines_with_search_and_category(filter_client):
+    by_search = filter_client.get("/api/admin/parts?filter=noArtwork&q=deleted").json()
+    assert [p["id"] for p in by_search["parts"]] == ["a6"]
+    by_category = filter_client.get("/api/admin/parts?filter=noArtwork&category=Odd").json()
+    assert [p["id"] for p in by_category["parts"]] == ["a8"]
+    nothing = filter_client.get("/api/admin/parts?filter=uploaded&category=Odd").json()
+    assert nothing["parts"] == [] and nothing["total"] == 0
+
+
+def test_admin_parts_quick_filter_total_ignores_paging(monkeypatch, filter_client):
+    many = [{"id": f"n{i:03d}", "name": f"No art {i}", "cat": "Bricks", "drawingId": None} for i in range(45)]
+    monkeypatch.setattr(admin, "_catalog_parts", lambda: [*FILTER_PARTS, *many])
+    monkeypatch.setattr(admin, "_base_cache", None)
+    first = filter_client.get("/api/admin/parts?filter=noArtwork").json()
+    second = filter_client.get("/api/admin/parts?filter=noArtwork&page=2").json()
+    assert first["total"] == second["total"] == 49
+    assert len(first["parts"]) == admin.PAGE_SIZE
+    assert len(second["parts"]) == 9
+
+
+def test_admin_parts_rejects_unknown_quick_filter(filter_client):
+    assert filter_client.get("/api/admin/parts?filter=bogus").status_code == 422
+
+
 def test_admin_drawing_serves_hidden_and_deleted_parts(monkeypatch, client, overlay):
     overlay(_snap(parts={"3001": _override(id="3001", hidden=True, deleted=True, imageHidden=True)}))
     _sign_in(monkeypatch)

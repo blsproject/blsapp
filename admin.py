@@ -1572,9 +1572,11 @@ def list_parts(
     page: int = Query(1, ge=1, le=10_000),
     status: str = Query("all", pattern="^(all|visible|hidden|deleted)$"),
     category: str = Query("", max_length=100),
+    part_filter: str = Query("all", alias="filter", pattern="^(all|hidden|deleted|imageHidden|edited|uploaded|noArtwork)$"),
 ) -> dict[str, Any]:
     needle = q.strip().lower()
     snap = _snapshot(force=True)
+    starters = _guest_ids()
     matches: list[tuple[str, dict[str, Any] | None, dict[str, Any] | None]] = []
     for part_id, base, override in _iter_parts(snap):
         if needle and needle not in part_id.lower():
@@ -1593,6 +1595,23 @@ def list_parts(
             continue
         if status == "deleted" and not deleted:
             continue
+        if part_filter != "all":
+            uploaded = part_id in snap.artwork
+            image_hidden = bool(override and override["imageHidden"])
+            if part_filter == "hidden" and not (hidden and not deleted):
+                continue
+            if part_filter == "deleted" and not deleted:
+                continue
+            if part_filter == "imageHidden" and not image_hidden:
+                continue
+            if part_filter == "edited" and override is None and cat not in snap.categories:
+                continue
+            if part_filter == "uploaded" and not uploaded:
+                continue
+            if part_filter == "noArtwork" and (
+                uploaded or image_hidden or (base and base.get("drawing")) or part_id in starters
+            ):
+                continue
         matches.append((part_id, base, override))
     start = (page - 1) * PAGE_SIZE
     window = matches[start : start + PAGE_SIZE]

@@ -240,8 +240,10 @@ export function deleteUser(id: string, confirmEmail: string) {
   });
 }
 
-export function listParts(q: string, page: number, category = "") {
-  const params = new URLSearchParams({ q, page: String(page), status: "all", category });
+export type PartFilter = "all" | "hidden" | "deleted" | "imageHidden" | "edited" | "uploaded" | "noArtwork";
+
+export function listParts(q: string, page: number, category = "", filter: PartFilter = "all") {
+  const params = new URLSearchParams({ q, page: String(page), status: "all", category, filter });
   return request<AdminPartPage>(`/parts?${params}`);
 }
 
