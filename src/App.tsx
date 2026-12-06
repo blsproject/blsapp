@@ -212,7 +212,7 @@ function Seg<T extends string | number>({
   );
 }
 
-function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+function Toggle({ checked, onChange, label, disabled = false, compact = false }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean; compact?: boolean }) {
   return (
     <button
       type="button"
@@ -223,7 +223,7 @@ function Toggle({ checked, onChange, label, disabled = false }: { checked: boole
       onClick={() => onChange(!checked)}
       className="group flex w-full items-center justify-between gap-3 rounded-lg py-1.5 text-left text-[13px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-40"
     >
-      <span>{label}</span>
+      <span className={compact ? "text-[12px]" : undefined}>{label}</span>
       <span
         className={cn(
           "relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors",
@@ -1055,8 +1055,10 @@ export default function App() {
           <ElementRow label="Part Number" checked={settings.showNumber} onToggle={(v) => set("showNumber", v)} size={sizes.number} onSize={(v) => setSize("number", v)} />
           {settings.showNumber && (
             <div role="group" aria-label="Part Number Options" className="mb-2 border-l-2 border-zinc-200 pl-3">
-              <Toggle label="Bold Part Number" checked={settings.numberBold ?? false} onChange={(v) => set("numberBold", v)} />
-              <Toggle label="Part Number Prefix" checked={settings.showNumberPrefix ?? false} onChange={(v) => set("showNumberPrefix", v)} />
+              <div className="grid grid-cols-2 gap-x-4">
+                <Toggle compact label="Make Bold" checked={settings.numberBold ?? false} onChange={(v) => set("numberBold", v)} />
+                <Toggle compact label="Add Prefix" checked={settings.showNumberPrefix ?? false} onChange={(v) => set("showNumberPrefix", v)} />
+              </div>
               {settings.showNumberPrefix && (
                 <div className="space-y-2 pb-2.5">
                   <label className="block space-y-1.5 text-[12px] font-medium text-zinc-600">
