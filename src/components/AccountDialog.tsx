@@ -25,6 +25,7 @@ import {
   listSets,
   renameSet,
   sendVerificationEmail,
+  verifyEmailCode,
   signIn,
   signUp,
   updateSet,
@@ -363,8 +364,13 @@ function VerificationNotice({ member }: { member: Member }) {
     status: "idle",
   });
 
+  const [code, setCode] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [verifyError, setVerifyError] = useState("");
+
   if (member.emailVerified === undefined) return null;
-  if (member.emailVerified) {
+  if (member.emailVerified || verified) {
     return (
       <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-emerald-700">
         <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
@@ -402,9 +408,37 @@ function VerificationNotice({ member }: { member: Member }) {
       </div>
       {sendState.status === "sent" && (
         <p role="status" className="mt-2 text-[12px] leading-snug text-amber-900">
-          Verification email sent to {member.email}. Check your inbox and spam folder, then open the link.
+          Verification code sent to {member.email}. Check your inbox and spam folder, then enter it below.
         </p>
       )}
+      <form className="mt-3" onSubmit={async (event) => {
+        event.preventDefault();
+        if (verifying || sending) return;
+        setVerifyError("");
+        setVerifying(true);
+        try {
+          await verifyEmailCode(member.email, code);
+          setCode("");
+          setVerified(true);
+        } catch (e) {
+          setVerifyError(errorText(e));
+        } finally {
+          setVerifying(false);
+        }
+      }}>
+        <label className="block text-[12px] font-medium text-amber-900" htmlFor="email-verification-code">Verification code</label>
+        <div className="mt-1 flex gap-2">
+          <input id="email-verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required
+            value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ""))} disabled={verifying || sending}
+            aria-describedby={verifyError ? "email-verification-error" : undefined}
+            className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-3 py-2 tracking-widest text-zinc-900" />
+          <button type="submit" disabled={verifying || sending || code.length !== 6}
+            className="rounded-lg bg-primary px-3 py-2 text-sm text-white disabled:opacity-50">
+            {verifying ? "Verifying…" : "Verify Email"}
+          </button>
+        </div>
+        {verifyError && <p id="email-verification-error" role="alert" className="mt-2 text-[12px] text-red-700">{verifyError}</p>}
+      </form>
       {sendState.status === "error" && (
         <p role="alert" className="mt-2 text-[12px] leading-snug text-red-700">
           {sendState.message}

@@ -124,9 +124,17 @@ export async function signUp(name: string, email: string, password: string): Pro
 }
 
 export async function sendVerificationEmail(email: string): Promise<void> {
-  await request("/api/neon-auth/send-verification-email", {
+  await request("/api/neon-auth/email-otp/send-verification-otp", {
     method: "POST",
-    ...json({ email: email.trim(), callbackURL: window.location.origin + "/" }),
+    ...json({ email: email.trim(), type: "email-verification" }),
+  });
+}
+
+export async function verifyEmailCode(email: string, otp: string): Promise<void> {
+  if (!/^\d{6}$/.test(otp.trim())) throw new Error("Enter the six-digit code from your email.");
+  await request("/api/neon-auth/email-otp/verify-email", {
+    method: "POST",
+    ...json({ email: email.trim(), otp: otp.trim() }),
   });
 }
 
