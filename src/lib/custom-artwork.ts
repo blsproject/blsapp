@@ -47,6 +47,30 @@ function persist(): void {
   globalThis.localStorage?.setItem(CUSTOM_ART_KEY, JSON.stringify([...library.values()]));
 }
 
+
+/** Reuse identical artwork; remap conflicts so existing saved lists keep their images. */
+export function restoreCustomArtwork(artwork: CustomArt[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  const restored: CustomArt[] = [];
+  for (const art of artwork) {
+    const same = [...library.values(), ...restored].find((existing) =>
+      existing.name === art.name && existing.fileName === art.fileName && existing.src === art.src &&
+      existing.print === art.print && existing.w === art.w && existing.h === art.h);
+    const id = same?.id ?? `${CUSTOM_PREFIX}${crypto.randomUUID()}`;
+    ids.set(art.id, id);
+    if (!same) restored.push({ ...art, id });
+  }
+  if (!restored.length) return ids;
+  for (const art of restored) library.set(art.id, art);
+  try {
+    persist();
+  } catch {
+    for (const art of restored) library.delete(art.id);
+    throw new Error("Browser storage is full. Import cancelled; your current labels and artwork are unchanged.");
+  }
+  return ids;
+}
+
 export const isCustomId = (id: string) => id.startsWith(CUSTOM_PREFIX);
 export const getCustomArt = (id: string) => library.get(id);
 export const listCustomArt = () => [...library.values()];

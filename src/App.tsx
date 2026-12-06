@@ -66,7 +66,9 @@ import {
   listCustomArt,
   processArtworkFile,
   removeCustomArt,
+  restoreCustomArtwork,
 } from "@/lib/custom-artwork";
+import { BackupControls } from "@/components/BackupControls";
 import AboutPage from "@/components/AboutPage";
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
 import { DonateDialog, StatsDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
@@ -1535,6 +1537,11 @@ export default function App() {
               )}
             </div>
             {queueList}
+            <BackupControls settings={settings} queue={queue} member={!!account.member} onRestore={(backup) => {
+              const ids = restoreCustomArtwork(backup.artwork);
+              applySaved(backup.settings, backup.queue.map((item) => ({ ...item, partId: ids.get(item.partId) ?? item.partId })));
+              setArtVersion((v) => v + 1);
+            }} />
           </div>
 
           {/* Settings */}
