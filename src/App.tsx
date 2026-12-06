@@ -1602,7 +1602,7 @@ export default function App() {
         )}
 
         <div className="flex">
-          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", mobileTab !== "catalog" && "hidden lg:block")}>
+          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
             {showAbout && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
