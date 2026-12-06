@@ -1319,10 +1319,17 @@ def _admin_rerender(part_id: str) -> None:
     _drawing_payload(part_id)
 
 
+def _admin_drawing(part_id: str) -> bytes:
+    if not source.available:
+        raise HTTPException(status_code=503, detail="LDraw library archive is not available")
+    return _drawing_payload(part_id)
+
+
 admin_console.configure_admin(
     catalog_parts=lambda: json.loads(catalog.payload())["parts"],
     rerender=_admin_rerender,
     starter_ids=lambda: frozenset(catalog.starter_ids()),
+    drawing=_admin_drawing,
 )
 
 

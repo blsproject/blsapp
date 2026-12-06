@@ -38,6 +38,10 @@ export interface AdminPart {
   deleted: boolean;
   imageHidden: boolean;
   artworkUrl?: string;
+  /** Admin-only LDraw geometry route; present when the part has an LDraw source. */
+  drawingUrl?: string;
+  /** Part has admin overrides; the public catalog then uses LDraw instead of built-in drawings. */
+  adminOverride?: boolean;
 }
 
 export interface AdminPartPage {

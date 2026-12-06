@@ -47,11 +47,21 @@ class FakeApi:
              'imageHidden': False, 'artworkUrl': None},
             {'id': '3022', 'name': 'Plate 2 x 2', 'cat': 'Plates', 'hidden': False, 'deleted': False,
              'imageHidden': False, 'artworkUrl': None},
+            # No built-in builders: these exercise the admin LDraw preview route.
+            {'id': 'zz100', 'name': 'LDraw Only Part', 'cat': 'Tiles', 'hidden': True, 'deleted': True,
+             'imageHidden': True, 'artworkUrl': None, 'drawingUrl': '/api/admin/parts/zz100/drawing'},
+            {'id': 'zz200', 'name': 'Broken Drawing Part', 'cat': 'Tiles', 'hidden': False, 'deleted': False,
+             'imageHidden': False, 'artworkUrl': None, 'drawingUrl': '/api/admin/parts/zz200/drawing'},
+            {'id': 'zz300', 'name': 'No Source Part', 'cat': 'Tiles', 'hidden': False, 'deleted': False,
+             'imageHidden': False, 'artworkUrl': None},
         ]
         self.categories = [
             {'name': 'Bricks', 'hidden': False, 'deleted': False, 'count': 2},
             {'name': 'Plates', 'hidden': False, 'deleted': False, 'count': 1},
+            {'name': 'Tiles', 'hidden': False, 'deleted': False, 'count': 3},
         ]
+        self.drawing_reads = []
+        self.drawing_fail = {'zz200'}
         self.audit = []
         self.mutations = []
         self.admin_reads = 0
@@ -94,7 +104,8 @@ class FakeApi:
         route.fulfill(status=status, content_type='application/json', body=json.dumps(payload))
 
     def _catalog(self):
-        parts = [{'id': p['id'], 'name': p['name'], 'cat': p['cat'], 'drawingId': None} for p in self.parts]
+        parts = [{'id': p['id'], 'name': p['name'], 'cat': p['cat'], 'drawingId': None}
+                 for p in self.parts if not (p['hidden'] or p['deleted'])]
         return {'source': 'mock', 'count': len(parts), 'drawingCount': 0, 'catalogCount': len(parts), 'parts': parts}
 
     def _audit_event(self, action, target):
@@ -125,6 +136,17 @@ class FakeApi:
             items = [p for p in self.parts if needle in f"{p['id']} {p['name']}".lower()
                      and (not category or p['cat'] == category)]
             return self._send(route, 200, {'parts': items, 'total': len(items), 'page': 1})
+        if method == 'GET' and path.startswith('/parts/') and path.endswith('/drawing'):
+            part_id = unquote(path.split('/')[2])
+            self.drawing_reads.append(part_id)
+            if part_id in self.drawing_fail:
+                return self._send(route, 503, {'detail': 'LDraw library archive is not available'})
+            return self._send(route, 200, {'shapes': [
+                {'pts': [[0, 0], [1.7, -1], [3.4, 0], [1.7, 1]], 'closed': True, 'fill': 0.85, 'stroke': 0.85,
+                 'w': 0.45, 'face': True},
+                {'pts': [[0, 0], [0, 1.2], [1.7, 2.2], [1.7, 1]], 'closed': True, 'fill': 0.55, 'stroke': 0,
+                 'w': 1, 'face': True},
+            ]})
         if method == 'PUT' and path.startswith('/parts/'):
             part = next((p for p in self.parts if p['id'] == unquote(path.split('/')[2])), None)
             if part is None or body is None:
@@ -198,7 +220,33 @@ def run_admin_flow(browser, errors):
     expect(parts).to_contain_text('3001')
     search.fill('')
     category.select_option('')
-    expect(parts.get_by_role('listitem')).to_have_count(3)
+    expect(parts.get_by_role('listitem')).to_have_count(6)
+
+    # Previews: built-in drawings render locally, LDraw parts load from the admin-only
+    # route (even when hidden/deleted), failures show an error, no-source parts a placeholder.
+    def thumb(text):
+        return parts.get_by_role('listitem').filter(has_text=text).locator('[data-preview]')
+
+    expect(thumb('3001 · Bricks')).to_have_attribute('data-preview', 'drawing')
+    expect(thumb('3001 · Bricks').locator('svg path').first).to_be_attached()
+    expect(thumb('zz100')).to_have_attribute('data-preview', 'drawing')
+    expect(thumb('zz100').locator('svg path')).to_have_count(2)
+    expect(thumb('zz200')).to_have_attribute('data-preview', 'error')
+    expect(thumb('zz300')).to_have_attribute('data-preview', 'none')
+    assert '3001' not in api.drawing_reads, api.drawing_reads
+    assert api.drawing_reads.count('zz100') == 1, api.drawing_reads
+
+    # The editor's large preview offers Retry for a failed load.
+    parts.get_by_role('listitem').filter(has_text='zz200').get_by_role('button').click()
+    expect(page.get_by_role('form', name='Edit zz200')).to_be_visible()
+    retry = page.get_by_role('button', name='Retry', exact=True)
+    expect(retry).to_be_visible()
+    api.drawing_fail.clear()
+    retry.click()
+    expect(thumb('zz200')).to_have_attribute('data-preview', 'drawing')
+    expect(retry).to_have_count(0)
+    parts.get_by_role('listitem').filter(has_text='3001 · Bricks').get_by_role('button').click()
+    expect(form).to_be_visible()
 
     # Part details save.
     form.get_by_label('Name', exact=True).fill(NEW_NAME)

@@ -1,5 +1,5 @@
 import qrcode from "qrcode-generator";
-import { bbox, type V2 } from "./geometry";
+import { bbox, type Shape, type V2 } from "./geometry";
 import { PART_MAP, getDrawing, getCatalogArtwork } from "./artwork-catalog";
 import { barcodeBits } from "./barcode";
 import { getCustomArt, isCustomId } from "./custom-artwork";
@@ -577,16 +577,28 @@ export function drawingPrims(
     const h = art.h * k;
     return [{ t: "image", x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h, src: art.src, print: art.print, pw: art.w, ph: art.h }];
   }
-  const base = parseHexColor(color);
   const d = getDrawing(partId);
-  const bb = bbox(d.shapes);
+  return shapesPrims(d.shapes, box, lineW, style, color, tint);
+}
+
+/** Fits drawing shapes into `box`; shared by labels, thumbnails and admin previews. */
+export function shapesPrims(
+  shapes: Shape[],
+  box: { x: number; y: number; w: number; h: number },
+  lineW: number,
+  style: DrawStyle,
+  color: string = DEFAULT_PART_COLOR,
+  tint = false,
+): Prim[] {
+  const base = parseHexColor(color);
+  const bb = bbox(shapes);
   const s = Math.min(box.w / bb.w, box.h / bb.h);
   const ref = Math.min(box.w, box.h) / 4.2;
   const lw = lineW * Math.min(1, Math.max(0.28, s / ref));
   const ox = box.x + (box.w - bb.w * s) / 2 - bb.x * s;
   const oy = box.y + (box.h - bb.h * s) / 2 - bb.y * s;
   const out: Prim[] = [];
-  for (const sh of d.shapes) {
+  for (const sh of shapes) {
     let fill = sh.fill;
     let stroke = sh.stroke;
     let fillRgb: Rgb | undefined;

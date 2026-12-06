@@ -118,6 +118,14 @@ function curatedDrawing(id: string): Drawing {
   return drawing;
 }
 
+/**
+ * Built-in drawing for admin previews, independent of catalog visibility, so
+ * hidden or deleted parts still preview as users would see them.
+ */
+export function curatedPreview(id: string): Drawing | null {
+  return builders.has(id) ? curatedDrawing(id) : null;
+}
+
 export function hasCuratedArtwork(id: string): boolean {
   if (!loaded) return catalog.PART_MAP.has(id) && builders.has(id);
   const entry = remote.get(id);

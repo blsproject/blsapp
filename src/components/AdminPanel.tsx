@@ -1,4 +1,15 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -26,6 +37,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { currentMember, initials } from "@/lib/account";
+import { curatedPreview } from "@/lib/artwork-catalog";
+import { forgetPreview, loadPreview, previewState, subscribePreviews } from "@/lib/adminPreview";
+import { DEFAULT_SETTINGS, shapesPrims } from "@/lib/label";
+import { PrimsSvg } from "@/components/PrimsSvg";
 import {
   ARTWORK_MAX_BYTES,
   ARTWORK_TYPES,
@@ -277,11 +292,11 @@ function NoticeBar({ notice, onDismiss }: { notice: Notice; onDismiss: () => voi
 
 function Toolbar({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <h2 id={id} className="text-[20px] font-bold tracking-tight">
         {title}
       </h2>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">{children}</div>
+      <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">{children}</div>
     </div>
   );
 }
@@ -1030,7 +1045,7 @@ function CatalogTab({
             aria-label="Filter parts by category"
             value={category}
             onChange={(event) => { setCategory(event.target.value); search.setPage(1); }}
-            className="h-10 w-full min-w-0 rounded-xl border border-zinc-200 bg-white px-3 text-[14px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 sm:w-48"
+            className="h-9 w-full min-w-0 rounded-lg border border-zinc-200 bg-white px-3 text-[14px] text-zinc-700 outline-none transition focus:border-primary focus:ring-4 focus:ring-primary/15 sm:w-48"
           >
             <option value="">All Categories</option>
             {(categories.data?.categories ?? []).map((item) => (
@@ -1127,12 +1142,86 @@ function CatalogTab({
   );
 }
 
+const PREVIEW_BOX = { x: 6, y: 6, w: 88, h: 62 };
+
+/** True once the element nears the viewport, so long lists render previews lazily. */
+function useNearViewport(ref: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+  const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || near || !el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, enabled, near]);
+  return near;
+}
+
 function PartThumb({ part, size = "sm" }: { part: AdminPart; size?: "sm" | "lg" }) {
   const box = size === "lg" ? "h-40 w-full" : "h-10 w-10";
+  const ref = useRef<HTMLSpanElement>(null);
+  // Same precedence as the public catalog: uploaded art, then built-in drawings
+  // (untouched parts only), then LDraw geometry.
+  const curated = useMemo(
+    () => (part.artworkUrl || part.adminOverride ? null : curatedPreview(part.id)),
+    [part.id, part.artworkUrl, part.adminOverride],
+  );
+  const url = !part.artworkUrl && !curated ? part.drawingUrl : undefined;
+  const near = useNearViewport(ref, !!url);
+  const state = useSyncExternalStore(subscribePreviews, () => (url ? previewState(url) : undefined));
+  useEffect(() => {
+    if (url && near && !state) void loadPreview(url);
+  }, [url, near, state]);
+  const shapes = curated ? curated.shapes : state?.status === "ready" ? state.shapes : null;
+  const prims = useMemo(
+    () => (shapes ? shapesPrims(shapes, PREVIEW_BOX, 1.15, "shaded", DEFAULT_SETTINGS.drawingColor, true) : []),
+    [shapes],
+  );
+  const title = part.artworkUrl
+    ? "Uploaded artwork"
+    : shapes
+      ? "Artwork preview"
+      : url && state?.status === "error"
+        ? "Preview unavailable"
+        : url
+          ? "Loading preview"
+          : "No artwork";
+
   return (
-    <span className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100 ${box}`}>
+    <span
+      ref={ref}
+      title={title}
+      data-preview={part.artworkUrl ? "image" : shapes ? "drawing" : url ? state?.status ?? "pending" : "none"}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100 ${box}`}
+    >
       {part.artworkUrl ? (
         <img src={part.artworkUrl} alt="" loading="lazy" className="h-full w-full object-contain" />
+      ) : shapes ? (
+        <span aria-hidden className="block h-full w-full bg-white">
+          <PrimsSvg prims={prims} w={100} h={74} className="h-full w-full" />
+        </span>
+      ) : url && state?.status === "error" ? (
+        size === "lg" ? (
+          <span className="flex flex-col items-center gap-1 text-[12px] text-zinc-500">
+            <AlertCircle aria-hidden className="h-4 w-4" />
+            Preview unavailable
+            <button type="button" onClick={() => forgetPreview(url)} className="font-medium text-primary hover:underline">
+              Retry
+            </button>
+          </span>
+        ) : (
+          <AlertCircle aria-hidden className="h-4 w-4 text-zinc-400" />
+        )
+      ) : url ? (
+        <Loader2 aria-hidden className="h-4 w-4 animate-spin text-zinc-400" />
       ) : (
         <Package aria-hidden className="h-4 w-4 text-zinc-400" />
       )}
@@ -1243,7 +1332,15 @@ function PartEditor({
         `${part.name} deleted. Restore it at any time.`,
       );
     } else if (kind === "rerender") {
-      void mutate(`rerender:${part.id}`, () => rerenderPart(part.id), `Artwork re-rendered for ${part.name}.`);
+      void mutate(
+        `rerender:${part.id}`,
+        async () => {
+          const result = await rerenderPart(part.id);
+          if (part.drawingUrl) forgetPreview(part.drawingUrl);
+          return result;
+        },
+        `Artwork re-rendered for ${part.name}.`,
+      );
     }
   };
 

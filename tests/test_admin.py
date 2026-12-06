@@ -474,6 +474,74 @@ def test_failed_rerender_callback_leaves_artwork_untouched(monkeypatch, client, 
     assert res.status_code == 404
 
 
+# -- admin drawing previews -----------------------------------------------------------------
+
+
+def test_admin_parts_expose_drawing_url_only_for_ldraw_parts(monkeypatch, client, overlay):
+    parts = copy.deepcopy(PAYLOAD["parts"])
+    parts[1]["drawingId"] = None
+    overlay(_snap())
+    monkeypatch.setattr(admin, "_catalog_parts", lambda: parts)
+    monkeypatch.setattr(admin, "_base_cache", None)
+    _sign_in(monkeypatch)
+    rows = {p["id"]: p for p in client.get("/api/admin/parts").json()["parts"]}
+    assert rows["3001"]["drawingUrl"] == "/api/admin/parts/3001/drawing"
+    assert "drawingUrl" not in rows["3002"]
+
+
+def test_admin_parts_flag_overrides_like_the_public_catalog(monkeypatch, client, overlay):
+    overlay(
+        _snap(
+            parts={"3001": _override(id="3001", name="Renamed")},
+            categories={"Plates": {"name": "Plates", "hidden": False, "deleted": False}},
+        )
+    )
+    monkeypatch.setattr(admin, "_catalog_parts", lambda: PAYLOAD["parts"])
+    monkeypatch.setattr(admin, "_base_cache", None)
+    _sign_in(monkeypatch)
+    rows = {p["id"]: p for p in client.get("/api/admin/parts").json()["parts"]}
+    assert rows["3001"]["adminOverride"] is True
+    assert rows["3710"]["adminOverride"] is True
+    assert "adminOverride" not in rows["3002"]
+
+
+def test_admin_drawing_serves_hidden_and_deleted_parts(monkeypatch, client, overlay):
+    overlay(_snap(parts={"3001": _override(id="3001", hidden=True, deleted=True, imageHidden=True)}))
+    _sign_in(monkeypatch)
+    calls = []
+
+    def drawing(part_id: str) -> bytes:
+        calls.append(part_id)
+        return b'{"shapes":[{"pts":[[0,0],[1,1]],"closed":false,"fill":null,"stroke":0,"w":1}]}'
+
+    monkeypatch.setattr(admin, "_drawing", drawing)
+    res = client.get("/api/admin/parts/3001/drawing")
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("application/json")
+    assert res.headers["cache-control"] == "no-store"
+    assert res.json()["shapes"][0]["pts"] == [[0, 0], [1, 1]]
+    assert calls == ["3001"]
+
+
+def test_admin_drawing_requires_admin(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch, admin_role=False)
+    monkeypatch.setattr(admin, "_drawing", lambda part_id: b"{}")
+    assert client.get("/api/admin/parts/3001/drawing").status_code == 403
+
+
+def test_admin_drawing_unknown_part_is_404_without_rendering(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+
+    def must_not_render(part_id: str) -> bytes:
+        raise AssertionError("unknown parts must not reach the renderer")
+
+    monkeypatch.setattr(admin, "_drawing", must_not_render)
+    assert client.get("/api/admin/parts/nope/drawing").status_code == 404
+    assert client.get("/api/admin/parts/..%2Fetc/drawing").status_code == 404
+
+
 # -- catalog overlay ----------------------------------------------------------------------
 
 

@@ -187,23 +187,27 @@ def init_admin() -> bool:
 _catalog_parts: Callable[[], list[dict[str, Any]]] | None = None
 _rerender: Callable[[str], None] | None = None
 _starter_ids: Callable[[], frozenset[str]] | None = None
+_drawing: Callable[[str], bytes] | None = None
 
 
 def configure_admin(
     catalog_parts: Callable[[], list[dict[str, Any]]],
     rerender: Callable[[str], None],
     starter_ids: Callable[[], frozenset[str]] | None = None,
+    drawing: Callable[[str], bytes] | None = None,
 ) -> None:
     """Wire the imported catalog in.
 
     ``catalog_parts`` returns dicts with at least ``id``, ``name`` and ``cat``.
     ``rerender`` is called with a part id after its artwork is discarded.
     ``starter_ids`` returns the ids guests may see.
+    ``drawing`` returns the LDraw geometry JSON for a part (admin previews).
     """
-    global _catalog_parts, _rerender, _starter_ids, _base_cache
+    global _catalog_parts, _rerender, _starter_ids, _drawing, _base_cache
     _catalog_parts = catalog_parts
     _rerender = rerender
     _starter_ids = starter_ids
+    _drawing = drawing
     _base_cache = None
 
 
@@ -221,7 +225,12 @@ def _base_index() -> dict[str, dict[str, Any]]:
         if _base_cache is not None and now - _base_cache[0] < BASE_INDEX_TTL:
             return _base_cache[1]
     index = {
-        str(part["id"]): {"id": str(part["id"]), "name": part["name"], "cat": part["cat"]}
+        str(part["id"]): {
+            "id": str(part["id"]),
+            "name": part["name"],
+            "cat": part["cat"],
+            "drawing": bool(part.get("drawingId")),
+        }
         for part in _catalog_parts()
     }
     with _base_lock:
@@ -582,6 +591,12 @@ def _admin_part(part_id: str, base: dict[str, Any] | None, override: dict[str, A
     }
     if part_id in snap.artwork:
         item["artworkUrl"] = f"/api/catalog-artwork/{part_id}?thumb=true"
+    if override is not None or cat in snap.categories:
+        # Mirrors _decorate: the public catalog then skips built-in drawings for LDraw.
+        item["adminOverride"] = True
+    if base and base.get("drawing"):
+        # Original LDraw geometry, previewable even when the part is hidden or deleted.
+        item["drawingUrl"] = f"/api/admin/parts/{part_id}/drawing"
     return item
 
 
@@ -1766,6 +1781,20 @@ def rerender_part(part_id: str, actor: dict[str, Any] = Depends(require_admin_wr
         _audit(conn, actor["id"], "part.rerender", part_id, {"discardedArtwork": discarded > 0})
     _invalidate()
     return {"partId": part_id, "discardedArtwork": discarded > 0}
+
+
+@router.get("/parts/{part_id}/drawing")
+def part_drawing(part_id: str, actor: dict[str, Any] = Depends(require_admin)) -> Response:
+    """LDraw geometry for the admin preview, including hidden and deleted parts.
+
+    Unlike ``/api/drawings`` this ignores takedowns: admins need to see what they hide.
+    """
+    _check_part_id(part_id)
+    _require_known_part(part_id)
+    if _drawing is None:
+        raise HTTPException(status_code=503, detail="Drawing previews are not available")
+    # A returned Response bypasses the router's _no_store header, so set it here.
+    return Response(content=_drawing(part_id), media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/categories")
