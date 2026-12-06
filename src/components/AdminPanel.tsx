@@ -876,7 +876,7 @@ function PartEditor({
           className={btnSecondary}
         >
           {pending === `rerender:${part.id}` ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
-          Regenerate from LDraw
+          LDraw Regenerate
         </button>
         <input
           ref={fileRef}
@@ -925,7 +925,7 @@ function PartEditor({
           body={
             confirm === "delete"
               ? "The part will be removed from the catalog. Nothing is permanently erased, and you can restore it at any time."
-              : "The artwork is rebuilt from the LDraw source and replaces the current image."
+              : "Rebuilds the artwork from LDraw using the latest curve, contour and sub-part fixes, replacing the current image. Uses 0 AI credits. Parts already rendered with these fixes may look unchanged; source-specific defects can require a targeted repair."
           }
           actionLabel={confirm === "delete" ? "Delete part" : "Regenerate"}
           destructive={confirm === "delete"}
