@@ -221,12 +221,13 @@ function Toggle({ checked, onChange, label, disabled = false, compact = false }:
       disabled={disabled}
       aria-disabled={disabled || undefined}
       onClick={() => onChange(!checked)}
-      className="group flex w-full items-center justify-between gap-3 rounded-lg py-1.5 text-left text-[13px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-40"
+      className={cn("group flex w-full items-center gap-3 rounded-lg py-1.5 text-left text-[13px] text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:cursor-not-allowed disabled:opacity-40", compact ? "justify-start" : "justify-between")}
     >
       <span className={compact ? "text-[12px]" : undefined}>{label}</span>
       <span
         className={cn(
           "relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors",
+          compact && "-order-1",
           checked ? "bg-primary" : "bg-zinc-300 group-hover:bg-zinc-400/80",
         )}
       >
