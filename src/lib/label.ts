@@ -388,7 +388,6 @@ export function isThermalOutput(output: Output): boolean {
 }
 
 /**
-/**
  * BrickLink search for a part: number plus its singular type noun
  * ("3001 Brick"), restricted to the Parts tab (`#T=P`) so sets, minifigs and
  * books sharing the number don't crowd the results.
