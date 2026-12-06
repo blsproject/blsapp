@@ -63,6 +63,7 @@ import {
   processArtworkFile,
   removeCustomArt,
 } from "@/lib/custom-artwork";
+import AboutPage from "@/components/AboutPage";
 import { DonateDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
 import { signOut as endSession } from "@/lib/account";
 
@@ -447,6 +448,19 @@ export default function App() {
   const [showDonate, setShowDonate] = useState(false);
   const [showTextSize, setShowTextSize] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
+  const catalogAreaRef = useRef<HTMLDivElement>(null);
+  const aboutHeadingRef = useRef<HTMLHeadingElement>(null);
+  const openAbout = () => {
+    setShowMenu(false);
+    setMobileTab("catalog");
+    setShowAbout(true);
+    requestAnimationFrame(() => aboutHeadingRef.current?.focus());
+  };
+  const closeAbout = () => {
+    setShowAbout(false);
+    requestAnimationFrame(() => catalogAreaRef.current?.focus());
+  };
   const closeDonate = useCallback(() => setShowDonate(false), []);
   const closeTextSize = useCallback(() => setShowTextSize(false), []);
   // Uploaded artwork lives in a module-level library; bump to re-read it.
@@ -1509,10 +1523,10 @@ export default function App() {
               <a href={HOME_URL} aria-label="Home" title="Home" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <House className="h-[18px] w-[18px]" />
               </a>
-              <a href="/about" aria-label="About This Project" title="About This Project" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+              <button type="button" onClick={openAbout} aria-label="About This Project" title="About This Project" aria-controls="catalog-area" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <Info className="h-4 w-4" />
                 <span className="hidden lg:inline">About This Project</span>
-              </a>
+              </button>
               <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <SettingsIcon className="h-[18px] w-[18px]" />
               </button>
@@ -1525,7 +1539,7 @@ export default function App() {
                     <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} aria-hidden />
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
-                      <a role="menuitem" href="/about" className={MENU_ITEM}><Info className="h-4 w-4" /> About This Project</a>
+                      <button role="menuitem" type="button" onClick={openAbout} className={MENU_ITEM}><Info className="h-4 w-4" /> About This Project</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Accessibility Settings</button>
                     </div>
                   </>
@@ -1572,7 +1586,7 @@ export default function App() {
         <div className="px-4 pt-3 sm:px-6 lg:hidden">
           <Seg
             value={mobileTab}
-            onChange={setMobileTab}
+            onChange={(tab) => { setMobileTab(tab); if (tab === "catalog") setShowAbout(false); }}
             options={[
               { value: "catalog", label: "Parts Catalog" },
               { value: "labels", label: `Labels to Print${totalLabels ? ` (${totalLabels})` : ""}` },
@@ -1588,8 +1602,17 @@ export default function App() {
         )}
 
         <div className="flex">
-          <div className={cn("min-w-0 flex-1 px-4 sm:px-6", mobileTab !== "catalog" && "hidden lg:block")}>
-            {catalog}
+          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", mobileTab !== "catalog" && "hidden lg:block")}>
+            {showAbout && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
+                  <h2 ref={aboutHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">About This Project</h2>
+                  <button type="button" onClick={closeAbout} className={HEADER_BTN}>Back to Parts Catalog</button>
+                </div>
+                <AboutPage embedded />
+              </>
+            )}
+            <div hidden={showAbout}>{catalog}</div>
           </div>
           <div className={cn("w-full px-4 sm:px-6 lg:w-auto lg:px-0", mobileTab !== "labels" && "hidden lg:block")}>
             {sidePanel}

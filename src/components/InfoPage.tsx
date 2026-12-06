@@ -21,16 +21,27 @@ export function InfoPage({
   title,
   h1,
   children,
+  embedded = false,
 }: {
   title: string;
   h1: string;
   children: ReactNode;
+  embedded?: boolean;
 }) {
   useEffect(() => {
+    if (embedded) return;
     applyAccessScale(loadAccessScale());
     applyUiInk(loadUiInk());
     document.title = title;
-  }, [title]);
+  }, [title, embedded]);
+
+  if (embedded) {
+    return (
+      <article aria-label={h1} className="mx-auto w-full max-w-3xl pb-28 pt-6 lg:pb-10">
+        {children}
+      </article>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-white text-zinc-900">

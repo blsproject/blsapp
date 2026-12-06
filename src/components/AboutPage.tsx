@@ -10,13 +10,13 @@ import { SUPPORT_EMAIL } from "@/lib/support";
 const ABOUT_IMAGE = "/bls-animated-logo.gif";
 const JOE_IMAGE = "/bls-lego-joe-hq.jpg";
 
-export default function AboutPage() {
+export default function AboutPage({ embedded = false }: { embedded?: boolean }) {
   // Keep the story readable even if the artwork cannot be loaded.
   const [showArt, setShowArt] = useState(true);
   const [showJoe, setShowJoe] = useState(true);
 
   return (
-    <InfoPage title="About This Project — Brick Label Studio" h1="About This Project">
+    <InfoPage title="About This Project — Brick Label Studio" h1="About This Project" embedded={embedded}>
       <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-[minmax(0,1fr)_318px] lg:gap-6")}>
         <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
           <strong className="font-bold text-zinc-900">Brick Label Studio</strong> is a free, independent label generator built for LEGO® builders, collectors, and
