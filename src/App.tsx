@@ -349,8 +349,9 @@ function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: s
  * row's preview button). Status messages then use phrasing-only, non-interactive
  * markup, since <button>/<p> may not appear inside a <button>.
  */
-function LabelSvg({ r, settings, className, nested = false }: { r: Resolved; settings: Settings; className?: string; nested?: boolean }) {
+function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r: Resolved; settings: Settings; className?: string; nested?: boolean }) {
   const { partId, name, number } = r;
+  const settings = useMemo(() => savedSettings.barcodeOnly && !savedSettings.centerArtwork && STARTER_SET.includes(partId) ? { ...savedSettings, showDrawing: false } : savedSettings, [savedSettings, partId]);
   const { status, retry } = useDrawing(partId);
   const { len, height, prims } = useMemo(() => {
     const res = { partId, name, number };
@@ -669,7 +670,7 @@ export default function App() {
     if (queue.some((item) => !isCustomId(item.partId) && !PART_MAP.has(item.partId))) {
       throw new Error(account.member ? 'Wait for the full catalog to load before exporting these labels.' : 'Sign in to restore full-catalog parts before exporting these labels.');
     }
-    if (settings.showDrawing) await Promise.all([...new Set(queue.map((q) => q.partId))].map(ensureDrawing));
+    if (settings.showDrawing) await Promise.all([...new Set(queue.filter((q) => !(settings.barcodeOnly && !settings.centerArtwork && STARTER_SET.includes(q.partId))).map((q) => q.partId))].map(ensureDrawing));
   };
 
   const exportPdf = async () => {
@@ -1143,7 +1144,7 @@ export default function App() {
       <Field label="Additional Options">
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <div className="py-0.5">
-            <Toggle label="Artwork Only" checked={settings.centerArtwork ?? false} onChange={(v) => set("centerArtwork", v)} />
+            <Toggle label="Artwork Only" checked={settings.centerArtwork ?? false} onChange={(v) => setSettings((s) => ({ ...s, centerArtwork: v, ...(v ? { barcodeOnly: false } : {}) }))} />
             {settings.centerArtwork && (
               <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
                 {settings.showDrawing
@@ -1278,8 +1279,10 @@ export default function App() {
             )}
           </div>
           <div className="border-t border-zinc-200/70 py-0.5">
-            <Toggle label="Add Barcode" checked={(settings.showBarcode ?? false) && !settings.centerArtwork} disabled={settings.centerArtwork ?? false} onChange={(v) => set("showBarcode", v)} />
-            {settings.showBarcode && !settings.centerArtwork && (
+            <Toggle label="Add Barcode" checked={(settings.showBarcode || settings.barcodeOnly || false) && !settings.centerArtwork} disabled={(settings.centerArtwork || settings.barcodeOnly) ?? false} onChange={(v) => set("showBarcode", v)} />
+            <Toggle label="Barcode Only" checked={settings.barcodeOnly ?? false} onChange={(v) => setSettings((s) => ({ ...s, barcodeOnly: v, ...(v ? { centerArtwork: false } : {}) }))} />
+            {settings.barcodeOnly && <p className="pb-2 text-[11px] leading-relaxed text-zinc-500">Starter parts only: small part text and number above a barcode, without artwork or QR codes. Other parts keep their regular layout.</p>}
+            {(settings.showBarcode || settings.barcodeOnly) && !settings.centerArtwork && (
               <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
                 Code 128 encodes the part number at the bottom of starter catalog labels. Use longer labels and 18 mm tape or wider for reliable scanning; test-scan an actual-size print. Other catalog parts and uploaded artwork are unchanged.
               </p>

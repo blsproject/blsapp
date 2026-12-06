@@ -50,13 +50,22 @@ test('barcode reserves bottom band, excludes nonstarter/brand and respects Artwo
 });
 
 
-test('compact barcode band preserves most label height for content', () => {
-  for (const tape of [6, 12, 24, 36] as const) {
-    const s = { ...DEFAULT_SETTINGS, tape, showBarcode: true, showDrawing: false };
-    const bars = black(labelPrims(part, s, 42));
-    const ys = bars.flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []);
-    const height = Math.max(...ys) - Math.min(...ys);
-    assert.ok(height <= tape * 0.20 + 1e-9);
-    assert.ok(height <= 6);
-  }
+test('restored barcode band uses 34% of printable inner height', () => {
+  const ps = labelPrims(part, { ...DEFAULT_SETTINGS, showBarcode: true, showDrawing: false }, 42);
+  const ys = black(ps).flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []);
+  // 12 mm tape has 9 mm printable band, less 7% padding on each side.
+  assert.ok(Math.abs(Math.max(...ys) - Math.min(...ys) - 9 * 0.86 * 0.34) < 1e-9);
+});
+
+test('Barcode Only centers small text above barcode with no artwork or QR', () => {
+  const s = { ...DEFAULT_SETTINGS, barcodeOnly: true, showQr: true, showNumber: false, showName: false };
+  const ps = labelPrims(part, s, 42);
+  const texts = ps.filter(p => p.t === 'text');
+  assert.deepEqual(texts.map(p => p.text), ['Brick', '3001']);
+  assert.ok(texts.every(p => p.size <= 2.4));
+  const ys = black(ps).flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []);
+  assert.ok(texts.every(p => p.y < Math.min(...ys)));
+  assert.deepEqual(ps, labelPrims(part, { ...s, showDrawing: false, showQr: false }, 42));
+  const other = { ...part, partId: 'nonstarter' };
+  assert.deepEqual(labelPrims(other, s, 42), labelPrims(other, { ...s, barcodeOnly: false }, 42));
 });

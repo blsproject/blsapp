@@ -308,6 +308,8 @@ export interface Settings {
   showQr: boolean;
   /** Bottom Code 128 barcode for starter catalog parts. */
   showBarcode?: boolean;
+  /** Starter labels: small centered text above a large barcode, no artwork/QR. */
+  barcodeOnly?: boolean;
   qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
   elementSizes: ElementSizes;
@@ -360,6 +362,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pluralType: false,
   showQr: false,
   showBarcode: false,
+  barcodeOnly: false,
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
@@ -821,7 +824,7 @@ function drawingWidth(s: Settings, ih: number, length: number, padX: number) {
 
 const BARCODE_PARTS = new Set(STARTER_SET);
 function labelBarcode(r: Resolved, s: Settings): string {
-  return s.showBarcode && !s.centerArtwork && BARCODE_PARTS.has(r.partId) ? barcodeBits(r.number) : "";
+  return (s.showBarcode || s.barcodeOnly) && !s.centerArtwork && BARCODE_PARTS.has(r.partId) ? barcodeBits(r.number) : "";
 }
 
 /** Pure black vector bars with ten-module quiet zones on both sides. */
@@ -848,6 +851,9 @@ export function labelLength(r: Resolved, s: Settings): number {
   }
   if (s.lengthMode === "fixed") return s.length;
   const g = geom(s);
+  if (s.barcodeOnly && labelBarcode(r, s)) {
+    return clamp(Math.ceil(g.padX * 2 + (barcodeBits(r.number).length + 20) * 0.33), 14, 160);
+  }
   if (s.centerArtwork) {
     // Artwork Only ignores saved text and QR settings without changing them.
     const art = s.showDrawing ? drawingWidth(s, g.ih, Infinity, g.padX) : 0;
@@ -895,9 +901,26 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     return !dx && !dy ? prims : prims.map((p) => shiftPrim(p, dx, dy));
   }
   const bits = labelBarcode(r, s);
+  if (bits && s.barcodeOnly) {
+    const available = length - 2 * g.padX;
+    const headerHeight = g.ih * 0.34;
+    const gap = g.ih * 0.06;
+    const ink = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
+    const name = r.name.trim();
+    const size = Math.min(2.4, headerHeight * 0.38);
+    const lines = [name, r.number].filter(Boolean);
+    lines.forEach((text, i) => {
+      const fitted = ellipsize(text, available, size, false);
+      const width = textWidth(fitted, size, false);
+      prims.push({ t: "text", x: (length - width) / 2, y: top + size * 0.8 + i * headerHeight / 2, size, bold: false, text: fitted, gray: 0, ...(ink ? { rgb: ink } : {}) });
+    });
+    const width = Math.min(available, (bits.length + 20) * 0.33);
+    prims.push(...barcodePrims(bits, (length - width) / 2, top + headerHeight + gap, width, g.ih - headerHeight - gap));
+    return !dx && !dy ? prims : prims.map((p) => shiftPrim(p, dx, dy));
+  }
   const fullInnerHeight = g.ih;
-  const barcodeHeight = bits ? Math.min(6, fullInnerHeight * 0.20) : 0;
-  const barcodeGap = bits ? Math.min(0.5, fullInnerHeight * 0.04) : 0;
+  const barcodeHeight = bits ? Math.min(10, fullInnerHeight * 0.34) : 0;
+  const barcodeGap = bits ? Math.min(0.8, fullInnerHeight * 0.08) : 0;
   if (bits) {
     // Reserve a separate bottom band; artwork, text and QR never overlap it.
     g.ih -= barcodeHeight + barcodeGap;
@@ -944,7 +967,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     let base = top + g.ih / 2 - blockExtent(rows) / 2 + rowSize(rows[0]) * 0.72;
     rows.forEach((row, i) => {
       if (i) base += rowAdvance(rowSize(rows[i - 1]), rowSize(row));
-      let x = textX;
+      let x = textX + (bits ? Math.max(0, (tw - rowWidth(row)) / 2) : 0);
       row.forEach((sg, j) => {
         if (j) x += sg.size * ROW_GAP;
         prims.push({ t: "text", x, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray, ...(textRgb ? { rgb: textRgb } : {}) });
