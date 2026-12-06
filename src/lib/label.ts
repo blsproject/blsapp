@@ -316,7 +316,9 @@ export interface Settings {
   barcodeShowNumber?: boolean;
   /** Barcode Only: caption above or below the bars (default above). */
   barcodeTextPlacement?: "above" | "below";
-  /** Barcode Only: caption size, matching the label element size presets (default medium). */
+  /** Barcode Only: continuous caption scale from 0.5× to 2.5×. */
+  barcodeTextScale?: number;
+  /** Legacy Barcode Only caption size preset. */
   barcodeTextSize?: ElementSize;
   qrPlacement: "left" | "center" | "right";
   /** Small / Medium / Large per label element; always shrunk to fit the label. */
@@ -374,7 +376,6 @@ export const DEFAULT_SETTINGS: Settings = {
   barcodeShowTitle: true,
   barcodeShowNumber: true,
   barcodeTextPlacement: "above",
-  barcodeTextSize: "medium",
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",
@@ -387,6 +388,7 @@ export function isThermalOutput(output: Output): boolean {
 }
 
 /**
+/**
  * BrickLink search for a part: number plus its singular type noun
  * ("3001 Brick"), restricted to the Parts tab (`#T=P`) so sets, minifigs and
  * books sharing the number don't crowd the results.
@@ -395,6 +397,14 @@ export function bricklinkSearchUrl(partNumber: string, partName = ""): string {
   const noun = partName ? typeNoun(splitPartName(partName).name) : "";
   const q = [partNumber.trim(), noun].filter(Boolean).join(" ");
   return `https://www.bricklink.com/v2/search.page?q=${encodeURIComponent(q)}#T=P`;
+}
+
+/** Barcode Only caption multiplier, honoring legacy preset-only settings. */
+export function barcodeTextScale(s: Settings): number {
+  if (typeof s.barcodeTextScale === "number" && Number.isFinite(s.barcodeTextScale)) {
+    return clamp(s.barcodeTextScale, 0.5, 2.5);
+  }
+  return ({ small: 0.8, medium: 1, large: 1.25 } as const)[s.barcodeTextSize ?? "medium"];
 }
 
 // Encode locally. No remote image service, tracking request or network dependency.
@@ -940,25 +950,24 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     const available = length - 2 * g.padX;
     const ink = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
     const baseSize = Math.min(2.4, g.ih * 0.34 * 0.38);
-    const sizeFactor = ({ small: 0.8, medium: 1, large: 1.25 } as const)[s.barcodeTextSize ?? "medium"];
     const maxCaptionSize = g.ih * 0.34;
-    let size = Math.min(maxCaptionSize, baseSize * sizeFactor);
+    let fittedSize = Math.min(maxCaptionSize, baseSize * barcodeTextScale(s));
     // Keep the complete number visible even on very short labels; title fitting
     // and ellipsis are then evaluated at this final size.
     if (s.barcodeShowNumber ?? true) {
       const number = r.number;
-      if (number) size = Math.min(size, available / textWidth(number, 1, false));
+      if (number) fittedSize = Math.min(fittedSize, available / textWidth(number, 1, false));
     }
-    const caption = barcodeCaption(r, s, available, size);
+    const caption = barcodeCaption(r, s, available, fittedSize);
     // A hidden caption gives the bars the full inner height.
     const headerHeight = caption ? g.ih * 0.34 : 0;
     const gap = caption ? g.ih * 0.06 : 0;
     const below = s.barcodeTextPlacement === "below";
-    const captionTop = below ? top + g.ih - size : top;
+    const captionTop = below ? top + g.ih - fittedSize : top;
     const barsTop = below ? top : top + headerHeight + gap;
     if (caption) {
-      const width = textWidth(caption, size, false);
-      prims.push({ t: "text", x: (length - width) / 2, y: captionTop + size * 0.8, size, bold: false, text: caption, gray: 0, ...(ink ? { rgb: ink } : {}) });
+      const width = textWidth(caption, fittedSize, false);
+      prims.push({ t: "text", x: (length - width) / 2, y: captionTop + fittedSize * 0.8, size: fittedSize, bold: false, text: caption, gray: 0, ...(ink ? { rgb: ink } : {}) });
     }
     const width = Math.min(available, (bits.length + 20) * 0.33);
     prims.push(...barcodePrims(bits, (length - width) / 2, barsTop, width, g.ih - headerHeight - gap));

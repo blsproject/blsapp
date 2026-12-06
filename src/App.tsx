@@ -44,6 +44,7 @@ import {
   type ElementSize,
   type ElementSizes,
   elementSizesOf,
+  barcodeTextScale,
 } from "@/lib/label";
 import { pagesToPdf } from "@/lib/pdf";
 import { pagesToLbx } from "@/lib/lbx";
@@ -1296,7 +1297,10 @@ export default function App() {
                       <Seg ariaLabel="Barcode Text Placement" value={settings.barcodeTextPlacement ?? "above"} onChange={(v) => set("barcodeTextPlacement", v)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} options={[{ value: "above", label: "Above Barcode" }, { value: "below", label: "Below Barcode" }]} />
                     </Field>
                     <Field label="Text Size">
-                      <Seg<ElementSize> ariaLabel="Barcode Text Size" className="w-[104px]" value={settings.barcodeTextSize ?? "medium"} onChange={(v) => set("barcodeTextSize", v)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} options={SIZE_OPTIONS} />
+                      <div className="flex items-center gap-3">
+                        <input type="range" min={50} max={250} step={5} value={Math.round(barcodeTextScale(settings) * 100)} onChange={(e) => set("barcodeTextScale", Number(e.target.value) / 100)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} aria-label="Barcode Text Size" aria-valuetext={`${Math.round(barcodeTextScale(settings) * 100)}%`} className="min-w-0 flex-1 accent-primary disabled:opacity-40" />
+                        <span className="w-12 text-right text-xs tabular-nums text-zinc-600" aria-hidden="true">{Math.round(barcodeTextScale(settings) * 100)}%</span>
+                      </div>
                     </Field>
                     <p className="text-[11px] leading-relaxed text-zinc-500">Starter parts only. Part name and number share one line; artwork and QR codes are omitted. Standard label controls are disabled until Barcode Only is off.</p>
                   </div>

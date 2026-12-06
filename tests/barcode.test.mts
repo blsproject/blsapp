@@ -1,4 +1,5 @@
 import test from 'node:test';
+
 test('Barcode Only caption size presets scale monotonically and default to medium', () => {
   const medium = captions(labelPrims(part, bo(), 42))[0];
   const implicit = captions(labelPrims(part, { ...bo(), barcodeTextSize: undefined }, 42))[0];
@@ -8,6 +9,27 @@ test('Barcode Only caption size presets scale monotonically and default to mediu
   assert.ok(small.size < medium.size);
   assert.ok(large.size > medium.size);
 });
+
+test('Barcode Only scale helper interpolates continuously and preserves legacy presets', () => {
+  assert.equal(barcodeTextScale(bo()), 1);
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: 0.5 })), 0.5);
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: 1.5 })), 1.5);
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: 2.5 })), 2.5);
+  assert.equal(barcodeTextScale(bo({ barcodeTextSize: 'small' })), 0.8);
+  assert.equal(barcodeTextScale(bo({ barcodeTextSize: 'large' })), 1.25);
+  const legacyLarge = captions(labelPrims(part, bo({ barcodeTextSize: 'large' }), 42))[0];
+  const maxScale = captions(labelPrims(part, bo({ barcodeTextScale: 2.5 }), 42))[0];
+  assert.ok(maxScale.size > legacyLarge.size);
+});
+
+test('Barcode Only scale helper clamps finite values and falls back for invalid values', () => {
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: -5 })), 0.5);
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: 9 })), 2.5);
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: Number.NaN, barcodeTextSize: 'large' })), 1.25);
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: Number.POSITIVE_INFINITY, barcodeTextSize: 'small' })), 0.8);
+  assert.equal(barcodeTextScale(bo({ barcodeTextScale: undefined, barcodeTextSize: undefined })), 1);
+});
+
 
 test('Barcode Only size presets stay contained and separated from bars above and below', () => {
   for (const size of ['small', 'medium', 'large'] as const) {
@@ -25,6 +47,19 @@ test('Barcode Only size presets stay contained and separated from bars above and
       assert.ok(capBottom <= barTop || capTop >= barBottom, `${size} caption overlaps bars in ${placement}`);
     }
   }
+  for (const placement of ['above', 'below'] as const) {
+    const ps = labelPrims(part, bo({ barcodeTextScale: 2.5, barcodeTextPlacement: placement }), 42);
+    const [caption] = captions(ps);
+    const [barTop, barBottom] = barSpan(ps);
+    const capTop = caption.y - caption.size * 0.8;
+    const capBottom = caption.y + caption.size * 0.2;
+    const frames = ps.filter(p => p.t === 'path' && p.fill === null);
+    const inner = frames.at(-1);
+    const lo = inner ? Math.min(...inner.pts.map(([, y]) => y)) : 0;
+    const hi = inner ? Math.max(...inner.pts.map(([, y]) => y)) : 12;
+    assert.ok(capTop >= lo && capBottom <= hi, `maximum-scale caption outside frame in ${placement}`);
+    assert.ok(capBottom <= barTop || capTop >= barBottom, `maximum-scale caption overlaps bars in ${placement}`);
+  }
 });
 
 test('Barcode Only shrinks text to preserve a long number within label width', () => {
@@ -38,7 +73,7 @@ test('Barcode Only shrinks text to preserve a long number within label width', (
 
 import assert from 'node:assert/strict';
 import { barcodeBits } from '../src/lib/barcode.ts';
-import { DEFAULT_SETTINGS, barcodePrims, labelPrims, labelLength, buildPages, textWidth, BRAND_LABEL, type Prim, type Settings } from '../src/lib/label.ts';
+import { DEFAULT_SETTINGS, barcodePrims, labelPrims, labelLength, buildPages, textWidth, BRAND_LABEL, barcodeTextScale, type Prim, type Settings } from '../src/lib/label.ts';
 import { STARTER_SET, PART_MAP } from '../src/lib/artwork-catalog.ts';
 import { pagesToPdf } from '../src/lib/pdf.ts';
 
