@@ -1,6 +1,6 @@
 import qrcode from "qrcode-generator";
 import { bbox, type V2 } from "./geometry";
-import { PART_MAP, STARTER_SET, getDrawing } from "./artwork-catalog";
+import { PART_MAP, getDrawing } from "./artwork-catalog";
 import { barcodeBits } from "./barcode";
 import { getCustomArt, isCustomId } from "./custom-artwork";
 import { pluralizeType, typeNoun } from "./plural";
@@ -306,9 +306,9 @@ export interface Settings {
   /** Show the part type in its plural form ("Plate" -> "Plates"). */
   pluralType: boolean;
   showQr: boolean;
-  /** Bottom Code 128 barcode for starter catalog parts. */
+  /** Bottom Code 128 barcode for catalog parts. */
   showBarcode?: boolean;
-  /** Starter labels: small centered text above a large barcode, no artwork/QR. */
+  /** Catalog labels: centered caption and a large barcode, no artwork/QR. */
   barcodeOnly?: boolean;
   /** Barcode Only: include the part name in the caption (default true). */
   barcodeShowTitle?: boolean;
@@ -843,10 +843,9 @@ function drawingWidth(s: Settings, ih: number, length: number, padX: number) {
   return Number.isFinite(length) ? Math.min(ih * d.w, (length - padX * 2) * d.cap) : ih * d.w;
 }
 
-const BARCODE_PARTS = new Set(STARTER_SET);
-/** Barcode is gated by Add Barcode alone; Barcode Only is a layout mode on top of it. */
-function labelBarcode(r: Resolved, s: Settings): string {
-  return s.showBarcode && !s.centerArtwork && BARCODE_PARTS.has(r.partId) ? barcodeBits(r.number) : "";
+/** Catalog parts share barcode eligibility across rendering, preview and export. */
+export function labelBarcode(r: Resolved, s: Settings): string {
+  return s.showBarcode && !s.centerArtwork && !isCustomId(r.partId) && !isBrandId(r.partId) ? barcodeBits(r.number) : "";
 }
 
 const CAPTION_SEP = " · ";

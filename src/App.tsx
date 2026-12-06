@@ -36,6 +36,7 @@ import {
   buildPages,
   drawingPrims,
   labelPrims,
+  labelBarcode,
   resolve,
   type QueueItem,
   type Resolved,
@@ -352,7 +353,7 @@ function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: s
  */
 function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r: Resolved; settings: Settings; className?: string; nested?: boolean }) {
   const { partId, name, number } = r;
-  const settings = useMemo(() => savedSettings.showBarcode && savedSettings.barcodeOnly && !savedSettings.centerArtwork && STARTER_SET.includes(partId) ? { ...savedSettings, showDrawing: false } : savedSettings, [savedSettings, partId]);
+  const settings = useMemo(() => savedSettings.barcodeOnly && labelBarcode({ partId, name, number }, savedSettings) ? { ...savedSettings, showDrawing: false } : savedSettings, [savedSettings, partId, name, number]);
   const { status, retry } = useDrawing(partId);
   const { len, height, prims } = useMemo(() => {
     const res = { partId, name, number };
@@ -672,7 +673,7 @@ export default function App() {
     if (queue.some((item) => !isCustomId(item.partId) && !PART_MAP.has(item.partId))) {
       throw new Error(account.member ? 'Wait for the full catalog to load before exporting these labels.' : 'Sign in to restore full-catalog parts before exporting these labels.');
     }
-    if (settings.showDrawing) await Promise.all([...new Set(queue.filter((q) => !(barcodeOnlyActive && STARTER_SET.includes(q.partId))).map((q) => q.partId))].map(ensureDrawing));
+    if (settings.showDrawing) await Promise.all([...new Set(queue.filter((q) => !(barcodeOnlyActive && labelBarcode(resolve(q), settings))).map((q) => q.partId))].map(ensureDrawing));
   };
 
   const exportPdf = async () => {
@@ -1302,10 +1303,10 @@ export default function App() {
                         <span className="w-12 text-right text-xs tabular-nums text-zinc-600" aria-hidden="true">{Math.round(barcodeTextScale(settings) * 100)}%</span>
                       </div>
                     </Field>
-                    <p className="text-[11px] leading-relaxed text-zinc-500">Starter parts only. Part name and number share one line; artwork and QR codes are omitted. Standard label controls are disabled until Barcode Only is off.</p>
+                    <p className="text-[11px] leading-relaxed text-zinc-500">Part name and number share one line; artwork and QR codes are omitted. Standard label controls are disabled until Barcode Only is off.</p>
                   </div>
                 )}
-                <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">Code 128 encodes the starter part number. Use longer labels and 18 mm tape or wider; test-scan an actual-size print. Other catalog parts and uploaded artwork are unchanged.</p>
+                <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">Code 128 encodes each catalog part number, including letters and suffixes. Use longer labels and 18 mm tape or wider; test-scan an actual-size print. Uploaded artwork is unchanged.</p>
               </div>
             )}
           </div>

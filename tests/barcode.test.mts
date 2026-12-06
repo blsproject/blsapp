@@ -73,7 +73,7 @@ test('Barcode Only shrinks text to preserve a long number within label width', (
 
 import assert from 'node:assert/strict';
 import { barcodeBits } from '../src/lib/barcode.ts';
-import { DEFAULT_SETTINGS, barcodePrims, labelPrims, labelLength, buildPages, textWidth, BRAND_LABEL, barcodeTextScale, type Prim, type Settings } from '../src/lib/label.ts';
+import { DEFAULT_SETTINGS, barcodePrims, labelPrims, labelLength, buildPages, textWidth, BRAND_LABEL, barcodeTextScale, type Prim, type Resolved, type Settings } from '../src/lib/label.ts';
 import { STARTER_SET, PART_MAP } from '../src/lib/artwork-catalog.ts';
 import { pagesToPdf } from '../src/lib/pdf.ts';
 
@@ -111,7 +111,10 @@ test('barcode reserves bottom band, excludes nonstarter/brand and respects Artwo
   assert.ok(bars.length > 10);
   const barTop = Math.min(...bars.flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []));
   for (const p of ps) if (p.t === 'text') assert.ok(p.y < barTop);
-  for (const r of [{ ...part, partId: 'not-starter' }, BRAND_LABEL]) {
+  const nonstarter = { partId: 'not-starter', name: 'Brick', number: '973pb1234' };
+  assert.ok(black(labelPrims(nonstarter, s, 42)).length > 10);
+  assert.notDeepEqual(labelPrims(nonstarter, s, 42), labelPrims(nonstarter, { ...s, showBarcode: false }, 42));
+  for (const r of [BRAND_LABEL, { ...part, partId: 'custom-logo', name: 'Logo' }]) {
     assert.deepEqual(labelPrims(r, s, 42), labelPrims(r, { ...s, showBarcode: false }, 42));
   }
   assert.deepEqual(labelPrims(part, { ...s, centerArtwork: true }, 42), labelPrims(part, { ...s, centerArtwork: true, showBarcode: false }, 42));
@@ -138,7 +141,7 @@ test('Barcode Only centers small text above barcode with no artwork or QR', () =
   const ys = black(ps).flatMap(p => p.t === 'path' ? p.pts.map(([, y]) => y) : []);
   assert.ok(texts.every(p => p.y < Math.min(...ys)));
   assert.deepEqual(ps, labelPrims(part, { ...s, showDrawing: false, showQr: false }, 42));
-  const other = { ...part, partId: 'nonstarter' };
+  const other = { ...part, partId: 'custom-logo', name: 'Logo' };
   assert.deepEqual(labelPrims(other, s, 42), labelPrims(other, { ...s, barcodeOnly: false }, 42));
 });
 
@@ -234,4 +237,70 @@ test('Barcode Only is suppressed when Add Barcode is off, even with barcodeOnly 
 test('Barcode Only auto length follows the bars when Add Barcode and Barcode Only are both on', () => {
   const length = labelLength(part, bo({ lengthMode: 'auto' }));
   assert.ok(length >= (barcodeBits(part.number).length + 20) * 0.33);
+});
+
+const extendedIds = ['973pb1234', '3001a', '123-4'] as const;
+const extended = (partId: string, number = partId): Resolved => ({ partId, name: 'Brick', number });
+/** Rebuilds the module string from black bar x-positions; index 0 is the left edge of the quiet zone. */
+const modulesOf = (ps: Prim[], x0: number, m: number, n: number) => {
+  const out = new Array<string>(n).fill('0');
+  for (const p of black(ps)) {
+    if (p.t !== 'path') continue;
+    const xs = p.pts.map(([x]) => x);
+    const from = Math.round((Math.min(...xs) - x0) / m);
+    const to = Math.round((Math.max(...xs) - x0) / m);
+    for (let i = from; i < to; i++) out[i] = '1';
+  }
+  return out.join('');
+};
+
+test('extended catalog IDs get exact Code 128 bars in the regular layout', () => {
+  for (const id of extendedIds) {
+    const bits = barcodeBits(id);
+    const n = bits.length + 20;
+    const width = n * 0.33;
+    const ps = labelPrims(extended(id), { ...DEFAULT_SETTINGS, showBarcode: true, showDrawing: false }, 80);
+    const x0 = (80 - width) / 2;
+    assert.equal(modulesOf(ps, x0, 0.33, n), '0'.repeat(10) + bits + '0'.repeat(10), id);
+    const [top, bottom] = barSpan(ps);
+    assert.deepEqual(black(ps), black(barcodePrims(bits, x0, top, width, bottom - top)), id);
+  }
+});
+
+test('extended catalog IDs in Barcode Only show exact bars and a caption, with no artwork or QR', () => {
+  for (const id of extendedIds) {
+    const bits = barcodeBits(id);
+    const n = bits.length + 20;
+    const width = n * 0.33;
+    const s = bo({ showQr: true, showDrawing: true });
+    const ps = labelPrims(extended(id), s, 80);
+    const x0 = (80 - width) / 2;
+    assert.equal(modulesOf(ps, x0, 0.33, n), '0'.repeat(10) + bits + '0'.repeat(10), id);
+    const [top, bottom] = barSpan(ps);
+    assert.deepEqual(black(ps), black(barcodePrims(bits, x0, top, width, bottom - top)), id);
+    assert.deepEqual(captions(ps).map(p => p.text), [`Brick · ${id}`], id);
+    assert.ok(ps.every(p => p.t === 'text' || p.fill === 0 || p.fill === 1), id);
+    assert.deepEqual(ps, labelPrims(extended(id), bo(), 80), id);
+  }
+});
+
+test('auto length in Barcode Only reserves the full encoded extended number', () => {
+  for (const id of extendedIds) {
+    const r = extended(id);
+    const s = bo({ lengthMode: 'auto' });
+    const len = labelLength(r, s);
+    assert.ok(len >= (barcodeBits(id).length + 20) * 0.33, id);
+    for (const p of black(labelPrims(r, s, len))) {
+      if (p.t === 'path') for (const [x] of p.pts) assert.ok(x >= 0 && x <= len, id);
+    }
+  }
+  assert.ok(labelLength(extended('973pb1234'), bo({ lengthMode: 'auto' })) > labelLength(part, bo({ lengthMode: 'auto' })));
+});
+
+test('nonstarter IDs print through buildPages with name and number overrides', () => {
+  const s = bo({ brandLabel: false });
+  const [page] = buildPages([{ uid: 'x', partId: '973pb1234', qty: 1, name: 'Plate', number: '973pb1234' }], s);
+  assert.deepEqual(captions(page.prims).map(p => p.text), ['Plate · 973pb1234']);
+  assert.ok(black(page.prims).length > 10);
+  assert.ok(pagesToPdf([page]).size > 500);
 });
