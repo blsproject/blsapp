@@ -1396,7 +1396,7 @@ export default function App() {
         </div>
       </Field>
       </div>
-      <div className="pt-4">
+      <div>
         <BackupControls settings={settings} queue={queue} member={!!account.member} onRestore={(backup) => {
           const ids = restoreCustomArtwork(backup.artwork);
           applySaved(backup.settings, backup.queue.map((item) => ({ ...item, partId: ids.get(item.partId) ?? item.partId })));

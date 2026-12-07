@@ -48,7 +48,7 @@ export function BackupControls({ settings, queue, member, onRestore }: {
   };
   return (
     <div role="group" aria-label="Label backup" className="mb-3">
-      <h2 className="mb-2 text-[12px] font-medium text-zinc-500">Download Backup</h2>
+      <h2 className="mb-2 text-[12px] font-medium text-zinc-500">Tools</h2>
       <div className="flex flex-wrap justify-center gap-2">
         <button type="button" onClick={download} disabled={reading} className={buttonClass}><Download aria-hidden className="h-3.5 w-3.5" />Download Backup</button>
         <button type="button" onClick={() => input.current?.click()} disabled={reading} className={buttonClass}><Upload aria-hidden className="h-3.5 w-3.5" />{reading ? "Reading Backup…" : "Import Backup"}</button>
