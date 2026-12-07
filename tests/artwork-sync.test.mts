@@ -31,6 +31,8 @@ function reset(local: CustomArt[] = [], marker: Record<string, string[]> = {}) {
   quotaAfter = Infinity;
   for (const a of lib.listCustomArt()) lib.removeCustomArt(a.id);
   for (const a of local) lib.addCustomArt(a);
+  // A real device that ever held art keeps the key (`[]` once emptied); only clearing storage removes it.
+  store.set(lib.CUSTOM_ART_KEY, JSON.stringify(lib.listCustomArt()));
   store.set(ARTWORK_SYNC_KEY, JSON.stringify(marker));
 }
 
@@ -46,7 +48,8 @@ class FakeApi implements ArtworkApi {
   calls: string[] = [];
   failUpload: number | null = null;
   failRemove = false;
-
+  onList: (() => void) | null = null;
+  onFile: (() => void) | null = null;
   seed(id: string, svg = false) {
     this.items.push({ id, name: `Remote ${id}`, fileName: `${id}.svg`, w: 4, h: 3, svg, bytes: 300 });
     this.files.set(`${id}/print`, JPEG);
@@ -55,6 +58,7 @@ class FakeApi implements ArtworkApi {
   used() { return this.items.reduce((n, i) => n + i.bytes, 0); }
   async list() {
     this.calls.push('list');
+    this.onList?.();
     return { enabled: this.enabled, maxPieces: this.maxPieces, maxBytes: this.maxBytes, usedBytes: this.used(), items: [...this.items] };
   }
   async upload(body: import('../src/lib/artwork-sync.ts').UploadBody) {
@@ -70,6 +74,7 @@ class FakeApi implements ArtworkApi {
   }
   async file(id: string, kind: 'print' | 'svg') {
     this.calls.push(`file ${id} ${kind}`);
+    this.onFile?.();
     const f = this.files.get(`${id}/${kind}`);
     if (!f) throw new SyncHttpError('missing', 404);
     return f;
@@ -118,6 +123,70 @@ test('removal on this device removes it from the account; removal elsewhere remo
   assert.deepEqual(first.removed, ['custom-here1']);
   assert.deepEqual(ids(), []);
   assert.deepEqual(marker().u1, []);
+});
+
+test('cleared storage with a leftover marker downloads instead of deleting the account art', async () => {
+  reset([], { u1: ['custom-cl001', 'custom-cl002'] });
+  store.delete(lib.CUSTOM_ART_KEY); // Reset to Default / "clear site data" removes the key entirely
+  const api = new FakeApi();
+  api.seed('custom-cl001');
+  api.seed('custom-cl002', true);
+  const result = await runArtworkSync('u1', api);
+  assert.equal(api.calls.filter((c) => c.startsWith('remove')).length, 0, 'nothing deleted from the account');
+  assert.deepEqual(api.items.map((i) => i.id).sort(), ['custom-cl001', 'custom-cl002']);
+  assert.deepEqual(ids(), ['custom-cl001', 'custom-cl002'], 'account art comes back to the device');
+  assert.deepEqual(marker().u1.sort(), ['custom-cl001', 'custom-cl002']);
+  assert.equal(result.reason, undefined);
+});
+
+test('deleting every piece on purpose still removes them from the account', async () => {
+  reset([art('custom-dl001'), art('custom-dl002')], { u1: ['custom-dl001', 'custom-dl002'] });
+  const api = new FakeApi();
+  api.seed('custom-dl001');
+  api.seed('custom-dl002');
+  lib.removeCustomArt('custom-dl001');
+  lib.removeCustomArt('custom-dl002');
+  assert.equal(store.get(lib.CUSTOM_ART_KEY), '[]', 'an emptied library keeps its key');
+  await runArtworkSync('u1', api);
+  assert.deepEqual(api.calls.filter((c) => c.startsWith('remove')).sort(), ['remove custom-dl001', 'remove custom-dl002']);
+  assert.deepEqual(api.items, []);
+  assert.deepEqual(marker().u1, []);
+});
+
+test('a halt during the account list stops the sync before it touches anything', async () => {
+  reset([art('custom-ht001')], { u1: ['custom-ht002'] });
+  const before = store.get(ARTWORK_SYNC_KEY);
+  const api = new FakeApi();
+  api.seed('custom-ht003');
+  api.onList = () => sync.haltArtworkSync();
+  try {
+    await assert.rejects(runArtworkSync('u1', api), sync.SyncHalted);
+    assert.deepEqual(api.calls, ['list'], 'no uploads, removals or file fetches');
+    assert.equal(store.get(ARTWORK_SYNC_KEY), before, 'marker untouched');
+    assert.deepEqual(ids(), ['custom-ht001'], 'library untouched');
+    api.onList = null;
+    await assert.rejects(queueArtworkSync('u1', api), sync.SyncHalted, 'no new runs after a halt');
+    assert.deepEqual(api.calls, ['list']);
+  } finally {
+    sync.resumeArtworkSync();
+  }
+});
+
+test('a halt while downloading saves no artwork and keeps the marker', async () => {
+  reset([], { u1: [] });
+  const before = store.get(ARTWORK_SYNC_KEY);
+  const api = new FakeApi();
+  api.seed('custom-hd001');
+  api.seed('custom-hd002');
+  api.onFile = () => sync.haltArtworkSync();
+  try {
+    await assert.rejects(runArtworkSync('u1', api), sync.SyncHalted);
+    assert.deepEqual(ids(), []);
+    assert.equal(store.get(ARTWORK_SYNC_KEY), before);
+    assert.equal(api.calls.filter((c) => c.startsWith('file')).length, 1, 'stops at the first fetch');
+  } finally {
+    sync.resumeArtworkSync();
+  }
 });
 
 test('a failed account removal stays in the base and is retried', async () => {

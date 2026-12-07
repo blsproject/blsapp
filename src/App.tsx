@@ -68,7 +68,7 @@ import {
   removeCustomArt,
   restoreCustomArtwork,
 } from "@/lib/custom-artwork";
-import { artworkSyncText, queueArtworkSync, type SyncResult } from "@/lib/artwork-sync";
+import { artworkSyncText, haltArtworkSync, queueArtworkSync, SyncHalted, type SyncResult } from "@/lib/artwork-sync";
 import { BackupControls } from "@/components/BackupControls";
 import AboutPage from "@/components/AboutPage";
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
@@ -504,7 +504,9 @@ export default function App() {
         setQueue((q) => q.filter((i) => !gone.has(i.partId)));
       }
       setArtSync(result);
-    }).catch(() => setArtSync("error"));
+    }).catch((error) => {
+      if (!(error instanceof SyncHalted)) setArtSync("error"); // a reset is reloading the page
+    });
   }, [memberId]);
   useEffect(() => {
     // Sign-out reloads the page, so artSync starts at null for every member.
@@ -616,6 +618,7 @@ export default function App() {
   /** Start over as a first-time visitor: sign out, clear stored data and reload. */
   const resetEverything = async () => {
     if (!window.confirm("Reset Brick Label Studio to its defaults? This signs you out and clears your labels, settings and uploaded artwork on this device. Labels saved to your account stay in your account.")) return;
+    haltArtworkSync(); // an in-flight sync must not write or delete anything while we clear and reload
     clearLocalData();
     if (account.member) await endSession().catch(() => undefined);
     clearLocalData();

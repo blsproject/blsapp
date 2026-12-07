@@ -49,6 +49,19 @@ const library = load();
 /** False when stored artwork existed but could not be read; sync must not treat that as deletions. */
 export const libraryReadable = () => readable;
 
+/**
+ * Whether the library key exists in storage right now. Removing every piece leaves `[]`
+ * behind, so a missing key means the storage was cleared (Reset to Default, "clear site
+ * data"), not that the member deleted their artwork.
+ */
+export function libraryStored(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(CUSTOM_ART_KEY) !== null;
+  } catch {
+    return true; // unreadable is handled by libraryReadable(); don't claim "cleared" here
+  }
+}
+
 function persist(): void {
   globalThis.localStorage?.setItem(CUSTOM_ART_KEY, JSON.stringify([...library.values()]));
   readable = true;

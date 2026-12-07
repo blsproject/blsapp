@@ -10,7 +10,7 @@
 //   - only in the account, synced before     → it was removed here: remove from the account
 // Nothing needs tombstones, and a failed step simply runs again next time.
 
-import { addCustomArt, libraryReadable, listCustomArt, removeCustomArt, type CustomArt } from "./custom-artwork";
+import { addCustomArt, libraryReadable, libraryStored, listCustomArt, removeCustomArt, type CustomArt } from "./custom-artwork";
 
 export const ARTWORK_SYNC_KEY = "brick-label-studio.artwork-sync.v1";
 export const ART_ID = /^custom-[a-z0-9][a-z0-9-]{3,63}$/;
@@ -89,6 +89,29 @@ export function planSync(local: string[], remote: string[], base: string[], fore
     else plan.download.push(id);
   }
   return plan;
+}
+
+// -- halt (Reset to Default) -----------------------------------------------------------------
+
+// Reset clears this device's storage, then reloads. A sync still in flight must not write
+// anything in between: a late marker would survive the reset and make the next sign-in
+// here read "every account piece was removed on this device", and a late download would
+// write the in-memory library back to storage.
+let halted = false;
+
+export class SyncHalted extends Error {
+  constructor() {
+    super("Artwork sync stopped.");
+  }
+}
+
+export function haltArtworkSync(): void {
+  halted = true;
+}
+
+/** Only for tests; the app reloads after a reset instead. */
+export function resumeArtworkSync(): void {
+  halted = false;
 }
 
 // -- per-device marker ---------------------------------------------------------------------
@@ -173,7 +196,9 @@ export interface SyncResult {
 }
 
 export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi): Promise<SyncResult> {
+  if (halted) throw new SyncHalted();
   const list = await api.list();
+  if (halted) throw new SyncHalted();
   const result: SyncResult = {
     enabled: list.enabled,
     pieces: list.items.length,
@@ -189,7 +214,9 @@ export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi):
 
   const marker = readMarker();
   // Unreadable device storage looks like "everything was removed here": merge without a base instead.
-  const base = libraryReadable() ? marker[userId] ?? [] : [];
+  // So does a library key that is gone while the marker still lists pieces (storage was cleared;
+  // deleting every piece leaves `[]`, not a missing key). Without a base nothing is deleted.
+  const base = libraryReadable() && libraryStored() ? marker[userId] ?? [] : [];
   const foreign = Object.entries(marker).flatMap(([user, ids]) => (user === userId ? [] : ids));
   const local = listCustomArt();
   const plan = planSync(local.map((a) => a.id), list.items.map((i) => i.id), base, foreign);
@@ -202,6 +229,7 @@ export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi):
   };
 
   for (const id of plan.deleteRemote) {
+    if (halted) throw new SyncHalted();
     try {
       await api.remove(id);
       result.pieces -= 1;
@@ -213,6 +241,7 @@ export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi):
   }
 
   for (const id of plan.removeLocal) {
+    if (halted) throw new SyncHalted();
     removeCustomArt(id);
     result.removed.push(id);
     result.changed = true;
@@ -230,10 +259,12 @@ export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi):
       const print = await api.file(id, "print");
       let src = print;
       if (item.svg) src = await api.file(id, "svg").catch(() => print);
+      if (halted) throw new SyncHalted();
       addCustomArt({ id, name: item.name, fileName: item.fileName, src, print, w: item.w, h: item.h });
       synced.add(id);
       result.changed = true;
     } catch (error) {
+      if (error instanceof SyncHalted) throw error;
       result.notDownloaded += 1;
       if (error instanceof SyncHttpError) note("error");
       else {
@@ -245,6 +276,7 @@ export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi):
 
   const byId = new Map(local.map((a) => [a.id, a]));
   for (const id of plan.upload) {
+    if (halted) throw new SyncHalted();
     const art = byId.get(id);
     const body = art && uploadBody(art);
     if (!body) {
@@ -278,6 +310,7 @@ export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi):
     result.reason = undefined;
   }
 
+  if (halted) throw new SyncHalted();
   writeMarker({ ...readMarker(), [userId]: [...synced] });
   return result;
 }
