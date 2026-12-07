@@ -30,16 +30,21 @@ def main():
         text_color = page.get_by_role("switch", name="Change Text Color")
         plural = page.get_by_role("switch", name="Use Plural for Parts")
         border = page.get_by_role("switch", name="Add A Border", exact=True)
-        bold = page.get_by_role("switch", name="Bold Part Number", exact=True)
-        prefix = page.get_by_role("switch", name="Part Number Prefix", exact=True)
+        bold = page.get_by_role("switch", name="Bold", exact=True)
+        prefix = page.get_by_role("switch", name="Add Prefix", exact=True)
         qr = page.get_by_role("switch", name="BrickLink QR Code")
         artwork_only = page.get_by_role("switch", name="Artwork Only", exact=True)
-        assert y(artwork_only) < y(plural) < y(text_color) < y(border) < y(bold) < y(prefix) < y(qr), "Additional Options order"
+        assert y(artwork_only) < y(plural) < y(text_color) < y(border) < y(qr), "Additional Options order"
         # They live in "Additional Options", below Start With and after the Label Elements rows.
         start_with = page.get_by_role("radiogroup", name="Start With")
         heading = page.get_by_text("Additional Options", exact=True)
         part_number_row = page.get_by_role("switch", name="Part Number", exact=True)
         assert y(part_number_row) < y(start_with) < y(heading) < y(artwork_only), "Additional Options below Start With"
+        # Bold / Add Prefix are nested under the Part Number row, not in Additional Options.
+        number_opts = page.get_by_role("group", name="Part Number Options")
+        expect(number_opts.get_by_role("switch", name="Bold", exact=True)).to_be_visible()
+        expect(number_opts.get_by_role("switch", name="Add Prefix", exact=True)).to_be_visible()
+        assert y(part_number_row) < y(bold) < y(heading) and y(part_number_row) < y(prefix) < y(heading), "Part Number Options under Part Number"
 
         # Use Plural for Parts pluralizes the preview text.
         preview = page.locator('aside svg[role="img"]').first

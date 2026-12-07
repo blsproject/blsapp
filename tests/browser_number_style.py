@@ -1,4 +1,4 @@
-"""Bold Part Number and Part Number Prefix: weights, prefix segment, bounds and persistence."""
+"""Bold and Add Prefix (Part Number Options): weights, prefix segment, bounds and persistence."""
 import json
 import os
 
@@ -27,8 +27,8 @@ def main():
         preview = page.locator('aside svg[role="img"]').first
         expect(preview).to_be_visible()
 
-        bold_toggle = page.get_by_role("switch", name="Bold Part Number", exact=True)
-        prefix_toggle = page.get_by_role("switch", name="Part Number Prefix", exact=True)
+        bold_toggle = page.get_by_role("switch", name="Bold", exact=True)
+        prefix_toggle = page.get_by_role("switch", name="Add Prefix", exact=True)
         prefix_input = page.get_by_role("textbox", name="Prefix Text")
 
         def segs():
@@ -66,8 +66,12 @@ def main():
         expect(heading).to_be_visible()
         expect(bold_toggle).to_be_visible()
         expect(prefix_toggle).to_be_visible()
-        assert y(heading) < y(bold_toggle), "Bold Part # inside Additional Options"
-        assert y(heading) < y(prefix_toggle), "Part # Prefix inside Additional Options"
+        number_opts = page.get_by_role("group", name="Part Number Options")
+        expect(number_opts.get_by_role("switch", name="Bold", exact=True)).to_be_visible()
+        expect(number_opts.get_by_role("switch", name="Add Prefix", exact=True)).to_be_visible()
+        number_row = page.get_by_role("switch", name="Part Number", exact=True)
+        assert y(number_row) < y(bold_toggle) < y(heading), "Bold nested under Part Number"
+        assert y(number_row) < y(prefix_toggle) < y(heading), "Add Prefix nested under Part Number"
         expect(bold_toggle).not_to_be_checked()
         expect(prefix_toggle).not_to_be_checked()
         expect(prefix_input).to_have_count(0)

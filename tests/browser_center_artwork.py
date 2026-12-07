@@ -14,8 +14,8 @@ HIDDEN_CONTROLS = (
     "Part Number",
     "Change Text Color",
     "Use Plural for Parts",
-    "Bold Part Number",
-    "Part Number Prefix",
+    "Bold",
+    "Add Prefix",
 )
 
 
@@ -192,8 +192,8 @@ def main():
         page.get_by_role("radiogroup", name="Size Size").get_by_role("radio", name="Large", exact=True).click()
         switch("Change Text Color").click()
         switch("Use Plural for Parts").click()
-        switch("Bold Part Number").click()
-        switch("Part Number Prefix").click()
+        switch("Bold").click()
+        switch("Add Prefix").click()
         page.get_by_role("button", name="ID:", exact=True).click()
         expect(page.get_by_role("textbox", name="Prefix Text")).to_have_value("ID:")
         page.wait_for_timeout(200)
@@ -312,8 +312,8 @@ def main():
         ).to_be_checked()
         expect(switch("Change Text Color")).to_be_checked()
         expect(switch("Use Plural for Parts")).to_be_checked()
-        expect(switch("Bold Part Number")).to_be_checked()
-        expect(switch("Part Number Prefix")).to_be_checked()
+        expect(switch("Bold")).to_be_checked()
+        expect(switch("Add Prefix")).to_be_checked()
         expect(page.get_by_role("textbox", name="Prefix Text")).to_have_value("ID:")
 
         # --- QR colour control: hidden while on, back when off (sheet output). ---
