@@ -251,6 +251,18 @@ export function updatePart(id: string, patch: PartPatch) {
   return mutate<AdminPart>(`/parts/${encodeURIComponent(id)}`, { method: "PUT", json: patch });
 }
 
+export type BulkPartAction = "hide" | "unhide" | "category";
+
+export interface BulkPartResult {
+  changed: number;
+  missing: string[];
+  action: BulkPartAction;
+}
+
+export function bulkUpdateParts(ids: string[], action: BulkPartAction, cat?: string) {
+  return mutate<BulkPartResult>("/parts/bulk", { method: "PUT", json: { ids, action, cat } });
+}
+
 export function createPart(part: NewPart) {
   return mutate<AdminPart>("/parts", { method: "POST", json: part });
 }

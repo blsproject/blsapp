@@ -7,6 +7,7 @@ real account, role, part, or category is read or written. The only real backend
 calls are the unauthenticated and cross-origin checks at the end; both are
 rejected before any database work.
 """
+import base64
 import json
 import os
 import re
@@ -80,7 +81,10 @@ class FakeApi:
         path = url.path
         body = None
         if req.post_data:
-            body = json.loads(req.post_data)
+            try:
+                body = json.loads(req.post_data)
+            except (ValueError, TypeError):
+                body = None  # multipart form data (artwork uploads)
 
         if path == '/api/page-content/header':
             return self._send(route, 200, {'items': {}})
@@ -105,6 +109,13 @@ class FakeApi:
                                            'usedBytes': 0, 'items': []})
         if path == '/api/catalog':
             return self._send(route, 200, self._catalog())
+        if path.startswith('/api/catalog-artwork/'):
+            # Uploaded-artwork thumbs; a tiny transparent PNG keeps the <img> happy.
+            png = base64.b64decode(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+            )
+            route.fulfill(status=200, content_type='image/png', body=png)
+            return None
         if path.startswith('/api/admin/'):
             return self._admin(route, req.method, path[len('/api/admin'):], parse_qs(url.query), body)
 
@@ -163,6 +174,25 @@ class FakeApi:
             items = [p for p in self.parts if needle in f"{p['id']} {p['name']}".lower()
                      and (not category or p['cat'] == category) and matches_filter(p)]
             return self._send(route, 200, {'parts': items, 'total': len(items), 'page': 1})
+        if method == 'PUT' and path == '/parts/bulk':
+            if body is None or not body.get('ids') or body.get('action') not in ('hide', 'unhide', 'category'):
+                return self._send(route, 422, {'detail': 'invalid body'})
+            if body['action'] == 'category' and not (body.get('cat') or '').strip():
+                return self._send(route, 422, {'detail': 'Category is required'})
+            self.mutations.append((method, path, body))
+            changed, missing = [], []
+            for part_id in body['ids']:
+                part = next((p for p in self.parts if p['id'] == part_id), None)
+                if part is None:
+                    missing.append(part_id)
+                    continue
+                if body['action'] == 'category':
+                    part['cat'] = body['cat'].strip()
+                else:
+                    part['hidden'] = body['action'] == 'hide'
+                self._audit_event('part.update', part_id)
+                changed.append(part_id)
+            return self._send(route, 200, {'changed': len(changed), 'missing': missing, 'action': body['action']})
         if method == 'GET' and path.startswith('/parts/') and path.endswith('/drawing'):
             part_id = unquote(path.split('/')[2])
             self.drawing_reads.append(part_id)
@@ -182,6 +212,16 @@ class FakeApi:
             part.update({k: v for k, v in body.items() if k in ('name', 'cat', 'hidden', 'deleted', 'imageHidden')})
             self._audit_event('part.update', part['id'])
             return self._send(route, 200, part)
+
+        if method == 'POST' and path.startswith('/parts/') and path.endswith('/artwork'):
+            part_id = unquote(path.split('/')[2])
+            part = next((p for p in self.parts if p['id'] == part_id), None)
+            if part is None:
+                return self._send(route, 404, {'detail': 'Part not found'})
+            self.mutations.append((method, path, {'upload': 'artwork'}))
+            part['artworkUrl'] = f'/api/catalog-artwork/{part_id}?thumb=true&v={len(self.mutations)}'
+            self._audit_event('artwork.upload', part_id)
+            return self._send(route, 201, {'partId': part_id, 'artwork': part['artworkUrl']})
 
         if method == 'GET' and path == '/categories':
             return self._send(route, 200, {'categories': self.categories})
@@ -294,6 +334,47 @@ def run_admin_flow(browser, errors):
     expect(parts.get_by_role('listitem')).to_have_count(6)
     assert api.part_filters[0] == 'all', api.part_filters
     assert {'deleted', 'hidden', 'noArtwork'} <= set(api.part_filters), api.part_filters
+
+    # Bulk actions: checkboxes, select page, hide/show/move in one step; the
+    # mock records one part.update audit per part, mirroring the real server.
+    parts.get_by_role('checkbox', name='Select 3001').check()
+    parts.get_by_role('checkbox', name='Select 3003').check()
+    bulk = page.get_by_role('group', name='Bulk actions')
+    expect(bulk).to_contain_text('2 selected')
+    bulk.get_by_role('button', name='Hide', exact=True).click()
+    notice(page, 'Updated 2 parts.')
+    expect(parts.get_by_role('listitem').filter(has_text='3001 · Bricks')).to_contain_text('Hidden')
+    assert api.mutations[-1] == ('PUT', '/parts/bulk', {'ids': ['3001', '3003'], 'action': 'hide'}), api.mutations[-1]
+    assert [(e['action'], e['target']) for e in api.audit[-2:]] == [
+        ('part.update', '3001'),
+        ('part.update', '3003'),
+    ], api.audit[-2:]
+
+    # Selection persists across reloads; unchecking removes it from the bar.
+    expect(bulk).to_contain_text('2 selected')
+    parts.get_by_role('checkbox', name='Select 3003').uncheck()
+    expect(bulk).to_contain_text('1 selected')
+    bulk.get_by_role('button', name='Show', exact=True).click()
+    notice(page, 'Updated 1 part.')
+    expect(parts.get_by_role('listitem').filter(has_text='3001 · Bricks')).not_to_contain_text('Hidden')
+    expect(bulk).to_contain_text('1 selected')
+    bulk.get_by_role('button', name='Clear', exact=True).click()
+    expect(bulk).to_have_count(0)
+
+    # Select page checks every visible row at once. (The header checkbox sits
+    # above the list, so it is located from the page, not the list.)
+    page.get_by_role('checkbox', name='Select all parts on this page').check()
+    expect(bulk).to_contain_text('6 selected')
+    bulk.get_by_role('button', name='Clear', exact=True).click()
+    expect(bulk).to_have_count(0)
+
+    # Move to category via the picker; the select resets after the action.
+    parts.get_by_role('checkbox', name='Select 3022').check()
+    bulk.get_by_label('Move to').select_option('Bricks')
+    notice(page, 'Updated 1 part.')
+    expect(parts.get_by_role('listitem').filter(has_text='3022 · Bricks')).to_be_visible()
+    expect(bulk.get_by_label('Move to')).to_have_value('')
+    bulk.get_by_role('button', name='Clear', exact=True).click()
     # Previews: built-in drawings render locally, LDraw parts load from the admin-only
     # route (even when hidden/deleted), failures show an error, no-source parts a placeholder.
     def thumb(text):
@@ -342,6 +423,42 @@ def run_admin_flow(browser, errors):
     page.get_by_role('button', name='Restore part', exact=True).click()
     notice(page, f'{NEW_NAME} restored.')
 
+    # Artwork replacement: picking a file stages it for a before/after compare
+    # instead of uploading immediately.
+    compare = page.get_by_label('Compare artwork')
+    expect(compare).to_have_count(0)
+    png = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAF0lEQVR4nGP8z8DwnwEKmBhUIctQoR0Aarn4E+/uU6cAAAAASUVORK5CYII='
+    file_input = page.locator('input[type=file]').first
+    file_input.set_input_files({'name': 'brick.png', 'mimeType': 'image/png', 'buffer': base64.b64decode(png)})
+    expect(compare).to_be_visible()
+    expect(compare).to_contain_text('Compare artwork')
+    expect(compare).to_contain_text('brick.png')
+    expect(compare).to_contain_text('Current')
+    expect(compare).to_contain_text('Replacement')
+    expect(compare.get_by_role('img', name='Replacement artwork brick.png')).to_be_visible()
+    # Current tile keeps the part's existing (drawing) preview: no upload has happened.
+    assert not any(m[0] == 'POST' for m in api.mutations), api.mutations
+
+    # Cancel discards the staged file without uploading.
+    compare.get_by_role('button', name='Cancel', exact=True).click()
+    expect(compare).to_have_count(0)
+    assert not any(m[0] == 'POST' for m in api.mutations), api.mutations
+
+    # Re-pick, then save: one upload mutation, tile switches to the uploaded image.
+    uploads_before = sum(1 for m in api.mutations if m[0] == 'POST')
+    file_input.set_input_files({'name': 'brick.png', 'mimeType': 'image/png', 'buffer': base64.b64decode(png)})
+    expect(compare).to_be_visible()
+    compare.get_by_role('button', name='Save replacement', exact=True).click()
+    notice(page, 'Artwork replaced.')
+    expect(compare).to_have_count(0)
+    uploads = [m for m in api.mutations if m[0] == 'POST']
+    assert len(uploads) == uploads_before + 1, api.mutations
+    assert uploads[-1][2] == {'upload': 'artwork'}, uploads[-1]
+    # The editor's header tile flips from the drawing preview to the uploaded image.
+    editor = page.get_by_label('Part editor', exact=True)
+    expect(editor.locator('[data-preview="image"]')).to_have_count(1)
+    expect(editor.locator('[data-preview="image"] img')).to_be_visible()
+
     # Members: Free -> Supporter.
     page.get_by_role('tab', name='Members', exact=True).click()
     row = page.get_by_role('list', name='Members').get_by_role('listitem').filter(has_text='ada@example.test')
@@ -384,19 +501,33 @@ def run_admin_flow(browser, errors):
     expect(page.get_by_role('list', name='Audit events')).to_contain_text('ada@example.test')
 
     expected = [
+        ('PUT', '/parts/bulk', {'ids': ['3001', '3003'], 'action': 'hide'}),
+        ('PUT', '/parts/bulk', {'ids': ['3001'], 'action': 'unhide'}),
+        ('PUT', '/parts/bulk', {'ids': ['3022'], 'action': 'category', 'cat': 'Bricks'}),
         ('PUT', '/parts/3001', {'name': NEW_NAME}),
         ('PUT', '/parts/3001', {'hidden': True}),
         ('PUT', '/parts/3001', {'hidden': False}),
         ('PUT', '/parts/3001', {'deleted': True}),
         ('PUT', '/parts/3001', {'deleted': False}),
+        ('POST', '/parts/3001/artwork', {'upload': 'artwork'}),
         ('PATCH', '/users/mem-free', {'tier': 'supporter'}),
         ('PUT', '/categories/Plates', {'hidden': True}),
         ('PUT', '/categories/Plates', {'hidden': False}),
         ('PUT', '/artwork-sync', {'enabled': False}),
         ('PUT', '/artwork-sync', {'enabled': True}),
     ]
+    # Bulk audits were recorded first (one part.update per part), before the editor flows.
+    bulk_audits = [(e['target'], e['action']) for e in api.audit[:4]]
+    assert bulk_audits == [
+        ('3001', 'part.update'),
+        ('3003', 'part.update'),
+        ('3001', 'part.update'),
+        ('3022', 'part.update'),
+    ], api.audit[:4]
     assert api.mutations == expected, api.mutations
-    assert len(api.audit) == len(expected), api.audit
+    # The single bulk hide request logs two audits (one per changed part), so the
+    # audit count is one higher than the mutation count.
+    assert len(api.audit) == len(expected) + 1, len(api.audit)
     assert not api.unexpected, api.unexpected
     context.close()
 

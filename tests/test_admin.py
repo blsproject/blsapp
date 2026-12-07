@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import io
+import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -583,6 +584,108 @@ def test_admin_parts_rejects_unknown_quick_filter(filter_client):
     assert filter_client.get("/api/admin/parts?filter=bogus").status_code == 422
 
 
+# -- bulk part edits ------------------------------------------------------------------------
+
+
+def test_bulk_hide_and_unhide_write_overrides_and_per_part_audit(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    engine = FakeEngine()
+    monkeypatch.setattr(admin, "_db", lambda: engine)
+
+    res = client.put("/api/admin/parts/bulk", json={"ids": ["3001", "3002", "3001"], "action": "hide"}, headers=LOCAL)
+    assert res.status_code == 200
+    assert res.json() == {"changed": 2, "missing": [], "action": "hide"}
+    # Deduplicated, request order kept, one override + one audit row per part.
+    assert engine.targets == ["3001", "3001", "3002", "3002"]
+    assert engine.statements == ["override", "audit", "override", "audit"]
+    assert engine.commits == 1
+
+    res = client.put("/api/admin/parts/bulk", json={"ids": ["3001", "3002"], "action": "unhide"}, headers=LOCAL)
+    assert res.status_code == 200
+    assert res.json()["action"] == "unhide"
+    assert engine.targets[-2:] == ["3001", "3001"] or engine.targets[-2:] == ["3002", "3002"]
+    assert len(engine.targets) == 8  # 4 from the hide call + 4 from unhide (2 overrides, 2 audits)
+
+
+def test_bulk_category_move_cleans_the_name(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    engine = FakeEngine()
+    monkeypatch.setattr(admin, "_db", lambda: engine)
+
+    res = client.put(
+        "/api/admin/parts/bulk", json={"ids": ["3710"], "action": "category", "cat": "  Big  plates "}, headers=LOCAL
+    )
+    assert res.status_code == 200
+    assert res.json() == {"changed": 1, "missing": [], "action": "category"}
+    assert engine.targets == ["3710", "3710"]
+    assert engine.details == [{"action": "category", "cat": "Big plates"}]
+
+
+def test_bulk_category_requires_a_category(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    res = client.put("/api/admin/parts/bulk", json={"ids": ["3001"], "action": "category"}, headers=LOCAL)
+    assert res.status_code == 422
+    res = client.put("/api/admin/parts/bulk", json={"ids": ["3001"], "action": "category", "cat": "  "}, headers=LOCAL)
+    assert res.status_code == 422
+
+
+def test_bulk_reports_missing_parts_without_failing_the_rest(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    engine = FakeEngine()
+    monkeypatch.setattr(admin, "_db", lambda: engine)
+
+    res = client.put(
+        "/api/admin/parts/bulk", json={"ids": ["3001", "nope", "3002"], "action": "hide"}, headers=LOCAL
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["changed"] == 2
+    assert body["missing"] == ["nope"]
+    assert engine.targets == ["3001", "3001", "3002", "3002"]
+
+
+def test_bulk_ignores_deleted_new_parts_but_keeps_new_ones(monkeypatch, client, overlay):
+    # isNew parts are reachable through the snapshot; unknown ids are reported, not fatal.
+    overlay(_snap(parts={"9999": _override(id="9999", name="Custom", cat="Tiles", isNew=True)}))
+    _sign_in(monkeypatch)
+    engine = FakeEngine()
+    monkeypatch.setattr(admin, "_db", lambda: engine)
+
+    res = client.put("/api/admin/parts/bulk", json={"ids": ["9999", "zzz"], "action": "hide"}, headers=LOCAL)
+    assert res.status_code == 200
+    assert res.json() == {"changed": 1, "missing": ["zzz"], "action": "hide"}
+    assert engine.targets == ["9999", "9999"]
+
+def test_bulk_rejects_unknown_action_and_empty_ids(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    assert client.put("/api/admin/parts/bulk", json={"ids": ["3001"], "action": "explode"}, headers=LOCAL).status_code == 422
+    assert client.put("/api/admin/parts/bulk", json={"ids": [], "action": "hide"}, headers=LOCAL).status_code == 422
+
+
+def test_bulk_needs_fresh_session(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch, minutes_old=16)
+    res = client.put("/api/admin/parts/bulk", json={"ids": ["3001"], "action": "hide"}, headers=LOCAL)
+    assert res.status_code == 403
+
+
+def test_bulk_invalidates_the_overlay(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    engine = FakeEngine()
+    monkeypatch.setattr(admin, "_db", lambda: engine)
+    calls = []
+    monkeypatch.setattr(admin, "_invalidate", lambda: calls.append(1))
+    res = client.put("/api/admin/parts/bulk", json={"ids": ["3001"], "action": "hide"}, headers=LOCAL)
+    assert res.status_code == 200
+    assert calls == [1]
+
+
 def test_admin_drawing_serves_hidden_and_deleted_parts(monkeypatch, client, overlay):
     overlay(_snap(parts={"3001": _override(id="3001", hidden=True, deleted=True, imageHidden=True)}))
     _sign_in(monkeypatch)
@@ -884,6 +987,8 @@ class FakeEngine:
     def __init__(self, *, fail_insert: bool = False) -> None:
         self.fail_insert = fail_insert
         self.statements: list[str] = []
+        self.targets: list[str] = []
+        self.details: list[dict] = []
         self.commits = 0
         self.rollbacks = 0
 
@@ -906,10 +1011,16 @@ class FakeEngine:
                 raise RuntimeError("db boom")
         elif "UPDATE catalog_artwork" in sql:
             self.statements.append("replace")
+        elif "INSERT INTO part_overrides" in sql:
+            self.statements.append("override")
+            self.targets.append(params["p"] if params else "?")
         elif "pg_advisory_xact_lock" in sql:
             self.statements.append("lock")
         elif "INSERT INTO admin_audit" in sql:
             self.statements.append("audit")
+            self.targets.append(params["t"] if params else "?")
+            if params and params.get("d"):
+                self.details.append(json.loads(params["d"]))
 
 
 def _upload(part_id: str = "3001"):

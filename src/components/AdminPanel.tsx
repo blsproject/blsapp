@@ -45,6 +45,7 @@ import { PrimsSvg } from "@/components/PrimsSvg";
 import {
   ARTWORK_MAX_BYTES,
   ARTWORK_TYPES,
+  bulkUpdateParts,
   createPart,
   deleteUser,
   getArtworkSync,
@@ -67,6 +68,7 @@ import {
   type AdminCategory,
   type AdminPart,
   type AdminUser,
+  type BulkPartAction,
   type PartFilter,
   type Tier,
 } from "@/lib/admin";
@@ -92,8 +94,9 @@ const TIER_OPTIONS: { value: Tier; label: string }[] = [
 ];
 
 type Notice = { kind: "status" | "error"; text: string } | null;
-/** Runs a mutation: locks all mutation controls while in flight and reports the outcome. `success` is optional; omit it to report only through the caller. */
-type Run = (key: string, fn: () => Promise<unknown>, success?: string) => Promise<boolean>;
+type Run =
+  /** Runs a mutation: locks all mutation controls while in flight. `success` shows a fixed message; pass null to report the outcome yourself via the promise result. */
+  (key: string, fn: () => Promise<unknown>, success?: string | null) => Promise<boolean>;
 
 const btnBase =
   "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition focus-visible:outline-none focus-visible:ring-4 disabled:cursor-not-allowed disabled:opacity-40";
@@ -181,8 +184,9 @@ export function AdminPanel({ onClose, initialPartId }: { onClose: () => void; in
     setPending(key);
     setNotice(null);
     try {
-      await fn();
-      if (success) setNotice({ kind: "status", text: success });
+      const result = await fn();
+      if (typeof success === "string") setNotice({ kind: "status", text: success });
+      else if (success === null && typeof result === "string" && result) setNotice({ kind: "status", text: result });
       return true;
     } catch (e) {
       setNotice({ kind: "error", text: messageOf(e) });
@@ -1000,7 +1004,7 @@ function ActionRow({ title, detail, children }: { title: string; detail: string;
 
 /* ---------------------------------------------------------------- catalog */
 
-type Mutate = (key: string, fn: () => Promise<unknown>, success: string) => Promise<boolean>;
+type Mutate = (key: string, fn: () => Promise<unknown>, success: string | null) => Promise<boolean>;
 
 function CatalogTab({
   run,
@@ -1022,6 +1026,9 @@ function CatalogTab({
   const [selectedId, setSelectedId] = useState<string | null>(initialPartId ?? null);
   const [snapshot, setSnapshot] = useState<AdminPart | null>(null);
   const [creating, setCreating] = useState(false);
+  // Checked parts persist across pages and filters; ids that a reload no longer
+  // lists (deleted elsewhere, renamed, filtered out) stay checked until used.
+  const [checked, setChecked] = useState<Set<string>>(() => new Set());
 
   const mutate: Mutate = (key, fn, success) =>
     run(
@@ -1040,6 +1047,46 @@ function CatalogTab({
   const selectedPart = selected && selected.id === selectedId ? selected : null;
   const categoryNames = (categories.data?.categories ?? []).filter((c) => !c.deleted).map((c) => c.name);
   const busy = pending !== null;
+  const checkedCount = checked.size;
+  const allOnPageChecked = items.length > 0 && items.every((p) => checked.has(p.id));
+
+  const toggleAll = () => {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (allOnPageChecked) items.forEach((p) => next.delete(p.id));
+      else items.forEach((p) => next.add(p.id));
+      return next;
+    });
+  };
+
+  const toggleOne = (id: string, on: boolean) => {
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const clearChecked = () => setChecked(new Set());
+
+  /** Runs a bulk action over the checked ids and reports how many parts changed.
+   * Selection is kept so several actions can be applied in a row; the admin clears it. */
+  const runBulk = (action: BulkPartAction, cat?: string) => {
+    const ids = [...checked];
+    void run(
+      "bulk",
+      async () => {
+        const result = await bulkUpdateParts(ids, action, cat);
+        parts.reload();
+        const suffix = result.missing.length ? `; ${result.missing.length} not found` : "";
+        return `Updated ${result.changed} part${result.changed === 1 ? "" : "s"}${suffix}.`;
+      },
+      null,
+    );
+  };
+
+  const moveToCategory = (cat: string) => runBulk("category", cat);
 
   const select = (part: AdminPart) => {
     setSelectedId(part.id);
@@ -1087,10 +1134,36 @@ function CatalogTab({
             search.setPage(1);
           }}
         />
+        {checkedCount > 0 && (
+          <BulkActionBar
+            count={checkedCount}
+            categoryNames={categoryNames}
+            busy={busy}
+            onHide={() => runBulk("hide")}
+            onShow={() => runBulk("unhide")}
+            onMove={moveToCategory}
+            onClear={clearChecked}
+          />
+        )}
         <Card labelledBy="admin-catalog-heading">
           <ListStatus loading={parts.loading} error={parts.error} label="parts" onRetry={parts.reload} />
           {!parts.loading && !parts.error && items.length === 0 && (
             <Empty>{filter === "all" ? "No parts match this search." : "No parts match this filter and search."}</Empty>
+          )}
+          {items.length > 0 && (
+            <div className="flex items-center border-b border-zinc-100 bg-zinc-50/60 px-4 py-1.5">
+              <label className="flex items-center gap-2 text-[12px] font-medium text-zinc-600">
+                <input
+                  type="checkbox"
+                  aria-label="Select all parts on this page"
+                  checked={allOnPageChecked}
+                  disabled={busy}
+                  onChange={toggleAll}
+                  className="h-4 w-4 rounded accent-[var(--primary)]"
+                />
+                Select page
+              </label>
+            </div>
           )}
           {items.length > 0 && (
             <ul className="divide-y divide-zinc-100" aria-label="Parts">
@@ -1098,27 +1171,35 @@ function CatalogTab({
                 const isSelected = p.id === selectedId;
                 return (
                   <li key={p.id}>
-                    <button
-                      type="button"
-                      onClick={() => select(p)}
-                      aria-current={isSelected ? "true" : undefined}
-                      className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary/20 ${
+                    <div
+                      className={`flex w-full items-center gap-3 px-4 py-2.5 transition ${
                         isSelected ? "bg-primary/5" : ""
                       }`}
                     >
-                      <PartThumb part={p} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14px] font-medium">{p.name}</span>
-                        <span className="block truncate text-[12px] text-zinc-500">
-                          {p.id} · {p.cat}
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${p.id}`}
+                        checked={checked.has(p.id)}
+                        disabled={busy}
+                        onChange={(e) => toggleOne(p.id, e.target.checked)}
+                        className="h-4 w-4 shrink-0 rounded accent-[var(--primary)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => select(p)}
+                        aria-current={isSelected ? "true" : undefined}
+                        className="flex min-w-0 flex-1 items-center gap-3 py-0.5 text-left transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary/20"
+                      >
+                        <PartThumb part={p} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[14px] font-medium">{p.name}</span>
+                          <span className="block truncate text-[12px] text-zinc-500">
+                            {p.id} · {p.cat}
+                          </span>
                         </span>
-                      </span>
-                      <span className="flex shrink-0 flex-wrap justify-end gap-1">
-                        {p.deleted && <Badge tone="danger">Deleted</Badge>}
-                        {p.hidden && <Badge>Hidden</Badge>}
-                        {p.imageHidden && <Badge tone="warn">Art hidden</Badge>}
-                      </span>
-                    </button>
+                      </button>
+                      <PartBadges part={p} />
+                    </div>
                   </li>
                 );
               })}
@@ -1214,10 +1295,89 @@ function PartFilterChips({
   );
 }
 
-const PREVIEW_BOX = { x: 6, y: 6, w: 88, h: 62 };
+function PartBadges({ part }: { part: AdminPart }) {
+  return (
+    <span className="flex shrink-0 flex-wrap justify-end gap-1">
+      {part.deleted && <Badge tone="danger">Deleted</Badge>}
+      {part.hidden && <Badge>Hidden</Badge>}
+      {part.imageHidden && <Badge tone="warn">Art hidden</Badge>}
+    </span>
+  );
+}
 
-/** True once the element nears the viewport, so long lists render previews lazily. */
-function useNearViewport(ref: RefObject<HTMLElement | null>, enabled: boolean): boolean {
+function BulkActionBar({
+  count,
+  categoryNames,
+  busy,
+  onHide,
+  onShow,
+  onMove,
+  onClear,
+}: {
+  count: number;
+  categoryNames: string[];
+  busy: boolean;
+  onHide: () => void;
+  onShow: () => void;
+  onMove: (cat: string) => void;
+  onClear: () => void;
+}) {
+  const uid = useId();
+  const [moveTo, setMoveTo] = useState("");
+  return (
+    <div
+      role="group"
+      aria-label="Bulk actions"
+      className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl bg-primary/5 px-4 py-3 ring-1 ring-primary/20"
+    >
+      <span className="mr-1 text-[13px] font-semibold text-primary">
+        {count} selected
+      </span>
+      <button type="button" disabled={busy} onClick={onHide} className={btnSecondary}>
+        <EyeOff aria-hidden className="h-4 w-4" />
+        Hide
+      </button>
+      <button type="button" disabled={busy} onClick={onShow} className={btnSecondary}>
+        <Eye aria-hidden className="h-4 w-4" />
+        Show
+      </button>
+      <div className="flex items-center gap-2">
+        <label htmlFor={`${uid}-move`} className="text-[13px] text-zinc-600">
+          Move to
+        </label>
+        <select
+          id={`${uid}-move`}
+          aria-label="Bulk move to category"
+          value={moveTo}
+          disabled={busy}
+          onChange={(e) => {
+            const cat = e.target.value;
+            setMoveTo("");
+            if (cat) onMove(cat);
+          }}
+          className={`${fieldClass} w-44`}
+        >
+          <option value="">Choose category…</option>
+          {categoryNames.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+      <span className="ml-auto flex items-center gap-2">
+        {busy && <Spinner />}
+        <button type="button" disabled={busy} onClick={onClear} className={btnSecondary}>
+          <X aria-hidden className="h-4 w-4" />
+          Clear
+        </button>
+      </span>
+    </div>
+  );
+}
+
+const PREVIEW_BOX = { x: 6, y: 6, w: 88, h: 62 };
+/** True once the element nears the viewport, so long lists render previews lazily. */function useNearViewport(ref: RefObject<HTMLElement | null>, enabled: boolean): boolean {
   const [near, setNear] = useState(() => typeof IntersectionObserver === "undefined");
   useEffect(() => {
     const el = ref.current;
@@ -1361,6 +1521,9 @@ function PartEditor({
   const [cat, setCat] = useState(part.cat);
   const [confirm, setConfirm] = useState<"delete" | "rerender" | null>(null);
   const [artVersion, setArtVersion] = useState(0);
+  // A file the admin picked but has not confirmed yet; shown next to the
+  // current artwork so the swap can be checked before it is saved.
+  const [replacement, setReplacement] = useState<File | null>(null);
   const busy = pending !== null;
 
   const trimmedName = name.trim();
@@ -1369,6 +1532,9 @@ function PartEditor({
   const valid = trimmedName.length > 0 && trimmedCat.length > 0;
   const artSrc =
     part.artworkUrl && artVersion ? `${part.artworkUrl}${part.artworkUrl.includes("?") ? "&" : "?"}v=${artVersion}` : part.artworkUrl;
+
+  // Local preview URL for the staged replacement; revoked when it changes or unmounts.
+  const [replacementUrl, stageReplacementUrl] = useFilePreviewUrl();
 
   const save = (e: FormEvent) => {
     e.preventDefault();
@@ -1381,6 +1547,24 @@ function PartEditor({
 
   const onFile = (file: File | undefined) => {
     if (!file) return;
+    const problem = validateArtwork(file);
+    if (problem) {
+      setReplacement(null);
+      stageReplacementUrl(null);
+      void mutate(`art-validate:${part.id}`, async () => {
+        throw new Error(problem);
+      }, null);
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    setReplacement(file);
+    stageReplacementUrl(file);
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const confirmReplacement = () => {
+    if (!replacement) return;
+    const file = replacement;
     void mutate(
       `art:${part.id}`,
       async () => {
@@ -1388,10 +1572,11 @@ function PartEditor({
         if (problem) throw new Error(problem);
         await uploadArtwork(part.id, file);
         setArtVersion(Date.now());
+        setReplacement(null);
+        stageReplacementUrl(null);
       },
       "Artwork replaced.",
     );
-    if (fileRef.current) fileRef.current.value = "";
   };
 
   const runConfirmed = () => {
@@ -1500,6 +1685,55 @@ function PartEditor({
         />
       </div>
 
+      {replacement && replacementUrl && (
+        <div className="mt-4 rounded-2xl border border-primary/30 bg-primary/5 p-4" aria-label="Compare artwork">
+          <p className="text-[13px] font-semibold">Compare artwork</p>
+          <p className="mt-0.5 text-[12px] text-zinc-600">
+            Checking “{replacement.name}” before replacing the current artwork.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3" role="group" aria-label="Current and replacement artwork">
+            <figure className="min-w-0">
+              <figcaption className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-zinc-500">
+                Current
+              </figcaption>
+              <div className="rounded-xl bg-white ring-1 ring-zinc-200">
+                <PartThumb part={{ ...part, artworkUrl: artSrc }} size="lg" />
+              </div>
+            </figure>
+            <figure className="min-w-0">
+              <figcaption className="mb-1 text-[11.5px] font-medium uppercase tracking-wide text-zinc-500">
+                Replacement
+              </figcaption>
+              <div className="flex h-40 items-center justify-center rounded-xl bg-white ring-1 ring-zinc-200">
+                <img
+                  src={replacementUrl}
+                  alt={`Replacement artwork ${replacement.name}`}
+                  className="h-full w-full object-contain p-1"
+                />
+              </div>
+            </figure>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            {busy && pending === `art:${part.id}` && <Spinner />}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setReplacement(null);
+                stageReplacementUrl(null);
+              }}
+              className={btnSecondary}
+            >
+              Cancel
+            </button>
+            <button type="button" disabled={busy} onClick={confirmReplacement} className={btnPrimary}>
+              <ImagePlus aria-hidden className="h-4 w-4" />
+              Save replacement
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="mt-2 grid gap-2 border-t border-zinc-100 pt-4 sm:grid-cols-2">
         <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className={btnSecondary}>
           {pending === `art:${part.id}` ? <Spinner /> : <ImagePlus aria-hidden className="h-4 w-4" />}
@@ -1525,7 +1759,8 @@ function PartEditor({
         />
       </div>
       <p className="mt-1.5 text-[11.5px] text-zinc-500">
-        Replacement images must be PNG, JPEG, or WebP, up to {ARTWORK_MAX_BYTES / (1024 * 1024)} MB.
+        Replacement images must be PNG, JPEG, or WebP, up to {ARTWORK_MAX_BYTES / (1024 * 1024)} MB. You can check a
+        replacement next to the current artwork before saving it.
       </p>
 
       <div className="mt-4 border-t border-zinc-100 pt-4">
@@ -1571,6 +1806,26 @@ function PartEditor({
       )}
     </div>
   );
+}
+
+/** Object URL for a picked file. `stage` is event-driven (input change / submit), never
+ * an effect, so there is no set-state-in-effect cascade; the revoke cleanup still runs on
+ * change and unmount, which also covers the app's StrictMode double-invoke. */
+function useFilePreviewUrl(): [string | null, (file: File | null) => void] {
+  const [url, setUrl] = useState<string | null>(null);
+  const revokeRef = useRef<string | null>(null);
+  const stage = (file: File | null) => {
+    if (revokeRef.current) {
+      URL.revokeObjectURL(revokeRef.current);
+      revokeRef.current = null;
+    }
+    if (file) revokeRef.current = URL.createObjectURL(file);
+    setUrl(revokeRef.current);
+  };
+  useEffect(() => () => {
+    if (revokeRef.current) URL.revokeObjectURL(revokeRef.current);
+  }, []);
+  return [url, stage];
 }
 
 function ConfirmBox({

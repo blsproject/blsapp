@@ -599,12 +599,53 @@ def _audit(conn: Any, actor: str, action: str, target: str, detail: dict[str, An
     )
 
 
-def _require_known_part(part_id: str) -> None:
+def _require_known_part(part_id: str, snap: _Snapshot | None = None) -> None:
     if part_id in _base_index():
         return
-    override = _snapshot(force=True).parts.get(part_id)
+    snap = snap if snap is not None else _snapshot(force=True)
+    override = snap.parts.get(part_id)
     if not (override and override["isNew"]):
         raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+
+
+def _upsert_part_override(
+    conn: Any,
+    part_id: str,
+    updated_by: str,
+    *,
+    name: str | None = None,
+    cat: str | None = None,
+    hidden: bool | None = None,
+    deleted: bool | None = None,
+    image_hidden: bool | None = None,
+) -> None:
+    """Write one part override; fields left as None keep their existing value."""
+    conn.execute(
+        text(
+            """
+            INSERT INTO part_overrides (part_id, name, cat, hidden, deleted, image_hidden, is_new, updated_at, updated_by)
+            VALUES (:p, :name, :cat, COALESCE(:hidden, FALSE), COALESCE(:deleted, FALSE),
+                    COALESCE(:image_hidden, FALSE), FALSE, NOW(), :by)
+            ON CONFLICT (part_id) DO UPDATE SET
+                name = COALESCE(:name, part_overrides.name),
+                cat = COALESCE(:cat, part_overrides.cat),
+                hidden = COALESCE(:hidden, part_overrides.hidden),
+                deleted = COALESCE(:deleted, part_overrides.deleted),
+                image_hidden = COALESCE(:image_hidden, part_overrides.image_hidden),
+                updated_at = NOW(),
+                updated_by = :by
+            """
+        ),
+        {
+            "p": part_id,
+            "name": name,
+            "cat": cat,
+            "hidden": hidden,
+            "deleted": deleted,
+            "image_hidden": image_hidden,
+            "by": updated_by,
+        },
+    )
 
 
 # -- admin view builders ------------------------------------------------------------
@@ -830,6 +871,12 @@ class PartPatchIn(_Strict):
     hidden: bool | None = None
     deleted: bool | None = None
     imageHidden: bool | None = None
+
+
+class BulkPartsIn(_Strict):
+    ids: list[str] = Field(min_length=1, max_length=500)
+    action: Literal["hide", "unhide", "category"]
+    cat: str | None = Field(default=None, min_length=1, max_length=100)
 
 
 class CategoryPatchIn(_Strict):
@@ -1683,6 +1730,42 @@ def create_part(body: PartCreateIn, actor: dict[str, Any] = Depends(require_admi
     return _admin_part_view(body.id)
 
 
+@router.put("/parts/bulk")
+def bulk_update_parts(
+    body: BulkPartsIn,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    """Hide, unhide or recategorise several parts in one transaction.
+
+    Each part still gets its own audit entry, so the Activity tab reads the same
+    as if the edits had been made one at a time. Declared before ``/parts/{part_id}``
+    so "bulk" is never captured as a part id.
+    """
+    ids = list(dict.fromkeys(body.ids))  # dedupe, keep request order
+    changes: dict[str, Any] = {"action": body.action}
+    if body.action == "category":
+        changes["cat"] = _clean_text(body.cat or "", "Category")
+    changed = 0
+    missing: list[str] = []
+    snap = _snapshot(force=True)
+    with _db().begin() as conn:
+        for part_id in ids:
+            try:
+                _require_known_part(part_id, snap)
+            except HTTPException:
+                missing.append(part_id)
+                continue
+            if body.action == "category":
+                _upsert_part_override(conn, part_id, actor["id"], cat=changes["cat"])
+            else:
+                hidden = body.action == "hide"
+                _upsert_part_override(conn, part_id, actor["id"], hidden=hidden)
+            _audit(conn, actor["id"], "part.update", part_id, dict(changes))
+            changed += 1
+    _invalidate()
+    return {"changed": changed, "missing": missing, "action": body.action}
+
+
 @router.put("/parts/{part_id}")
 def update_part(
     part_id: str,
@@ -1697,31 +1780,15 @@ def update_part(
     if "cat" in changes:
         changes["cat"] = _clean_text(changes["cat"], "Category")
     with _db().begin() as conn:
-        conn.execute(
-            text(
-                """
-                INSERT INTO part_overrides (part_id, name, cat, hidden, deleted, image_hidden, is_new, updated_at, updated_by)
-                VALUES (:p, :name, :cat, COALESCE(:hidden, FALSE), COALESCE(:deleted, FALSE),
-                        COALESCE(:image_hidden, FALSE), FALSE, NOW(), :by)
-                ON CONFLICT (part_id) DO UPDATE SET
-                    name = COALESCE(:name, part_overrides.name),
-                    cat = COALESCE(:cat, part_overrides.cat),
-                    hidden = COALESCE(:hidden, part_overrides.hidden),
-                    deleted = COALESCE(:deleted, part_overrides.deleted),
-                    image_hidden = COALESCE(:image_hidden, part_overrides.image_hidden),
-                    updated_at = NOW(),
-                    updated_by = :by
-                """
-            ),
-            {
-                "p": part_id,
-                "name": changes.get("name"),
-                "cat": changes.get("cat"),
-                "hidden": changes.get("hidden"),
-                "deleted": changes.get("deleted"),
-                "image_hidden": changes.get("imageHidden"),
-                "by": actor["id"],
-            },
+        _upsert_part_override(
+            conn,
+            part_id,
+            actor["id"],
+            name=changes.get("name"),
+            cat=changes.get("cat"),
+            hidden=changes.get("hidden"),
+            deleted=changes.get("deleted"),
+            image_hidden=changes.get("imageHidden"),
         )
         _audit(conn, actor["id"], "part.update", part_id, changes)
     _invalidate()
