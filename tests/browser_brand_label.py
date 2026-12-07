@@ -9,10 +9,11 @@ import zipfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from ui_helpers import auto_dismiss_thanks, select_profile
+from ui_helpers import auto_dismiss_thanks, select_profile, sign_up
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 BRAND = 'BrickLabelStudio.com'
+ADD_3001 = re.compile(r'^Add Brick 2 ?[×x] ?4 \(3001\) to labels$')
 
 
 def export(page, name):
@@ -40,8 +41,8 @@ def main():
         page.reload()
 
         page.get_by_role('textbox', name='Search Parts').fill('3001')
-        page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
-        # Always on: no toggle in the settings panel.
+        page.get_by_role('button', name=ADD_3001).click()
+        # Always on for guests: no toggle in the settings panel.
         expect(page.get_by_role('switch', name='Brick Label Studio Label')).to_have_count(0)
 
         # Tape (LBX): brand text is in the label XML, and Print Preview's last page shows it.
@@ -79,8 +80,61 @@ def main():
         assert BRAND in lbx_text(export(page, 'Export LBX'))
         assert page.evaluate("JSON.parse(localStorage.getItem('brick-label-studio.settings.v1')).brandLabel") is True
 
+        # Guests can't opt out: a stored/imported brandLabel:false (migration already done) still prints it.
+        page.evaluate("""() => {
+          const key = 'brick-label-studio.settings.v1';
+          localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), brandLabel: false }));
+        }""")
+        page.reload()
+        expect(page.get_by_role('switch', name='Brick Label Studio Label')).to_have_count(0)
+        assert BRAND in lbx_text(export(page, 'Export LBX')), 'guest opt-out must be ignored'
+
+        # Members: the admin switch arrives via /api/account/me. Patch the live response
+        # instead of flipping the real (shared) switch.
+        gate = {'on': True}
+
+        def patch_me(route):
+            res = route.fetch()
+            body = res.json()
+            body['brandLabelChoice'] = gate['on']
+            route.fulfill(response=res, json=body)
+
+        page.route('**/api/account/me', patch_me)
+        page.evaluate('localStorage.clear()')
+        page.reload()
+        sign_up(page)
+        page.get_by_role('textbox', name='Search Parts').fill('3001')
+        page.get_by_role('button', name=ADD_3001).click()
+        toggle = page.get_by_role('switch', name='Brick Label Studio Label')
+        expect(toggle).to_be_checked()
+        expect(page.get_by_text('Thanks for spreading the word!')).to_be_visible()
+        toggle.click()
+        expect(toggle).not_to_be_checked()
+        expect(page.get_by_text('No brand label is added to your prints.')).to_be_visible()
+        xml = lbx_text(export(page, 'Export LBX'))
+        assert BRAND not in xml, 'member opt-out ignored while the switch is on'
+        page.get_by_role('button', name='Print Preview', exact=True).first.click()
+        expect(page.get_by_role('dialog').get_by_text('Page 1 of 1')).to_be_visible()
+        page.keyboard.press('Escape')
+
+        # Admin turns the switch off: toggle disappears, brand prints again, choice is kept.
+        gate['on'] = False
+        page.reload()
+        # Wait for the member to load, otherwise "no toggle" would pass trivially.
+        expect(page.locator('header button[aria-label^="Account:"]')).to_be_visible(timeout=15000)
+        expect(toggle).to_have_count(0)
+        assert BRAND in lbx_text(export(page, 'Export LBX')), 'paused opt-out must print the brand'
+        assert page.evaluate("JSON.parse(localStorage.getItem('brick-label-studio.settings.v1')).brandLabel") is False
+
+        # Switch back on: the saved choice resumes.
+        gate['on'] = True
+        page.reload()
+        expect(toggle).not_to_be_checked(timeout=15000)
+        assert BRAND not in lbx_text(export(page, 'Export LBX'))
+
         assert not errors, errors
-        print('PASS: brand label in LBX + preview, Avery PDF logo, old opt-out migrated back on, no JS errors')
+        print('PASS: brand label in LBX + preview, Avery PDF logo, old opt-out migrated, guests always branded, '
+              'member toggle gated by admin switch (hide / pause / resume), no JS errors')
         browser.close()
 
 

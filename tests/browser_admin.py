@@ -67,6 +67,7 @@ class FakeApi:
         self.drawing_fail = {'zz200'}
         self.audit = []
         self.artwork_sync = {'enabled': True}
+        self.brand_choice = {'enabled': True}
         self.artwork_list_reads = 0
         self.mutations = []
         self.admin_reads = 0
@@ -248,11 +249,22 @@ class FakeApi:
                                   'artwork-sync')
             return self._send(route, 200, {
                 'enabled': self.artwork_sync['enabled'],
+                'brandChoiceEnabled': self.brand_choice['enabled'],
                 'limits': {'pieces': 30, 'bytes': 5_000_000},
                 'usage': {'members': 2, 'pieces': 7, 'bytes': 1_250_000},
                 'top': [{'id': 'mem-free', 'email': 'ada@example.test', 'pieces': 5, 'bytes': 1_000_000},
                         {'id': 'mem-2', 'email': 'bo@example.test', 'pieces': 2, 'bytes': 250_000}],
             })
+
+        if path == '/brand-label-choice' and method in ('GET', 'PUT'):
+            if method == 'PUT':
+                if body is None or set(body) != {'enabled'}:
+                    return self._send(route, 422, {'detail': 'invalid body'})
+                self.mutations.append((method, path, body))
+                self.brand_choice['enabled'] = body['enabled']
+                self._audit_event('brand-label-choice.enable' if body['enabled'] else 'brand-label-choice.disable',
+                                  'brand-label-choice')
+            return self._send(route, 200, {'enabled': self.brand_choice['enabled']})
 
         self.unexpected.append(f'{method} /api/admin{path}')
         return self._send(route, 404, {'detail': 'not mocked'})
@@ -496,6 +508,16 @@ def run_admin_flow(browser, errors):
     notice(page, 'Member artwork sync is on.')
     expect(sync).to_have_attribute('aria-checked', 'true')
 
+    # Features: "Members can hide the brand label" switch (default on).
+    brand = page.get_by_role('switch', name='Members can hide the brand label', exact=True)
+    expect(brand).to_have_attribute('aria-checked', 'true')
+    brand.click()
+    notice(page, 'Brand label is always printed. Saved member choices are kept.')
+    expect(brand).to_have_attribute('aria-checked', 'false')
+    brand.click()
+    notice(page, 'Members can now hide the brand label.')
+    expect(brand).to_have_attribute('aria-checked', 'true')
+
     # Activity reflects the recorded mutations.
     page.get_by_role('tab', name='Activity', exact=True).click()
     expect(page.get_by_role('list', name='Audit events')).to_contain_text('ada@example.test')
@@ -515,6 +537,8 @@ def run_admin_flow(browser, errors):
         ('PUT', '/categories/Plates', {'hidden': False}),
         ('PUT', '/artwork-sync', {'enabled': False}),
         ('PUT', '/artwork-sync', {'enabled': True}),
+        ('PUT', '/brand-label-choice', {'enabled': False}),
+        ('PUT', '/brand-label-choice', {'enabled': True}),
     ]
     # Bulk audits were recorded first (one part.update per part), before the editor flows.
     bulk_audits = [(e['target'], e['action']) for e in api.audit[:4]]
@@ -563,7 +587,7 @@ def http_status(method, path, headers=None, data=None):
 def check_backend_guards():
     problems = []
     for path in ('/api/admin/users', '/api/admin/parts', '/api/admin/categories', '/api/admin/audit',
-                 '/api/admin/artwork-sync', '/api/account/artwork'):
+                 '/api/admin/artwork-sync', '/api/admin/brand-label-choice', '/api/account/artwork'):
         status = http_status('GET', path)
         if status != 401:
             problems.append(f'GET {path} without auth returned {status}, expected 401')

@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import admin
+import features
 import member_artwork as m
 
 LOCAL = {"Origin": "http://localhost:3001"}
@@ -317,7 +318,7 @@ def _sign_in(monkeypatch, *, admin_role: bool = True, minutes_old: float = 1) ->
     monkeypatch.setattr(admin, "_is_admin", lambda user_id: admin_role)
 
 
-SUMMARY = {"enabled": True, "limits": {"pieces": 30, "bytes": 5_000_000},
+SUMMARY = {"enabled": True, "brandChoiceEnabled": True, "limits": {"pieces": 30, "bytes": 5_000_000},
            "usage": {"members": 2, "pieces": 3, "bytes": 1234}, "top": []}
 
 
@@ -361,6 +362,70 @@ def test_switch_needs_fresh_session_origin_and_strict_body(monkeypatch, switch, 
     assert client.put("/api/admin/artwork-sync", json={"enabled": True}).status_code == 403
     assert client.put("/api/admin/artwork-sync", json={"enabled": True, "x": 1}, headers=LOCAL).status_code == 422
     assert switch["set"] == []
+
+
+# -- brand label choice switch (features.py, shares app_settings) -----------------------------
+
+
+@pytest.fixture
+def brand(monkeypatch, switch):
+    calls: list = []
+    monkeypatch.setattr(features, "set_brand_label_choice", lambda conn, enabled, actor: calls.append((enabled, actor)))
+    monkeypatch.setattr(features, "brand_label_choice", lambda force=False: False)
+    return calls
+
+
+def test_admin_reads_brand_switch(monkeypatch, brand, client):
+    _sign_in(monkeypatch)
+    res = client.get("/api/admin/brand-label-choice")
+    assert res.status_code == 200 and res.json() == {"enabled": False}
+    assert res.headers["cache-control"] == "no-store"
+
+
+def test_admin_turns_brand_choice_on_with_audit(monkeypatch, brand, switch, client):
+    _sign_in(monkeypatch)
+    res = client.put("/api/admin/brand-label-choice", json={"enabled": True}, headers=LOCAL)
+    assert res.status_code == 200 and res.json() == {"enabled": True}
+    assert brand == [(True, "admin-1")]
+    assert switch["audit"] == ["brand-label-choice.enable"]
+    client.put("/api/admin/brand-label-choice", json={"enabled": False}, headers=LOCAL)
+    assert switch["audit"][-1] == "brand-label-choice.disable"
+
+
+def test_brand_switch_guards(monkeypatch, brand, client):
+    _sign_in(monkeypatch, admin_role=False)
+    assert client.get("/api/admin/brand-label-choice").status_code == 403
+    assert client.put("/api/admin/brand-label-choice", json={"enabled": True}, headers=LOCAL).status_code == 403
+    _sign_in(monkeypatch, minutes_old=30)
+    assert client.put("/api/admin/brand-label-choice", json={"enabled": True}, headers=LOCAL).status_code == 403
+    _sign_in(monkeypatch)
+    assert client.put("/api/admin/brand-label-choice", json={"enabled": True}).status_code == 403
+    assert client.put("/api/admin/brand-label-choice", json={"enabled": True, "x": 1}, headers=LOCAL).status_code == 422
+    assert brand == []
+
+
+def test_brand_choice_defaults_on(monkeypatch):
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, *a, **k):
+            class R:
+                def fetchone(self):
+                    return None
+
+            return R()
+
+    class Engine:
+        def connect(self):
+            return Conn()
+
+    monkeypatch.setattr(features, "_cache", None)
+    monkeypatch.setattr(m, "_db", lambda: Engine())
+    assert features.brand_label_choice(force=True) is True
 
 
 # -- live round trip (opt-in) ------------------------------------------------------------------

@@ -402,11 +402,16 @@ def account_config() -> dict[str, bool]:
 @router.get("/account/me")
 def account_me(request: Request) -> dict[str, Any]:
     member = require_member(request)
+    from features import (
+        brand_label_choice,  # lazy: features -> member_artwork -> accounts
+    )
+
     return {
         "id": member["id"],
         "email": member["email"],
         "name": member["name"],
         "emailVerified": member["emailVerified"],
+        "brandLabelChoice": brand_label_choice(),
         **member_flags(member["id"]),
     }
 

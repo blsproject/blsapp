@@ -12,6 +12,8 @@ export interface Member {
   admin?: boolean;
   tier?: "free" | "supporter";
   emailVerified?: boolean;
+  /** Admin switch: members may hide the brand label on their exports. */
+  brandLabelChoice?: boolean;
 }
 
 export interface SavedState {

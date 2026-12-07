@@ -80,7 +80,6 @@ function validatedSettings(input: unknown): Settings {
     if (!own(defaults, key) && own(input, key)) out[key] = boolValue(input[key], key);
   }
   if (own(input, "barcodeTextScale")) out.barcodeTextScale = finiteRange(input.barcodeTextScale, 0.5, 2.5, "barcodeTextScale");
-  out.brandLabel = true;
   return out as unknown as Settings;
 }
 

@@ -47,8 +47,9 @@ export function BackupControls({ settings, queue, member, onRestore }: {
     finally { setReading(false); }
   };
   return (
-    <div role="group" aria-label="Label backup" className="mt-3">
-      <div className="flex flex-wrap gap-2">
+    <div role="group" aria-label="Label backup" className="mb-3">
+      <h2 className="mb-2 text-[12px] font-medium text-zinc-500">Download Backup</h2>
+      <div className="flex flex-wrap justify-center gap-2">
         <button type="button" onClick={download} disabled={reading} className={buttonClass}><Download aria-hidden className="h-3.5 w-3.5" />Download Backup</button>
         <button type="button" onClick={() => input.current?.click()} disabled={reading} className={buttonClass}><Upload aria-hidden className="h-3.5 w-3.5" />{reading ? "Reading Backup…" : "Import Backup"}</button>
       </div>
@@ -57,9 +58,9 @@ export function BackupControls({ settings, queue, member, onRestore }: {
         event.target.value = "";
         if (file) void importFile(file);
       }} />
-      <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500">JSON backup of these labels, print settings and their custom artwork.</p>
-      {error && <p role="alert" className="mt-2 text-[12px] text-red-700">{error}</p>}
-      {status && <p role="status" className="mt-2 text-[12px] text-zinc-600">{status}</p>}
+      <p className="mt-1.5 text-center text-[11px] leading-relaxed text-zinc-500">JSON backup of these labels, print settings and their custom artwork.</p>
+      {error && <p role="alert" className="mt-2 text-center text-[12px] text-red-700">{error}</p>}
+      {status && <p role="status" className="mt-2 text-center text-[12px] text-zinc-600">{status}</p>}
     </div>
   );
 }

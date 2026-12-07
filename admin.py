@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+import features
 import member_artwork
 from accounts import (
     _env,
@@ -2024,6 +2025,25 @@ def put_artwork_sync(
         action = "artwork-sync.enable" if body.enabled else "artwork-sync.disable"
         _audit(conn, actor["id"], action, "artwork-sync", {})
     return member_artwork.admin_summary()
+
+
+@router.put("/brand-label-choice")
+def put_brand_label_choice(
+    body: ArtworkSyncIn, actor: dict[str, Any] = Depends(require_admin_write)
+) -> dict[str, bool]:
+    """Let members hide the brand label (on) or always print it (off). Saved choices are kept."""
+    member_artwork.ensure_schema()
+    with _db().begin() as conn:
+        features.set_brand_label_choice(conn, body.enabled, actor["id"])
+        action = "brand-label-choice.enable" if body.enabled else "brand-label-choice.disable"
+        _audit(conn, actor["id"], action, "brand-label-choice", {})
+    return {"enabled": body.enabled}
+
+
+@router.get("/brand-label-choice")
+def get_brand_label_choice(actor: dict[str, Any] = Depends(require_admin)) -> dict[str, bool]:
+    """Whether signed-in members may hide the brand label on their exports."""
+    return {"enabled": features.brand_label_choice(force=True)}
 
 
 @public_router.get("/catalog-artwork/{part_id}")

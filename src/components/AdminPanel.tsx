@@ -49,6 +49,7 @@ import {
   createPart,
   deleteUser,
   getArtworkSync,
+  getBrandLabelChoice,
   listAudit,
   listCategories,
   listParts,
@@ -57,6 +58,7 @@ import {
   resendUserVerification,
   revokeUserSessions,
   setArtworkSync,
+  setBrandLabelChoice,
   setUserSuspension,
   updateCategory,
   updatePart,
@@ -2142,6 +2144,17 @@ function FeaturesTab({ run, pending }: { run: Run; pending: string | null }) {
   const sync = useAsync(getArtworkSync, []);
   const data = sync.data;
   const key = "feature:artwork-sync";
+  const brand = useAsync(getBrandLabelChoice, []);
+  const brandKey = "feature:brand-label-choice";
+
+  const toggleBrand = (next: boolean) =>
+    run(
+      brandKey,
+      () => setBrandLabelChoice(next).then(brand.reload),
+      next
+        ? "Members can now hide the brand label."
+        : "Brand label is always printed. Saved member choices are kept.",
+    );
 
   const toggle = (next: boolean) =>
     run(
@@ -2155,13 +2168,25 @@ function FeaturesTab({ run, pending }: { run: Run; pending: string | null }) {
   return (
     <>
       <Toolbar id="admin-features-heading" title="Features">
-        <button type="button" onClick={sync.reload} disabled={sync.loading} className={btnSecondary}>
+        <button type="button" onClick={() => { sync.reload(); brand.reload(); }} disabled={sync.loading} className={btnSecondary}>
           {sync.loading ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
           Refresh
         </button>
       </Toolbar>
       <Card labelledBy="admin-features-heading">
         <ListStatus loading={sync.loading && !data} error={sync.error} label="features" onRetry={sync.reload} />
+        {brand.data && (
+          <div className="border-b border-zinc-100 px-4">
+            <Switch
+              label="Members can hide the brand label"
+              description="Shows signed-in members a toggle in Additional Options to hide the “Printed at BrickLabelStudio.com” label on their exports. On by default: members choose. Turning it off prints the label again for everyone; members' saved choices are kept for if you turn it back on. Guests never get the toggle."
+              checked={brand.data.enabled}
+              disabled={pending !== null}
+              busy={pending === brandKey}
+              onChange={(next) => void toggleBrand(next)}
+            />
+          </div>
+        )}
         {data && (
           <div className="px-4">
             <Switch

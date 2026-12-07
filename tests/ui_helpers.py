@@ -64,12 +64,15 @@ def sign_up(page, password='Brick-test-4521'):
 
 def disable_brand_label(page):
     """Turn off the appended brand label so tests can assert exact label counts.
-    There is no UI toggle; the one-time migration key is pre-set so the app
-    keeps the test override."""
+    Guests can't hide the brand label in the product; the dev-server-only key
+    `brick-label-studio.test.no-brand` lets these tests keep brandLabel:false
+    (it is compiled out of production builds). The one-time migration key is
+    pre-set so the app keeps the test override."""
     page.evaluate("""() => {
       const key = 'brick-label-studio.settings.v1';
       const cur = JSON.parse(localStorage.getItem(key) || '{}');
       localStorage.setItem(key, JSON.stringify({ ...cur, brandLabel: false }));
       localStorage.setItem('brick-label-studio.brand-label-on.v1', '1');
+      localStorage.setItem('brick-label-studio.test.no-brand', '1');
     }""")
     page.reload()

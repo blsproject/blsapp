@@ -85,6 +85,17 @@ const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
 const COLOR_DEFAULT_MIGRATED_KEY = "brick-label-studio.color-default.v3";
 const BRAND_LABEL_MIGRATED_KEY = "brick-label-studio.brand-label-on.v1";
+// Dev server only: browser tests that count exact labels set this key so a guest's
+// brandLabel:false is honoured. `import.meta.env.DEV` is false in production builds,
+// so the whole expression (and the key) is compiled out of the published app.
+const DEV_NO_BRAND = import.meta.env.DEV && (() => {
+  try {
+    return localStorage.getItem("brick-label-studio.test.no-brand") === "1";
+  } catch {
+    return false;
+  }
+})();
+
 /** The artwork ink default this build replaces (previous light-grey default). */
 const LEGACY_INK_DEFAULT = "#a0a5a9";
 
@@ -410,7 +421,7 @@ export default function App() {
   const [showAccount, setShowAccount] = useState(false);
   /** Swap in labels and preferences from the member's account or a saved set. */
   const applySaved = (s: Settings, q: QueueItem[]) => {
-    setSettings({ ...s, brandLabel: true });
+    setSettings(s);
     setQueue(q);
     setEditing(null);
     setPreviewUid(null);
@@ -638,6 +649,15 @@ export default function App() {
     () => (isThermal && settings.style === "color" ? { ...settings, style: "shaded" } : settings),
     [settings, isThermal],
   );
+  // Only signed-in members, and only while an admin allows it, can hide the brand
+  // label. A member's saved choice is kept either way and simply paused (exports
+  // print the label again while the gate is off). Guests always get the label, even
+  // if a stored/imported preference says otherwise (e.g. after signing out).
+  const brandChoice = !!account.member?.brandLabelChoice;
+  const exportSettings = useMemo<Settings>(
+    () => (brandChoice || DEV_NO_BRAND || settings.brandLabel !== false ? settings : { ...settings, brandLabel: true }),
+    [settings, brandChoice],
+  );
   const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }) as Settings);
   const { borderStyle, borderCorners, showQr, qrPlacement, customTextColor } = settings;
   const barcodeOnlyActive = !!(settings.showBarcode && settings.barcodeOnly && !settings.centerArtwork);
@@ -720,7 +740,7 @@ export default function App() {
     setBusy(true);
     try {
     await prepareDrawings();
-    const exportPages = buildPages(queue, settings);
+    const exportPages = buildPages(queue, exportSettings);
     const blob = settings.output === "tape" ? await pagesToLbx(exportPages) : pagesToPdf(exportPages);
     const url = URL.createObjectURL(blob);
     const fileName =
@@ -1069,6 +1089,7 @@ export default function App() {
       </Field>
       </>}
       {stock && <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600"><b>{stock.name}</b><p className="mt-1">{stock.w} × {stock.h} mm · {settings.output === 'avery4150' ? 'one die-cut label per PDF page' : `${stock.cols! * stock.rows!} labels per US Letter sheet`}</p></div>}
+      {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
       <h2 className="pt-1 text-[15px] font-semibold">Customize Your Labels</h2>
       <fieldset disabled={barcodeOnlyActive} aria-label="Standard Label Settings" className="m-0 min-w-0 space-y-4 border-0 p-0 disabled:opacity-40">
       <Field label="Artwork">
@@ -1194,6 +1215,7 @@ export default function App() {
       )}
       </>}
       </fieldset>
+      <div className="pt-3">
       <Field label="Additional Options">
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <div className="py-0.5">
@@ -1297,6 +1319,16 @@ export default function App() {
               )}
             </div>
           )}
+          {brandChoice && (
+            <div className="border-t border-zinc-200/70 py-0.5">
+              <Toggle label="Brick Label Studio Label" checked={settings.brandLabel ?? true} onChange={(v) => set("brandLabel", v)} />
+              <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
+                {(settings.brandLabel ?? true)
+                  ? "Adds one small “Printed at BrickLabelStudio.com” label with our logo after your last label. Thanks for spreading the word!"
+                  : "No brand label is added to your prints."}
+              </p>
+            </div>
+          )}
         </div>
       </Field>
       <Field label="Advanced Options">
@@ -1360,8 +1392,15 @@ export default function App() {
           </div>
         </div>
       </Field>
-      {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
-      <div className="border-t border-zinc-200 pt-4">
+      </div>
+      <div className="pt-4">
+        <BackupControls settings={settings} queue={queue} member={!!account.member} onRestore={(backup) => {
+          const ids = restoreCustomArtwork(backup.artwork);
+          applySaved(backup.settings, backup.queue.map((item) => ({ ...item, partId: ids.get(item.partId) ?? item.partId })));
+          setArtVersion((v) => v + 1);
+          syncArtwork();
+        }} />
+        <div className="border-t border-zinc-200 pt-4">
         <button
           type="button"
           onClick={resetEverything}
@@ -1372,6 +1411,7 @@ export default function App() {
         <p className="mt-1.5 text-center text-[11px] leading-relaxed text-zinc-500">
           Starts fresh like a first visit: signs out and clears labels, settings and uploads on this device.
         </p>
+        </div>
       </div>
     </div>
   );
@@ -1501,14 +1541,14 @@ export default function App() {
           {previewSize.h} × {Number(previewLen.toFixed(3))} mm
         </span>
       </div>
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-4 py-4 lg:px-2.5 lg:py-5">
+      <div className="relative overflow-hidden rounded-2xl bg-primary px-4 py-4 lg:px-2.5 lg:py-5">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
         <div className="relative mx-auto flex justify-center">
           <div className="w-full max-w-[260px] overflow-hidden rounded-[3px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/10 sm:max-w-[340px] lg:max-w-full">
             <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[30dvh] w-full" />
           </div>
         </div>
-        <p className="relative mt-3 text-center text-[11.5px] text-white/50 lg:mt-3">
+        <p className="relative mt-3 text-center text-[11.5px] text-white/60 lg:mt-3">
           {queue.length ? previewResolved.name : "Sample Label · Add Parts to Begin"} · {stock ? stock.name : `${settings.tape} mm Tape`}
         </p>
       </div>
@@ -1516,7 +1556,7 @@ export default function App() {
   );
 
   const mobilePreviewCard = (
-    <div className="rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 px-3 pb-3 pt-2.5">
+    <div className="rounded-2xl bg-primary px-3 pb-3 pt-2.5">
       <div className="relative overflow-hidden rounded-xl">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
         <div className="relative flex justify-center">
@@ -1527,11 +1567,11 @@ export default function App() {
       </div>
       <div className="mt-2.5 flex items-baseline justify-between gap-2 px-0.5">
         <h2 className="text-[13px] font-semibold text-white">Preview</h2>
-        <span className="shrink-0 text-[11.5px] tabular-nums text-white/60">
+        <span className="shrink-0 text-[11.5px] tabular-nums text-white/70">
           {previewSize.h} × {Number(previewLen.toFixed(3))} mm
         </span>
       </div>
-      <p className="mt-0.5 truncate px-0.5 text-[11.5px] leading-snug text-white/50">
+      <p className="mt-0.5 truncate px-0.5 text-[11.5px] leading-snug text-white/60">
         {queue.length ? previewResolved.name : "Sample Label · Add Parts to Begin"} · {stock ? stock.name : `${settings.tape} mm Tape`}
       </p>
     </div>
@@ -1567,12 +1607,6 @@ export default function App() {
               )}
             </div>
             {queueList}
-            <BackupControls settings={settings} queue={queue} member={!!account.member} onRestore={(backup) => {
-              const ids = restoreCustomArtwork(backup.artwork);
-              applySaved(backup.settings, backup.queue.map((item) => ({ ...item, partId: ids.get(item.partId) ?? item.partId })));
-              setArtVersion((v) => v + 1);
-              syncArtwork();
-            }} />
           </div>
 
           {/* Settings */}
@@ -1778,7 +1812,7 @@ export default function App() {
       <PrintPreviewModal
         open={showPreview}
         onClose={() => setShowPreview(false)}
-        settings={settings}
+        settings={exportSettings}
         queue={queue}
         totalLabels={totalLabels}
       />

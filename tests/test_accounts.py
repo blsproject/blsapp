@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from starlette.requests import Request
 
 import accounts
+import features
 from main import app
 
 client = TestClient(app)
@@ -66,6 +67,7 @@ def test_me_reports_email_verification_without_session_time(monkeypatch):
         },
     )
     monkeypatch.setattr(accounts, "member_flags", lambda user_id: {"admin": False, "tier": "free"})
+    monkeypatch.setattr(features, "brand_label_choice", lambda: False)
     res = client.get("/api/account/me")
     assert res.status_code == 200
     assert res.json() == {
@@ -73,6 +75,18 @@ def test_me_reports_email_verification_without_session_time(monkeypatch):
         "email": "owner@example.com",
         "name": "Owner",
         "emailVerified": False,
+        "brandLabelChoice": False,
         "admin": False,
         "tier": "free",
     }
+    monkeypatch.setattr(features, "brand_label_choice", lambda: True)
+    assert client.get("/api/account/me").json()["brandLabelChoice"] is True
+
+
+def test_brand_label_choice_fails_open(monkeypatch):
+    def boom():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(features, "_cache", None)
+    monkeypatch.setattr(features.member_artwork, "_db", boom)
+    assert features.brand_label_choice(force=True) is True
