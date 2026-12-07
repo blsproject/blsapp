@@ -218,6 +218,29 @@ def test_custom_domain_ignores_same_origin_proof_for_other_hosts(guarded, monkey
     assert guarded.patch("/probe", headers=headers).status_code == 403
 
 
+@pytest.mark.parametrize("configured_domain", ["", "deployment.example"])
+def test_canonical_site_alias_is_trusted(guarded, monkeypatch, configured_domain):
+    monkeypatch.setenv("WORKSHOP_CUSTOM_DOMAIN", configured_domain)
+    headers = {
+        "Origin": "https://bricklabelstudio.com",
+        "Referer": "https://bricklabelstudio.com/about",
+        "Sec-Fetch-Site": "same-origin",
+    }
+    assert guarded.patch("/probe", headers=headers).status_code == 200
+    for origin in (
+        "http://bricklabelstudio.com",
+        "https://bricklabelstudio.com.evil.example",
+        "https://evil.bricklabelstudio.com",
+        "https://www.bricklabelstudio.com",
+    ):
+        assert guarded.patch("/probe", headers={"Origin": origin}).status_code == 403
+    for override in (
+        {"Sec-Fetch-Site": "cross-site"},
+        {"Referer": "https://evil.example/"},
+    ):
+        assert guarded.patch("/probe", headers={**headers, **override}).status_code == 403
+
+
 # -- role and re-auth -------------------------------------------------------------------
 
 

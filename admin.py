@@ -479,13 +479,17 @@ def _origin_of(value: str) -> str | None:
 
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
+# Our canonical site may be a domain alias, not WORKSHOP_CUSTOM_DOMAIN.
+# Explicit trust only: never infer an allowed origin from Host/forwarded headers.
+ADMIN_SITE_ORIGINS = frozenset({"https://bricklabelstudio.com"})
 
 
 def _origin_guard(request: Request) -> None:
     """Unsafe methods must come from the trusted origin, never from a cross-site page.
 
-    With ``WORKSHOP_CUSTOM_DOMAIN`` set, the request origin must equal
-    ``https://<domain>`` exactly. Without it (sandbox), a request is trusted when
+    The canonical site origin is explicitly trusted. With
+    ``WORKSHOP_CUSTOM_DOMAIN`` set, that exact HTTPS origin is also trusted.
+    Without it (sandbox), a request is trusted when
     the browser reports ``Sec-Fetch-Site: same-origin`` and ``Origin`` and
     ``Referer`` name the same origin, or when it comes from localhost.
     """
@@ -509,7 +513,9 @@ def _origin_guard(request: Request) -> None:
     if seen is None:
         raise forbidden
     domain = os.environ.get("WORKSHOP_CUSTOM_DOMAIN", "").strip().lower()
-    if domain:
+    if seen in ADMIN_SITE_ORIGINS:
+        allowed = True
+    elif domain:
         allowed = seen == f"https://{domain}"
     else:
         same_origin = fetch_site == "same-origin" and origin is not None and referer_origin is not None
