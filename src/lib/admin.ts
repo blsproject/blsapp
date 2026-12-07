@@ -87,15 +87,15 @@ export interface AdminAuditEvent {
 export const ARTWORK_MAX_BYTES = 5 * 1024 * 1024;
 export const ARTWORK_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 
-export const SESSION_MESSAGE = "Sign out and sign back in to confirm sensitive changes.";
+export const SESSION_MESSAGE = "For security, admin changes require a sign-in within the last 15 minutes. Sign out using the account menu, sign back in, then retry your change. Refreshing the page won’t renew this window.";
 const READ_SESSION_MESSAGE = "Your admin session isn’t active. Sign out and sign back in to continue.";
 
 export class AdminError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
+    this.status = status;
     this.name = "AdminError";
   }
 }
@@ -156,12 +156,11 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 
   if (!res.ok) {
     const upstream = detailText(data);
-    // Neon Auth permission refusals are actionable and must reach the admin unchanged.
-    if (res.status === 403 && opts.mutation && upstream?.includes("Neon Auth")) {
-      throw new AdminError(upstream, res.status);
+    if (res.status === 403 && opts.mutation && upstream === "Recent sign-in required") {
+      throw new AdminError(SESSION_MESSAGE, res.status);
     }
-    if (res.status === 401 || res.status === 403) {
-      throw new AdminError(opts.mutation ? SESSION_MESSAGE : READ_SESSION_MESSAGE, res.status);
+    if (res.status === 401) {
+      throw new AdminError(READ_SESSION_MESSAGE, res.status);
     }
     throw new AdminError(upstream ?? `Request failed (${res.status}).`, res.status);
   }
