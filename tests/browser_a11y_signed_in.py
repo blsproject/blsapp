@@ -54,6 +54,20 @@ def member_sweep(browser, errors):
     settle(page)
     check_a11y(page, 'member account dialog')
     close(page)
+
+    page.get_by_role('button', name='Interface & Accessibility Settings').first.click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    page.wait_for_timeout(600)
+    settle(page)
+    check_a11y(page, 'member interface settings')
+    close(page)
+
+    page.get_by_role('button', name='Print Preview', exact=True).first.click()
+    expect(page.get_by_role('dialog', name='Print Preview')).to_be_visible(timeout=30000)
+    page.wait_for_timeout(600)
+    settle(page)
+    check_a11y(page, 'member print preview')
+    close(page)
     context.close()
 
 
@@ -71,6 +85,19 @@ def admin_sweep(browser, errors):
         page.wait_for_timeout(400)
         settle(page)
         check_a11y(page, f'admin: {tab}')
+
+    # Catalog states: quick filters, a bulk selection, and the part editor.
+    page.get_by_role('tab', name='Catalog', exact=True).click()
+    settle(page)
+    expect(page.get_by_role('radiogroup', name='Quick filter', exact=True)).to_be_visible()
+    parts = page.get_by_role('list', name='Parts', exact=True)
+    parts.get_by_role('checkbox', name='Select 3001').check()
+    expect(page.get_by_role('group', name='Bulk actions')).to_contain_text('1 selected')
+    check_a11y(page, 'admin: catalog with bulk selection')
+    parts.get_by_role('listitem').filter(has_text='3001 · Bricks').get_by_role('button').first.click()
+    expect(page.get_by_role('form', name='Edit 3001')).to_be_visible()
+    settle(page)
+    check_a11y(page, 'admin: part editor')
     context.close()
 
 
