@@ -1795,12 +1795,12 @@ export default function App() {
                       <span className="font-semibold text-zinc-800">{favoriteParts.length}</span> part{favoriteParts.length === 1 ? "" : "s"}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {favoriteParts.length > 0 && (
                       <button
                         type="button"
                         onClick={() => addMany(favoriteParts.map((p) => p.id))}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-[14px] font-semibold text-primary-foreground transition hover:brightness-110"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3.5 py-2 text-[14px] font-semibold text-primary-foreground transition hover:brightness-110"
                       >
                         <Layers className="h-4 w-4" /> Add All to Labels ({favoriteParts.length})
                       </button>
