@@ -241,6 +241,9 @@ class FakeDB:
         if sql.startswith("SELECT image_key FROM page_content"):
             row = self.page_content.get((p["p"], p["k"]))
             return _Result([_Row(image_key=row.get("image_key"))]) if row else _Result()
+        if sql.startswith("SELECT value FROM page_content"):  # previous text, read before an edit
+            row = self.page_content.get((p["p"], p["k"]))
+            return _Result([_Row(value=row["value"])]) if row and row["kind"] == "text" else _Result()
         if sql.startswith("INSERT INTO page_content"):
             entry = self.page_content.setdefault((p["p"], p["k"]), {"kind": "text", "value": "", "image_key": None})
             entry["kind"] = "image" if "kind = 'image'" in sql or "'image', ''" in sql else "text"

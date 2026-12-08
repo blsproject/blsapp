@@ -82,6 +82,8 @@ export interface AdminAuditEvent {
   action: string;
   target: string;
   createdAt: string;
+  /** True when the entry stored a before-state, so Revert can undo it. */
+  revertible: boolean;
 }
 
 export const ARTWORK_MAX_BYTES = 5 * 1024 * 1024;
@@ -286,6 +288,13 @@ export function updateCategory(name: string, patch: CategoryPatch) {
 
 export function listAudit() {
   return request<{ events: AdminAuditEvent[] }>("/audit");
+}
+
+/** Undo an Activity entry. Only entries recorded with a before-state can be reverted. */
+export function revertAudit(id: string | number) {
+  return mutate<{ reverted: string | number; action: string; target: string }>(`/audit/${encodeURIComponent(String(id))}/revert`, {
+    method: "POST",
+  });
 }
 
 /** Member artwork sync: global switch, per-member limits and bucket usage. */

@@ -12,6 +12,7 @@ import io
 import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, Response, UploadFile
@@ -643,7 +644,7 @@ def test_bulk_category_move_cleans_the_name(monkeypatch, client, overlay):
     assert res.status_code == 200
     assert res.json() == {"changed": 1, "missing": [], "action": "category"}
     assert engine.targets == ["3710", "3710"]
-    assert engine.details == [{"action": "category", "cat": "Big plates"}]
+    assert engine.details == [{"action": "category", "cat": "Big plates", "before": {"cat": None}}]
 
 
 def test_bulk_category_requires_a_category(monkeypatch, client, overlay):
@@ -707,6 +708,137 @@ def test_bulk_invalidates_the_overlay(monkeypatch, client, overlay):
     res = client.put("/api/admin/parts/bulk", json={"ids": ["3001"], "action": "hide"}, headers=LOCAL)
     assert res.status_code == 200
     assert calls == [1]
+
+
+# -- activity revert ------------------------------------------------------------------
+
+
+class _AuditReader:
+    """Serves audit rows to list_audit, the only read the Activity tab makes."""
+
+    def __init__(self, rows) -> None:
+        self._rows = rows
+
+    @contextmanager
+    def connect(self):
+        yield self
+
+    def execute(self, stmt, params=None):
+        return SimpleNamespace(fetchall=lambda: self._rows)
+
+
+@pytest.fixture
+def revert_env(monkeypatch, client, overlay):
+    overlay(_snap(categories={"Bricks": {"hidden": False, "deleted": False}}))
+    _sign_in(monkeypatch)
+    engine = FakeEngine()
+    monkeypatch.setattr(admin, "_db", lambda: engine)
+    monkeypatch.setattr(admin, "_admin_part_view", lambda part_id: {"id": part_id})
+    monkeypatch.setattr(admin, "_invalidate", lambda: None)
+    monkeypatch.setattr(admin, "_invalidate_content", lambda page=None: None)
+    return engine
+
+
+def test_part_edit_records_the_values_it_replaces(client, revert_env):
+    revert_env.part_rows["3001"] = SimpleNamespace(name=None, cat="Old", hidden=False, deleted=False, image_hidden=False)
+    res = client.put("/api/admin/parts/3001", json={"cat": "New"}, headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert revert_env.details[-1] == {"cat": "New", "before": {"cat": "Old"}}
+
+
+def test_category_edit_records_the_values_it_replaces(client, revert_env):
+    revert_env.category_rows["Bricks"] = SimpleNamespace(hidden=False, deleted=False)
+    res = client.put("/api/admin/categories/Bricks", json={"hidden": True}, headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert revert_env.details[-1] == {"hidden": True, "before": {"hidden": False}}
+
+
+def test_content_edit_records_the_previous_text(client, revert_env):
+    revert_env.content_rows[("about", "intro")] = SimpleNamespace(value="Old intro")
+    res = client.put("/api/admin/content/about/intro", json={"value": "New intro"}, headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert revert_env.details[-1] == {"length": 9, "before": {"value": "Old intro"}}
+
+
+def test_revert_part_restores_previous_values_and_logs_its_own_entry(client, revert_env):
+    revert_env.part_rows["3001"] = SimpleNamespace(name=None, cat="New", hidden=False, deleted=False, image_hidden=False)
+    revert_env.audit_rows[7] = SimpleNamespace(action="part.update", target="3001", detail={"cat": "New", "before": {"cat": "Old"}})
+    res = client.post("/api/admin/audit/7/revert", headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert res.json() == {"reverted": 7, "action": "part.update", "target": "3001"}
+    assert revert_env.override_writes[-1]["cat"] == "Old"
+    assert revert_env.details[-1] == {"cat": "Old", "before": {"cat": "New"}, "revertOf": 7}
+
+
+def test_revert_still_applies_after_the_item_was_edited_again(client, revert_env):
+    revert_env.part_rows["3001"] = SimpleNamespace(name="Renamed", cat="Newer", hidden=True, deleted=False, image_hidden=False)
+    revert_env.audit_rows[7] = SimpleNamespace(action="part.update", target="3001", detail={"cat": "New", "before": {"cat": "Old"}})
+    res = client.post("/api/admin/audit/7/revert", headers=LOCAL)
+    assert res.status_code == 200, res.text
+    write = revert_env.override_writes[-1]
+    assert write["cat"] == "Old"
+    assert write["name"] == "Renamed" and write["hidden"] is True  # later edits to other fields survive
+    assert revert_env.details[-1]["before"] == {"cat": "Newer"}
+
+
+def test_revert_category_restores_previous_flags(client, revert_env):
+    revert_env.category_rows["Bricks"] = SimpleNamespace(hidden=True, deleted=False)
+    revert_env.audit_rows[8] = SimpleNamespace(action="category.update", target="Bricks", detail={"hidden": True, "before": {"hidden": False}})
+    res = client.post("/api/admin/audit/8/revert", headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert revert_env.category_writes[-1]["hidden"] is False
+    assert revert_env.details[-1] == {"hidden": False, "before": {"hidden": True}, "revertOf": 8}
+
+
+def test_revert_content_text_restores_previous_text(client, revert_env):
+    revert_env.content_rows[("about", "intro")] = SimpleNamespace(value="New intro")
+    revert_env.audit_rows[9] = SimpleNamespace(action="content.text", target="about/intro", detail={"length": 9, "before": {"value": "Old intro"}})
+    res = client.post("/api/admin/audit/9/revert", headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert revert_env.content_rows[("about", "intro")].value == "Old intro"
+    assert revert_env.details[-1] == {"length": 9, "before": {"value": "New intro"}, "revertOf": 9}
+
+
+def test_revert_content_text_to_the_default_removes_the_override(client, revert_env):
+    revert_env.content_rows[("about", "intro")] = SimpleNamespace(value="New intro")
+    revert_env.audit_rows[9] = SimpleNamespace(action="content.text", target="about/intro", detail={"length": 9, "before": {"value": None}})
+    res = client.post("/api/admin/audit/9/revert", headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert ("about", "intro") not in revert_env.content_rows
+
+
+def test_entries_written_before_this_change_cannot_be_reverted(client, revert_env):
+    revert_env.audit_rows[3] = SimpleNamespace(action="part.update", target="3001", detail={"cat": "Old"})
+    res = client.post("/api/admin/audit/3/revert", headers=LOCAL)
+    assert res.status_code == 409
+    assert revert_env.override_writes == []
+
+
+def test_creations_and_unknown_entries_cannot_be_reverted(client, revert_env):
+    revert_env.audit_rows[4] = SimpleNamespace(action="part.create", target="9999", detail={"name": "X", "cat": "Y"})
+    assert client.post("/api/admin/audit/4/revert", headers=LOCAL).status_code == 409
+    assert client.post("/api/admin/audit/404/revert", headers=LOCAL).status_code == 404
+
+
+def test_revert_needs_fresh_session(monkeypatch, client, revert_env):
+    revert_env.audit_rows[7] = SimpleNamespace(action="part.update", target="3001", detail={"cat": "New", "before": {"cat": "Old"}})
+    _sign_in(monkeypatch, minutes_old=16)
+    assert client.post("/api/admin/audit/7/revert", headers=LOCAL).status_code == 403
+    assert revert_env.override_writes == []
+
+
+def test_activity_list_marks_only_entries_with_a_before_state(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch)
+    when = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    monkeypatch.setattr(admin, "_db", lambda: _AuditReader([
+        SimpleNamespace(id=3, actor="admin-1", action="part.update", target="3001", detail={"cat": "Old", "before": {"cat": "Older"}}, created_at=when),
+        SimpleNamespace(id=2, actor="admin-1", action="part.update", target="3002", detail={"cat": "Old"}, created_at=when),
+        SimpleNamespace(id=1, actor="admin-1", action="part.create", target="9999", detail={"name": "X"}, created_at=when),
+    ]))
+    events = client.get("/api/admin/audit").json()["events"]
+    assert [event["revertible"] for event in events] == [True, False, False]
+    assert all("detail" not in event for event in events)
 
 
 def test_admin_drawing_serves_hidden_and_deleted_parts(monkeypatch, client, overlay):
@@ -1004,6 +1136,16 @@ class RecordingStore:
         self.objects.pop(key, None)
 
 
+class _Rows:
+    """Minimal stand-in for a SQLAlchemy result holding at most one row."""
+
+    def __init__(self, row) -> None:
+        self._row = row
+
+    def fetchone(self):
+        return self._row
+
+
 class FakeEngine:
     """Records SQL per transaction; the insert of new artwork can be made to fail."""
 
@@ -1014,6 +1156,14 @@ class FakeEngine:
         self.details: list[dict] = []
         self.commits = 0
         self.rollbacks = 0
+        # Stored rows the SELECTs read back (keyed like the WHERE clauses).
+        self.part_rows: dict[str, SimpleNamespace] = {}
+        self.category_rows: dict[str, SimpleNamespace] = {}
+        self.content_rows: dict[tuple[str, str], SimpleNamespace] = {}
+        self.audit_rows: dict[int, SimpleNamespace] = {}
+        # Parameters of every override write, in order.
+        self.override_writes: list[dict] = []
+        self.category_writes: list[dict] = []
 
     @contextmanager
     def begin(self):
@@ -1028,6 +1178,28 @@ class FakeEngine:
 
     def execute(self, stmt, params=None):
         sql = str(stmt)
+        if sql.lstrip().upper().startswith("SELECT"):
+            if "FROM part_overrides WHERE" in sql:
+                return _Rows(self.part_rows.get(params["p"]))
+            if "FROM category_overrides WHERE" in sql:
+                return _Rows(self.category_rows.get(params["n"]))
+            if "FROM page_content WHERE" in sql:
+                return _Rows(self.content_rows.get((params["p"], params["k"])))
+            if "FROM admin_audit WHERE" in sql:
+                return _Rows(self.audit_rows.get(params["i"]))
+        if "INSERT INTO category_overrides" in sql:
+            self.statements.append("category")
+            self.targets.append(params["n"])
+            self.category_writes.append(dict(params))
+            return None
+        if "INSERT INTO page_content" in sql or "DELETE FROM page_content" in sql:
+            self.statements.append("content")
+            self.targets.append(f"{params['p']}/{params['k']}")
+            if "DELETE" not in sql:
+                self.content_rows[(params["p"], params["k"])] = SimpleNamespace(value=params["v"])
+            else:
+                self.content_rows.pop((params["p"], params["k"]), None)
+            return None
         if "INSERT INTO catalog_artwork" in sql:
             self.statements.append("insert")
             if self.fail_insert:
@@ -1037,6 +1209,7 @@ class FakeEngine:
         elif "INSERT INTO part_overrides" in sql:
             self.statements.append("override")
             self.targets.append(params["p"] if params else "?")
+            self.override_writes.append(dict(params or {}))
         elif "pg_advisory_xact_lock" in sql:
             self.statements.append("lock")
         elif "INSERT INTO admin_audit" in sql:

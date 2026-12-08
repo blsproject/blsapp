@@ -51,6 +51,7 @@ import {
   getArtworkSync,
   getBrandLabelChoice,
   listAudit,
+  revertAudit,
   listCategories,
   listParts,
   listUsers,
@@ -106,6 +107,8 @@ const btnPrimary = `${btnBase} bg-primary text-primary-foreground shadow-sm hove
 const btnSecondary = `${btnBase} bg-white text-zinc-800 ring-1 ring-zinc-200 hover:bg-zinc-50 focus-visible:ring-primary/20`;
 const btnDanger = `${btnBase} bg-red-600 text-white shadow-sm hover:bg-red-700 focus-visible:ring-red-300`;
 const btnGhostDanger = `${btnBase} text-red-700 ring-1 ring-red-200 hover:bg-red-50 focus-visible:ring-red-200`;
+const btnRevert =
+  "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] font-semibold text-zinc-800 ring-1 ring-zinc-200 transition hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-40";
 const fieldClass =
   "h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-[14px] outline-none transition placeholder:text-zinc-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:opacity-50";
 
@@ -2246,6 +2249,8 @@ function ActivityTab() {
   const audit = useAsync(() => listAudit().then((r) => r.events), []);
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [reverting, setReverting] = useState<string | null>(null);
 
   const needle = q.trim().toLowerCase();
   const events: AdminAuditEvent[] = (audit.data ?? []).filter((e) =>
@@ -2257,6 +2262,25 @@ function ActivityTab() {
     setPage(1);
   };
 
+  const revert = async (e: AdminAuditEvent) => {
+    if (reverting) return;
+    const ok = window.confirm(
+      `Revert "${e.action}" on ${e.target}? The values this change replaced will be restored. The revert is logged as a new entry.`,
+    );
+    if (!ok) return;
+    setReverting(String(e.id));
+    setNotice(null);
+    try {
+      await revertAudit(e.id);
+      setNotice({ kind: "status", text: `Reverted ${e.target}.` });
+      audit.reload();
+    } catch (err) {
+      setNotice({ kind: "error", text: messageOf(err) });
+    } finally {
+      setReverting(null);
+    }
+  };
+
   return (
     <>
       <Toolbar id="admin-activity-heading" title="Activity">
@@ -2266,6 +2290,7 @@ function ActivityTab() {
           Refresh
         </button>
       </Toolbar>
+      <NoticeBar notice={notice} onDismiss={() => setNotice(null)} />
       <Card labelledBy="admin-activity-heading">
         <ListStatus loading={audit.loading && !audit.data} error={audit.error} label="activity" onRetry={audit.reload} />
         {!audit.loading && !audit.error && events.length === 0 && <Empty>No activity matches this search.</Empty>}
@@ -2279,6 +2304,21 @@ function ActivityTab() {
                 <time dateTime={e.createdAt} className="w-full text-[12px] text-zinc-400 sm:w-auto">
                   {formatActivityTime(e.createdAt)}
                 </time>
+                <button
+                  type="button"
+                  onClick={() => revert(e)}
+                  disabled={!e.revertible || reverting !== null}
+                  title={
+                    e.revertible
+                      ? "Restore the values this change replaced"
+                      : "Recorded before revert support; no previous values were stored"
+                  }
+                  aria-label={`Revert ${e.action} on ${e.target}`}
+                  className={btnRevert}
+                >
+                  {reverting === String(e.id) ? <Spinner /> : <RotateCcw aria-hidden className="h-3.5 w-3.5" />}
+                  Revert
+                </button>
               </li>
             ))}
           </ul>
@@ -2288,6 +2328,7 @@ function ActivityTab() {
     </>
   );
 }
+
 
 function formatActivityTime(iso: string): string {
   const d = new Date(iso);

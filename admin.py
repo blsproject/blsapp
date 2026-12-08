@@ -655,6 +655,115 @@ def _upsert_part_override(
     )
 
 
+# Audit actions whose entries carry a "before" snapshot and can be reverted.
+REVERTIBLE_ACTIONS = frozenset({"part.update", "category.update", "content.text"})
+PART_FIELDS = frozenset({"name", "cat", "hidden", "deleted", "imageHidden"})
+CATEGORY_FIELDS = frozenset({"hidden", "deleted"})
+
+
+def _revertible(action: str, detail: Any) -> bool:
+    before = detail.get("before") if isinstance(detail, dict) else None
+    return action in REVERTIBLE_ACTIONS and isinstance(before, dict) and bool(before)
+
+
+def _part_values(conn: Any, part_id: str) -> dict[str, Any]:
+    """Stored override values for a part; locks the row for the rest of the transaction."""
+    row = conn.execute(
+        text("SELECT name, cat, hidden, deleted, image_hidden FROM part_overrides WHERE part_id = :p FOR UPDATE"),
+        {"p": part_id},
+    ).fetchone()
+    if row is None:
+        return {"name": None, "cat": None, "hidden": False, "deleted": False, "imageHidden": False}
+    return {"name": row.name, "cat": row.cat, "hidden": row.hidden, "deleted": row.deleted, "imageHidden": row.image_hidden}
+
+
+def _restore_part(conn: Any, part_id: str, fields: dict[str, Any], updated_by: str) -> dict[str, Any]:
+    """Write ``fields`` back exactly (None clears a name or category). Returns the values they replaced."""
+    current = _part_values(conn, part_id)
+    merged = {**current, **fields}
+    conn.execute(
+        text(
+            """
+            INSERT INTO part_overrides (part_id, name, cat, hidden, deleted, image_hidden, is_new, updated_at, updated_by)
+            VALUES (:p, :name, :cat, :hidden, :deleted, :image_hidden, FALSE, NOW(), :by)
+            ON CONFLICT (part_id) DO UPDATE SET
+                name = EXCLUDED.name,
+                cat = EXCLUDED.cat,
+                hidden = EXCLUDED.hidden,
+                deleted = EXCLUDED.deleted,
+                image_hidden = EXCLUDED.image_hidden,
+                updated_at = NOW(),
+                updated_by = EXCLUDED.updated_by
+            """
+        ),
+        {
+            "p": part_id,
+            "name": merged["name"],
+            "cat": merged["cat"],
+            "hidden": bool(merged["hidden"]),
+            "deleted": bool(merged["deleted"]),
+            "image_hidden": bool(merged["imageHidden"]),
+            "by": updated_by,
+        },
+    )
+    return {field: current[field] for field in fields}
+
+
+def _category_values(conn: Any, name: str) -> dict[str, Any]:
+    row = conn.execute(
+        text("SELECT hidden, deleted FROM category_overrides WHERE name = :n FOR UPDATE"),
+        {"n": name},
+    ).fetchone()
+    if row is None:
+        return {"hidden": False, "deleted": False}
+    return {"hidden": row.hidden, "deleted": row.deleted}
+
+
+def _restore_category(conn: Any, name: str, fields: dict[str, Any], updated_by: str) -> dict[str, Any]:
+    current = _category_values(conn, name)
+    merged = {**current, **fields}
+    conn.execute(
+        text(
+            """
+            INSERT INTO category_overrides (name, hidden, deleted, updated_at, updated_by)
+            VALUES (:n, :hidden, :deleted, NOW(), :by)
+            ON CONFLICT (name) DO UPDATE SET
+                hidden = EXCLUDED.hidden,
+                deleted = EXCLUDED.deleted,
+                updated_at = NOW(),
+                updated_by = EXCLUDED.updated_by
+            """
+        ),
+        {"n": name, "hidden": bool(merged["hidden"]), "deleted": bool(merged["deleted"]), "by": updated_by},
+    )
+    return {field: current[field] for field in fields}
+
+
+def _content_text(conn: Any, page: str, key: str) -> str | None:
+    row = conn.execute(
+        text("SELECT value FROM page_content WHERE page = :p AND key = :k AND kind = 'text' FOR UPDATE"),
+        {"p": page, "k": key},
+    ).fetchone()
+    return row.value if row else None
+
+
+def _restore_content_text(conn: Any, page: str, key: str, value: str | None, updated_by: str) -> None:
+    if value is None:
+        conn.execute(text("DELETE FROM page_content WHERE page = :p AND key = :k AND kind = 'text'"), {"p": page, "k": key})
+        return
+    conn.execute(
+        text(
+            """
+            INSERT INTO page_content (page, key, kind, value, updated_at, updated_by)
+            VALUES (:p, :k, 'text', :v, NOW(), :by)
+            ON CONFLICT (page, key) DO UPDATE SET
+                value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+            """
+        ),
+        {"p": page, "k": key, "v": value, "by": updated_by},
+    )
+
+
 # -- admin view builders ------------------------------------------------------------
 
 
@@ -1048,6 +1157,7 @@ def set_content_text(
     if len(value) > rule["max"]:
         raise HTTPException(status_code=422, detail=f"Text must be {rule['max']} characters or fewer")
     with _db().begin() as conn:
+        previous = _content_text(conn, page, key)
         conn.execute(
             text(
                 """
@@ -1059,7 +1169,13 @@ def set_content_text(
             ),
             {"p": page, "k": key, "v": value, "by": actor["id"]},
         )
-        _audit(conn, actor["id"], "content.text", f"{page}/{key}", {"length": len(value)})
+        _audit(
+            conn,
+            actor["id"],
+            "content.text",
+            f"{page}/{key}",
+            {"length": len(value), "before": {"value": previous}},
+        )
     _invalidate_content(page)
     return {"page": page, "key": key, "kind": "text", "value": value}
 
@@ -1762,12 +1878,14 @@ def bulk_update_parts(
             except HTTPException:
                 missing.append(part_id)
                 continue
+            field = "cat" if body.action == "category" else "hidden"
+            before = {field: _part_values(conn, part_id)[field]}
             if body.action == "category":
                 _upsert_part_override(conn, part_id, actor["id"], cat=changes["cat"])
             else:
                 hidden = body.action == "hide"
                 _upsert_part_override(conn, part_id, actor["id"], hidden=hidden)
-            _audit(conn, actor["id"], "part.update", part_id, dict(changes))
+            _audit(conn, actor["id"], "part.update", part_id, {**changes, "before": before})
             changed += 1
     _invalidate()
     return {"changed": changed, "missing": missing, "action": body.action}
@@ -1787,6 +1905,8 @@ def update_part(
     if "cat" in changes:
         changes["cat"] = _clean_text(changes["cat"], "Category")
     with _db().begin() as conn:
+        current = _part_values(conn, part_id)
+        before = {field: current[field] for field in changes if field in PART_FIELDS}
         _upsert_part_override(
             conn,
             part_id,
@@ -1797,7 +1917,7 @@ def update_part(
             deleted=changes.get("deleted"),
             image_hidden=changes.get("imageHidden"),
         )
-        _audit(conn, actor["id"], "part.update", part_id, changes)
+        _audit(conn, actor["id"], "part.update", part_id, {**changes, "before": before})
     _invalidate()
     return _admin_part_view(part_id)
 
@@ -1954,6 +2074,8 @@ def update_category(
         raise HTTPException(status_code=404, detail="Category not found")
     changes = body.model_dump(exclude_none=True)
     with _db().begin() as conn:
+        current = _category_values(conn, name)
+        before = {field: current[field] for field in changes if field in CATEGORY_FIELDS}
         conn.execute(
             text(
                 """
@@ -1968,7 +2090,7 @@ def update_category(
             ),
             {"n": name, "hidden": changes.get("hidden"), "deleted": changes.get("deleted"), "by": actor["id"]},
         )
-        _audit(conn, actor["id"], "category.update", name, changes)
+        _audit(conn, actor["id"], "category.update", name, {**changes, "before": before})
     _invalidate()
     snap = _snapshot(force=True)
     counts = _category_counts(snap)
@@ -1990,7 +2112,7 @@ def list_audit(
         rows = conn.execute(
             text(
                 """
-                SELECT id, actor, action, target, created_at
+                SELECT id, actor, action, target, detail, created_at
                 FROM admin_audit ORDER BY id DESC LIMIT :limit
                 """
             ),
@@ -2004,10 +2126,62 @@ def list_audit(
                 "action": row.action,
                 "target": row.target,
                 "createdAt": _ts(row.created_at),
+                "revertible": _revertible(row.action, row.detail),
             }
             for row in rows
         ]
     }
+
+
+@router.post("/audit/{entry_id}/revert")
+def revert_audit(
+    entry_id: int,
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, Any]:
+    with _db().begin() as conn:
+        entry = conn.execute(
+            text("SELECT action, target, detail FROM admin_audit WHERE id = :i"),
+            {"i": entry_id},
+        ).fetchone()
+        if entry is None:
+            raise HTTPException(status_code=404, detail="Audit entry not found")
+        if not _revertible(entry.action, entry.detail):
+            raise HTTPException(status_code=409, detail="This entry cannot be reverted")
+        before = entry.detail["before"]
+        target = entry.target
+        # Each revert writes its own entry: the values it replaces become its "before",
+        # so a revert can itself be reverted. A later edit does not block a revert.
+        if entry.action == "part.update":
+            if not set(before) <= PART_FIELDS:
+                raise HTTPException(status_code=409, detail="This entry cannot be reverted")
+            _require_known_part(target)
+            replaced = _restore_part(conn, target, before, actor["id"])
+            _audit(conn, actor["id"], "part.update", target, {**before, "before": replaced, "revertOf": entry_id})
+            _invalidate()
+        elif entry.action == "category.update":
+            if not set(before) <= CATEGORY_FIELDS:
+                raise HTTPException(status_code=409, detail="This entry cannot be reverted")
+            replaced = _restore_category(conn, target, before, actor["id"])
+            _audit(conn, actor["id"], "category.update", target, {**before, "before": replaced, "revertOf": entry_id})
+            _invalidate()
+        else:  # content.text
+            page, _, key = target.partition("/")
+            spec = _content_keys(page)
+            if not spec or key not in spec or spec[key]["kind"] != "text":
+                raise HTTPException(status_code=409, detail="This entry cannot be reverted")
+            restored = before["value"]
+            replaced = _content_text(conn, page, key)
+            _restore_content_text(conn, page, key, restored, actor["id"])
+            _audit(
+                conn,
+                actor["id"],
+                "content.text",
+                target,
+                {"length": len(restored or ""), "before": {"value": replaced}, "revertOf": entry_id},
+            )
+            _invalidate_content(page)
+    return {"reverted": entry_id, "action": entry.action, "target": target}
+
 
 
 class ArtworkSyncIn(_Strict):
