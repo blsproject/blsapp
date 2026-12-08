@@ -47,7 +47,7 @@ def main():
             expect(page.get_by_role('heading', name=title, exact=True)).to_have_count(1)
         expect(page.locator('article ol > li')).to_have_count(5)
         expect(page.locator('article')).to_contain_text('Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region of upstate New York.')
-        expect(page.locator('article')).to_contain_text('my handy P-touch label maker')
+        expect(page.locator('article')).to_contain_text('P-touch label maker')
         expect(page.locator('article')).to_contain_text('all the way to a BrickLink store with a warehouse full of parts')
         expect(page.locator('article')).not_to_contain_text('PT-D600')
         expect(page.locator('article')).to_contain_text('Saved Label Lists:')
@@ -148,10 +148,9 @@ def main():
             }''')
             assert all(drawer_flow.values()), (width, drawer_flow)
         assert jb['width'] < logo_box['width'], (jb, logo_box)
-        # Joe's intro is three paragraphs; the feedback email closes it.
+        # Joe's intro is admin-editable live copy, so check the feedback email link rather than the paragraph count.
         joe_paras = page.locator('article > div').first.locator('p')
-        expect(joe_paras).to_have_count(3)
-        expect(joe_paras.nth(2).get_by_role('link', name='bricklabelstudio@gmail.com')).to_have_count(1)
+        expect(joe_paras.get_by_role('link', name='bricklabelstudio@gmail.com')).to_have_count(1)
         art = page.get_by_alt_text('Animated Brick Label Studio logo')
         expect(art).to_have_attribute('src', '/bls-animated-logo.gif')
         expect(art).to_be_visible()

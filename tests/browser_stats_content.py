@@ -109,6 +109,11 @@ class FakeApi:
             if self.stats_status != 200:
                 return self._send(route, self.stats_status, {'detail': 'unavailable'})
             return self._send(route, 200, STATS.get(window, STATS['week']))
+        if path == '/api/account/parts' and req.method == 'GET':
+            return self._send(route, 200, {'favorites': [], 'recents': []})
+        if path == '/api/account/artwork' and req.method == 'GET':
+            return self._send(route, 200, {'enabled': True, 'maxPieces': 30, 'maxBytes': 5_000_000,
+                                           'usedBytes': 0, 'items': []})
         if path.startswith('/api/page-content/'):
             return self._public_content(route, req.method, path[len('/api/page-content/'):])
         if path.startswith('/api/admin/content'):

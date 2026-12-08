@@ -101,6 +101,8 @@ class FakeApi:
             return self._send(route, 200, {'ok': True, 'updatedAt': NOW})
         if path == '/api/account/sets':
             return self._send(route, 200, [])
+        if path == '/api/account/parts' and req.method == 'GET':
+            return self._send(route, 200, {'favorites': [], 'recents': []})
         if path == '/api/account/artwork' and req.method == 'GET':
             self.artwork_list_reads += 1
             if not self.artwork_sync['enabled']:

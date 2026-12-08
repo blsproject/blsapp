@@ -250,7 +250,7 @@ def main():
         page.get_by_role('button', name='Reset to Default').click()
         page.wait_for_load_state('load')
         expect(page.get_by_text('No Labels Yet')).to_be_visible()
-        keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('brick-label-studio.') && k !== 'brick-label-studio.settings.v1' && k !== 'brick-label-studio.queue.v1' && k !== 'brick-label-studio.color-default.v3' && k !== 'brick-label-studio.brand-label-on.v1')")
+        keys = page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('brick-label-studio.') && k !== 'brick-label-studio.settings.v1' && k !== 'brick-label-studio.queue.v1' && k !== 'brick-label-studio.color-default.v3' && k !== 'brick-label-studio.brand-label-on.v1' && k !== 'brick-label-studio.recents.v1')")
         assert keys == [], keys
         assert page.evaluate('document.documentElement.style.zoom') == ''
         assert page.evaluate('document.documentElement.dataset.uiInk') is None

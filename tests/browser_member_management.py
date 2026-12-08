@@ -18,7 +18,7 @@ PORT = os.environ.get('APP_PORT', '3001')
 BASE = f'http://localhost:{PORT}'
 NOW = '2026-12-01T10:00:00.000Z'
 
-SESSION_MESSAGE = 'Sign out and sign back in to confirm sensitive changes.'
+SESSION_MESSAGE = 'admin changes require a sign-in within the last 15 minutes'
 NEON_DETAIL = (
     'Neon Auth refused this action. Member administration needs the Neon Auth admin role on your account, '
     'which is separate from the app admin role. Grant it in the Neon console, then sign out and sign back in.'
@@ -82,6 +82,13 @@ class FakeApi:
             return self._send(route, 200, {'ok': True, 'updatedAt': NOW})
         if path == '/api/account/sets':
             return self._send(route, 200, [])
+        if path == '/api/account/parts' and req.method == 'GET':
+            return self._send(route, 200, {'favorites': [], 'recents': []})
+        if path == '/api/account/artwork' and req.method == 'GET':
+            return self._send(route, 200, {'enabled': True, 'maxPieces': 30, 'maxBytes': 5_000_000,
+                                           'usedBytes': 0, 'items': []})
+        if path == '/api/page-content/header':
+            return self._send(route, 200, {'items': {}})
         if path == '/api/catalog':
             return self._send(route, 200, {'source': 'mock', 'count': 0, 'drawingCount': 0, 'catalogCount': 0, 'parts': []})
         if path.startswith('/api/admin/'):

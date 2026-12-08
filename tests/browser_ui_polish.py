@@ -44,7 +44,7 @@ def main():
 
         values = profile_options(page)
         expected = {
-            'tape', 'avery5167', 'avery5195', 'avery5366', 'avery5160', 'avery5260',
+            'tape', 'akro2x4', 'sortimo85x38', 'avery5167', 'avery5195', 'avery5366', 'avery5160', 'avery5260',
             'avery5161', 'avery5162', 'avery5163', 'avery5164', 'avery5126', 'a4', 'letter',
         }
         assert set(values) == expected and len(values) == len(expected), values
