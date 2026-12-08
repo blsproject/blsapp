@@ -399,14 +399,20 @@ function CatalogVirtualGrid({ items, renderItem }: { items: Part[]; renderItem: 
   const [scrollMargin, setScrollMargin] = useState(0);
   const rowCount = Math.ceil(items.length / cols);
 
-  // The grid sits below the sticky search area, so its document offset is the scroll margin.
+  // The grid sits below the sticky search area and any sections above it, so its document
+  // offset is the scroll margin. Re-measure whenever the page's height changes above it.
   useLayoutEffect(() => {
     const measure = () => {
       if (listRef.current) setScrollMargin(listRef.current.getBoundingClientRect().top + window.scrollY);
     };
     measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
     window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, [items.length, cols]);
 
   const virtualizer = useWindowVirtualizer({
