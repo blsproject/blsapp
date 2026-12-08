@@ -1769,6 +1769,19 @@ def delete_user_account(
     return {"id": user_id, "deleted": True}
 
 
+def _lacks_artwork(
+    part_id: str,
+    base: dict[str, Any] | None,
+    override: dict[str, Any] | None,
+    snap: _Snapshot,
+    starters: frozenset[str],
+) -> bool:
+    """True when no artwork shows for the part: no upload, no LDraw drawing, not a built-in starter."""
+    if part_id in snap.artwork or (override and override["imageHidden"]):
+        return False
+    return not ((base and base.get("drawing")) or part_id in starters)
+
+
 @router.get("/parts")
 def list_parts(
     actor: dict[str, Any] = Depends(require_admin),
@@ -1812,9 +1825,7 @@ def list_parts(
                 continue
             if part_filter == "uploaded" and not uploaded:
                 continue
-            if part_filter == "noArtwork" and (
-                uploaded or image_hidden or (base and base.get("drawing")) or part_id in starters
-            ):
+            if part_filter == "noArtwork" and not _lacks_artwork(part_id, base, override, snap, starters):
                 continue
         matches.append((part_id, base, override))
     start = (page - 1) * PAGE_SIZE
@@ -1824,6 +1835,50 @@ def list_parts(
         "total": len(matches),
         "page": page,
     }
+
+
+@router.get("/missing-artwork")
+def missing_artwork(
+    actor: dict[str, Any] = Depends(require_admin),
+    limit: int = Query(50, ge=1, le=200),
+) -> dict[str, Any]:
+    """Parts with no artwork, most exported by members first (all time).
+
+    Export counts come from member_export_parts. Deleted parts are left out; hidden
+    parts stay in, flagged, because exports can still reference them.
+    """
+    snap = _snapshot(force=True)
+    starters = _guest_ids()
+    base_index = _base_index()
+    with _db().connect() as conn:
+        rows = conn.execute(
+            text(
+                """
+                SELECT part_id, SUM(qty)::BIGINT AS qty, COUNT(DISTINCT event_id)::BIGINT AS exports
+                FROM member_export_parts
+                GROUP BY part_id
+                ORDER BY exports DESC, qty DESC, part_id
+                """
+            )
+        ).fetchall()
+    parts: list[dict[str, Any]] = []
+    for row in rows:
+        if len(parts) >= limit:
+            break
+        part_id = str(row.part_id)
+        base = base_index.get(part_id)
+        override = snap.parts.get(part_id)
+        if override and override["deleted"]:
+            continue
+        if base is None and not (override and override["isNew"]):
+            continue  # exported id the catalog no longer lists
+        if not _lacks_artwork(part_id, base, override, snap, starters):
+            continue
+        view = _admin_part(part_id, base, override, snap)
+        view["exports"] = int(row.exports)
+        view["qty"] = int(row.qty)
+        parts.append(view)
+    return {"parts": parts, "limit": limit}
 
 
 @router.post("/parts", status_code=201)

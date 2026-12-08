@@ -224,6 +224,8 @@ class FakeApi:
             self._audit_event('artwork.upload', part_id)
             return self._send(route, 201, {'partId': part_id, 'artwork': part['artworkUrl']})
 
+        if method == 'GET' and path == '/missing-artwork':
+            return self._send(route, 200, {'parts': [], 'limit': 20})
         if method == 'GET' and path == '/categories':
             return self._send(route, 200, {'categories': self.categories})
         if method == 'PUT' and path.startswith('/categories/'):

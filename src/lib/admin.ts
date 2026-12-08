@@ -248,6 +248,16 @@ export function listParts(q: string, page: number, category = "", filter: PartFi
   return request<AdminPartPage>(`/parts?${params}`);
 }
 
+/** A part without artwork, with how often members exported labels for it (all time). */
+export interface MissingArtworkPart extends AdminPart {
+  exports: number;
+  qty: number;
+}
+
+export function listMissingArtwork(limit = 20) {
+  return request<{ parts: MissingArtworkPart[]; limit: number }>(`/missing-artwork?limit=${limit}`);
+}
+
 export function updatePart(id: string, patch: PartPatch) {
   return mutate<AdminPart>(`/parts/${encodeURIComponent(id)}`, { method: "PUT", json: patch });
 }

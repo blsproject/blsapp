@@ -53,6 +53,7 @@ import {
   listAudit,
   revertAudit,
   listCategories,
+  listMissingArtwork,
   listParts,
   listUsers,
   rerenderPart,
@@ -68,6 +69,7 @@ import {
   uploadArtwork,
   validateArtwork,
   type AdminAuditEvent,
+  type MissingArtworkPart,
   type AdminCategory,
   type AdminPart,
   type AdminUser,
@@ -1028,6 +1030,7 @@ function CatalogTab({
     [search.query, search.page, category, filter],
   );
   const categories = useAsync(() => listCategories(), []);
+  const missing = useAsync(() => listMissingArtwork(), []);
   const [selectedId, setSelectedId] = useState<string | null>(initialPartId ?? null);
   const [snapshot, setSnapshot] = useState<AdminPart | null>(null);
   const [creating, setCreating] = useState(false);
@@ -1041,6 +1044,7 @@ function CatalogTab({
       async () => {
         await fn();
         parts.reload();
+        missing.reload();
       },
       success,
     );
@@ -1084,6 +1088,7 @@ function CatalogTab({
       async () => {
         const result = await bulkUpdateParts(ids, action, cat);
         parts.reload();
+        missing.reload();
         const suffix = result.missing.length ? `; ${result.missing.length} not found` : "";
         return `Updated ${result.changed} part${result.changed === 1 ? "" : "s"}${suffix}.`;
       },
@@ -1104,6 +1109,15 @@ function CatalogTab({
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <div>
+        <MissingArtworkCard
+          data={missing.data?.parts ?? null}
+          loading={missing.loading}
+          error={missing.error}
+          onRetry={missing.reload}
+          onSelect={select}
+          selectedId={selectedId}
+        />
+        <div className="mt-6" />
         <Toolbar id="admin-catalog-heading" title="Parts">
           <SearchField label="Search parts" value={search.draft} onChange={search.setDraft} />
           <select
@@ -1261,6 +1275,62 @@ const PART_FILTERS: { value: PartFilter; label: string; hint: string }[] = [
   { value: "uploaded", label: "Uploaded art", hint: "Parts with uploaded replacement artwork" },
   { value: "noArtwork", label: "No artwork", hint: "Parts with no artwork of any kind" },
 ];
+
+/** Parts members export that have no artwork, most-exported first. */
+function MissingArtworkCard({
+  data,
+  loading,
+  error,
+  onRetry,
+  onSelect,
+  selectedId,
+}: {
+  data: MissingArtworkPart[] | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onSelect: (part: AdminPart) => void;
+  selectedId: string | null;
+}) {
+  return (
+    <Card labelledBy="admin-missing-heading">
+      <div className="border-b border-zinc-100 px-4 py-3">
+        <h2 id="admin-missing-heading" className="text-[15px] font-semibold text-zinc-900">Missing artwork</h2>
+        <p className="text-[12px] text-zinc-500">Parts with no artwork, sorted by how often members export labels for them.</p>
+      </div>
+      {data === null || data.length === 0 ? (
+        <ListStatus loading={loading} error={error} label="missing artwork" onRetry={onRetry} />
+      ) : null}
+      {data !== null && data.length === 0 && !loading && !error ? (
+        <p className="px-4 py-4 text-[13px] text-zinc-500">No exported parts are missing artwork.</p>
+      ) : null}
+      {data !== null && data.length > 0 ? (
+        <ul className="divide-y divide-zinc-100">
+          {data.map((part) => (
+            <li key={part.id}>
+              <button
+                type="button"
+                onClick={() => onSelect(part)}
+                aria-current={selectedId === part.id ? "true" : undefined}
+                className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-zinc-50 ${selectedId === part.id ? "bg-primary/5" : ""}`}
+              >
+                <PartThumb part={part} size="sm" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-medium text-zinc-900">{part.name}</span>
+                  <span className="block truncate text-[12px] text-zinc-500">{part.id}</span>
+                </span>
+                <span className="shrink-0 text-right text-[12px] text-zinc-600">
+                  {part.exports} exports · {part.qty} parts
+                </span>
+                {part.hidden ? <Badge tone="warn">Hidden</Badge> : null}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Card>
+  );
+}
 
 function PartFilterChips({
   value,

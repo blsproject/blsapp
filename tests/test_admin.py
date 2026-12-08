@@ -608,6 +608,51 @@ def test_admin_parts_rejects_unknown_quick_filter(filter_client):
     assert filter_client.get("/api/admin/parts?filter=bogus").status_code == 422
 
 
+# -- missing artwork ranked by exports -----------------------------------------------------
+
+
+def _export_row(part_id: str, exports: int, qty: int) -> SimpleNamespace:
+    return SimpleNamespace(part_id=part_id, exports=exports, qty=qty)
+
+
+def test_missing_artwork_lists_only_unillustrated_parts_in_export_order(monkeypatch, filter_client):
+    # Rows arrive already sorted by exports, as the SQL orders them.
+    exported = [
+        _export_row("a3", 50, 90),  # uploaded artwork: excluded
+        _export_row("a6", 40, 70),  # deleted: excluded
+        _export_row("a2", 5, 9),
+        _export_row("a1", 4, 4),  # LDraw drawing: excluded
+        _export_row("a7", 3, 3),  # built-in starter: excluded
+        _export_row("a8", 3, 3),
+        _export_row("a4", 2, 2),  # image hidden: excluded
+        _export_row("a5", 2, 2),  # hidden but still listed, flagged
+        _export_row("gone", 9, 9),  # no longer in the catalog: excluded
+    ]
+    monkeypatch.setattr(admin, "_db", lambda: _FixedRows(exported))
+    body = filter_client.get("/api/admin/missing-artwork").json()
+    assert [p["id"] for p in body["parts"]] == ["a2", "a8", "a5"]
+    assert body["parts"][0]["exports"] == 5 and body["parts"][0]["qty"] == 9
+    assert body["parts"][2]["hidden"] is True
+
+
+def test_missing_artwork_respects_limit(monkeypatch, filter_client):
+    monkeypatch.setattr(admin, "_db", lambda: _FixedRows([_export_row("a2", 5, 9), _export_row("a8", 3, 3)]))
+    body = filter_client.get("/api/admin/missing-artwork?limit=1").json()
+    assert [p["id"] for p in body["parts"]] == ["a2"]
+    assert body["limit"] == 1
+
+
+def test_missing_artwork_is_admin_only(monkeypatch, client, overlay):
+    overlay(_snap())
+    _sign_in(monkeypatch, admin_role=False)
+    assert client.get("/api/admin/missing-artwork").status_code == 403
+
+
+def test_missing_artwork_rejects_out_of_range_limit(filter_client):
+    assert filter_client.get("/api/admin/missing-artwork?limit=0").status_code == 422
+    assert filter_client.get("/api/admin/missing-artwork?limit=500").status_code == 422
+
+
 # -- bulk part edits ------------------------------------------------------------------------
 
 
@@ -713,8 +758,8 @@ def test_bulk_invalidates_the_overlay(monkeypatch, client, overlay):
 # -- activity revert ------------------------------------------------------------------
 
 
-class _AuditReader:
-    """Serves audit rows to list_audit, the only read the Activity tab makes."""
+class _FixedRows:
+    """Returns the same rows for any read; for list endpoints that need no per-query logic."""
 
     def __init__(self, rows) -> None:
         self._rows = rows
@@ -831,7 +876,7 @@ def test_activity_list_marks_only_entries_with_a_before_state(monkeypatch, clien
     overlay(_snap())
     _sign_in(monkeypatch)
     when = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
-    monkeypatch.setattr(admin, "_db", lambda: _AuditReader([
+    monkeypatch.setattr(admin, "_db", lambda: _FixedRows([
         SimpleNamespace(id=3, actor="admin-1", action="part.update", target="3001", detail={"cat": "Old", "before": {"cat": "Older"}}, created_at=when),
         SimpleNamespace(id=2, actor="admin-1", action="part.update", target="3002", detail={"cat": "Old"}, created_at=when),
         SimpleNamespace(id=1, actor="admin-1", action="part.create", target="9999", detail={"name": "X"}, created_at=when),
