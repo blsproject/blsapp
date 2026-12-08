@@ -476,6 +476,7 @@ export default function App() {
   const [showMenu, setShowMenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
   const [showFavorites, setShowFavorites] = useState(false);
+  const [favQuery, setFavQuery] = useState("");
   const [adminPart, setAdminPart] = useState<string | null>(null);
   const openAdmin = (partId = "") => { setShowAbout(false); setShowFavorites(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
   const catalogAreaRef = useRef<HTMLDivElement>(null);
@@ -493,6 +494,7 @@ export default function App() {
     requestAnimationFrame(() => catalogAreaRef.current?.focus());
   };
   const openFavorites = () => {
+    setFavQuery("");
     setShowMenu(false);
     setShowAbout(false);
     setAdminPart(null);
@@ -675,6 +677,13 @@ export default function App() {
     void catalogVersion;
     return parts.favorites.map((id) => PART_MAP.get(id)).filter((p): p is (typeof PARTS)[number] => Boolean(p));
   }, [parts.favorites, catalogVersion]);
+  // While searching, the grid and "Add" act on the matches only, so nothing is queued unseen.
+  const shownFavorites = useMemo(() => {
+    const q = favQuery.trim().toLowerCase();
+    if (!q) return favoriteParts;
+    return favoriteParts.filter((p) => p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
+  }, [favoriteParts, favQuery]);
+
 
   const previewItem: QueueItem =
     queue.find((q) => q.uid === previewUid) ?? queue[queue.length - 1] ?? { uid: "sample", partId: "3001", qty: 1 };
@@ -1792,30 +1801,48 @@ export default function App() {
                   <div>
                     <h2 id="favorites-heading" ref={favoritesHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Favorites</h2>
                     <p className="mt-0.5 text-[13px] text-zinc-500">
-                      <span className="font-semibold text-zinc-800">{favoriteParts.length}</span> part{favoriteParts.length === 1 ? "" : "s"}
+                      <span className="font-semibold text-zinc-800">{shownFavorites.length}</span>
+                      {favQuery.trim() ? ` of ${favoriteParts.length}` : ""} part{shownFavorites.length === 1 ? "" : "s"}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {favoriteParts.length > 0 && (
+                    {shownFavorites.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => addMany(favoriteParts.map((p) => p.id))}
+                        onClick={() => addMany(shownFavorites.map((p) => p.id))}
                         className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-primary px-3.5 py-2 text-[14px] font-semibold text-primary-foreground transition hover:brightness-110"
                       >
-                        <Layers className="h-4 w-4" /> Add All to Labels ({favoriteParts.length})
+                        <Layers className="h-4 w-4" /> {favQuery.trim() ? "Add Shown" : "Add All"} to Labels ({shownFavorites.length})
                       </button>
                     )}
                     <button type="button" onClick={closeFavorites} className={HEADER_BTN}>Back to Parts Catalog</button>
                   </div>
                 </div>
+                {favoriteParts.length > 0 && (
+                  <div className="mt-4">
+                    <label htmlFor="favorites-search" className="sr-only">Search Favorites</label>
+                    <input
+                      id="favorites-search"
+                      type="search"
+                      value={favQuery}
+                      onChange={(e) => setFavQuery(e.target.value)}
+                      placeholder="Search favorites by name or number"
+                      className="w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2 text-[14px] text-zinc-900 placeholder:text-zinc-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                    />
+                  </div>
+                )}
                 {favoriteParts.length === 0 ? (
                   <div className="mt-5 rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
                     <p className="font-medium text-zinc-800">No favorites yet.</p>
                     <p className="mt-1 text-sm text-zinc-500">Tap the star on a part in the catalog to keep it here.</p>
                   </div>
+                ) : shownFavorites.length === 0 ? (
+                  <div className="mt-5 rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
+                    <p className="font-medium text-zinc-800">No favorites match &ldquo;{favQuery.trim()}&rdquo;.</p>
+                  </div>
                 ) : (
                   <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-                    {favoriteParts.map((p) => (
+                    {shownFavorites.map((p) => (
                       <PartCard
                         key={p.id}
                         id={p.id}

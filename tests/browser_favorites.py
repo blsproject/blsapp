@@ -40,6 +40,17 @@ def main():
         page.wait_for_timeout(400)
         check_a11y(page, 'member favorites page')
 
+        # Search narrows the grid; the action then covers only the matches.
+        search = page.get_by_role('searchbox', name='Search Favorites')
+        search.fill('zzz-no-such-part')
+        expect(page.get_by_text('No favorites match', exact=False)).to_be_visible()
+        expect(page.get_by_role('button', name=re.compile(r'^Add Shown to Labels'))).to_have_count(0)
+        search.fill('3001')
+        expect(favorites.get_by_role('button', name=ADD_3001)).to_have_count(1)
+        expect(page.get_by_role('button', name='Add Shown to Labels (1)', exact=True)).to_be_visible()
+        search.fill('')
+        expect(page.get_by_role('button', name='Add All to Labels (1)', exact=True)).to_be_visible()
+
         # Add all to labels queues it and returns to the catalog.
         page.get_by_role('button', name='Add All to Labels (1)', exact=True).click()
         page.get_by_role('button', name='Back to Parts Catalog', exact=True).click()
