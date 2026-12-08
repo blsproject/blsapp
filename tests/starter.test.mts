@@ -1,0 +1,19 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { resolveStarterIds, STARTER_CATEGORY } from "../src/lib/starter.ts";
+
+test("plain ids win; missing ids fall back to the first b/a/c/d variant", () => {
+  const catalog = new Set(["3001", "3068a", "3068b", "4073c", "9999"]);
+  const ids = resolveStarterIds(["3001", "3068", "4073", "1234"], (id) => catalog.has(id));
+  assert.deepEqual([...ids].sort(), ["3001", "3068b", "4073c"]);
+});
+
+test("a plain id present keeps its variants out", () => {
+  const catalog = new Set(["3068", "3068b"]);
+  assert.deepEqual([...resolveStarterIds(["3068"], (id) => catalog.has(id))], ["3068"]);
+});
+
+test("sentinel cannot collide with a readable category name", () => {
+  assert.notEqual(STARTER_CATEGORY, "All");
+  assert.match(STARTER_CATEGORY, /^__/);
+});

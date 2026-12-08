@@ -6,6 +6,7 @@ BLS_TEST_PASSWORD to sign in to an existing account; without them the
 browser_accounts identity is created once per run.
 """
 import os
+import re
 from pathlib import Path
 
 from browser_accounts import sign_in
@@ -29,6 +30,9 @@ def main():
         page.reload()
         expect(page.get_by_role('status').filter(has_text='Starter Catalog')).to_be_visible()
         expect(page.get_by_text('Sign in for a larger catalog of over 20,000 parts')).to_be_visible()
+        # Guests only have starter parts, so the extra option would just repeat "All Categories".
+        expect(page.get_by_label('Part category').locator('option[value="__starter__"]')).to_have_count(0)
+        expect(page.get_by_label('Part category')).to_have_value('All')
         guest = page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/catalog")
         assert guest.ok and guest.json()['tier'] == 'starter'
         if email and password:
@@ -39,7 +43,21 @@ def main():
         select_profile(page, 'a4')
         expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_visible(timeout=60000)
         expect(page.get_by_role('checkbox', name='Only Parts With Artwork')).to_be_checked()
-        assert page.get_by_label('Part category').locator('option').count() > 60
+        # Members start on the starter parts, then widen to every category.
+        # The value flips to the starter option only once the member catalog has loaded.
+        category = page.get_by_label('Part category')
+        expect(category).to_have_value('__starter__', timeout=60000)
+        assert category.locator('option').count() > 60
+        expect(category.locator('option:checked')).to_have_text(re.compile(r'^Starter Catalog \(\d+\)$'))
+        expect(page.get_by_text(re.compile(r'parts? in Starter Catalog'))).to_be_visible()
+        expect(page.get_by_role('navigation', name='Catalog pages')).to_have_count(0)
+        # A search outside the starter parts offers a one-click widen to every category.
+        page.get_by_role('textbox', name='Search parts').fill('3062b')
+        page.get_by_role('button', name='Search All Categories').click()
+        expect(category).to_have_value('All')
+        expect(page.get_by_role('button', name=re.compile(r'\(3062b\) to labels$')).first).to_be_visible(timeout=30000)
+        page.get_by_role('button', name='Clear Search').click()
+        category.select_option('All')
         expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()
         page.get_by_role('button', name='Next', exact=True).click()
         expect(page.get_by_role('navigation', name='Catalog pages')).to_contain_text('Page 2 of')

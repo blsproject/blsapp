@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { STARTER_CATEGORY, resolveStarterIds } from "@/lib/starter";
 import { PARTS, PART_MAP, STARTER_SET, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
 import {
   DEFAULT_SETTINGS,
@@ -449,7 +450,8 @@ export default function App() {
       setCatalogStatus('ready');
       setCatalogVersion((v) => v + 1);
       setPage(0);
-      setCat('All');
+      // Members start on the starter parts; "All Categories" is one pick away.
+      setCat(memberCatalogQuery ? STARTER_CATEGORY : 'All');
     }).catch(() => { if (live) setCatalogStatus('error'); });
     return () => { live = false; };
   }, [catalogAttempt, memberCatalogQuery, account.probed]);
@@ -552,17 +554,24 @@ export default function App() {
     return m;
   }, [catalogVersion]);
 
+  const starterIds = useMemo(() => {
+    void catalogVersion;
+    return resolveStarterIds(STARTER_SET, (id) => PART_MAP.has(id));
+  }, [catalogVersion]);
+
   const filtered = useMemo(() => {
     void catalogVersion;
     const tokens = norm(query).split(/\s+/).filter(Boolean);
     return PARTS.filter((p) => {
-      if (cat !== "All" && p.cat !== cat) return false;
+      if (cat === STARTER_CATEGORY) {
+        if (!starterIds.has(p.id)) return false;
+      } else if (cat !== "All" && p.cat !== cat) return false;
       if (vectorOnly && !drawingAvailable(p.id)) return false;
       if (!tokens.length) return true;
       const hay = norm(`${p.name} ${p.id} ${p.cat}`);
       return tokens.every((t) => hay.includes(t));
     });
-  }, [query, cat, catalogVersion, vectorOnly]);
+  }, [query, cat, catalogVersion, vectorOnly, starterIds]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / 48));
   const visibleParts = filtered.slice(page * 48, (page + 1) * 48);
   const categories = [...counts.keys()].sort();
@@ -794,6 +803,7 @@ export default function App() {
         </div>
         <div className="mt-3 flex items-center gap-3">
           <select aria-label="Part Category" value={cat} onChange={(e) => { setCat(e.target.value); setPage(0); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
+            {account.member && <option value={STARTER_CATEGORY}>Starter Catalog ({starterIds.size})</option>}
             <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
@@ -873,7 +883,7 @@ export default function App() {
       <div className="mb-3 mt-1 flex items-center justify-between gap-3">
         <p className="text-[13px] text-zinc-500">
           <span className="font-semibold text-zinc-800">{filtered.length}</span> part{filtered.length === 1 ? "" : "s"}
-          {cat !== "All" && <> in {cat}</>}
+          {cat !== "All" && <> in {cat === STARTER_CATEGORY ? "Starter Catalog" : cat}</>}
         </p>
         {filtered.length > 0 && (
           <button
@@ -891,6 +901,11 @@ export default function App() {
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
           <p className="font-medium text-zinc-800">No parts match “{query}”.</p>
           <p className="mt-1 text-sm text-zinc-500">Try a part number like 3001 or a size like 1x2.</p>
+          {cat !== "All" && (
+            <button type="button" onClick={() => { setCat("All"); setPage(0); }} className="mt-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-primary hover:bg-zinc-50">
+              Search All Categories
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 pb-28 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
