@@ -44,7 +44,7 @@ def main():
         page.keyboard.press('Escape')
         select_profile(page, 'a4')
         expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_visible(timeout=60000)
-        expect(page.get_by_role('checkbox', name='Only Parts With Artwork')).to_be_checked()
+        expect(page.get_by_role('checkbox', name='Only Show Parts with Artwork')).to_be_checked()
         # Members start on the starter parts, then widen to every category.
         # The value flips to the starter option only once the member catalog has loaded.
         category = page.get_by_label('Part category')
@@ -81,12 +81,12 @@ def main():
         search.fill('003381')
         unmatched = page.get_by_role('button', name='Add Sticker Sheet for Set 663-1 (003381) to labels', exact=True)
         expect(unmatched).not_to_be_visible()
-        page.get_by_role('checkbox', name='Only Parts With Artwork').uncheck()
+        page.get_by_role('checkbox', name='Only Show Parts with Artwork').uncheck()
         expect(unmatched).to_be_visible(timeout=30000)
         expect(unmatched).to_contain_text('Text-Only Label Available')
-        page.get_by_role('checkbox', name='Only Parts With Artwork').check()
+        page.get_by_role('checkbox', name='Only Show Parts with Artwork').check()
         expect(unmatched).not_to_be_visible()
-        page.get_by_role('checkbox', name='Only Parts With Artwork').uncheck()
+        page.get_by_role('checkbox', name='Only Show Parts with Artwork').uncheck()
         unmatched.click()
         page.get_by_role('switch', name='Artwork', exact=True).filter(visible=True).first.click()
         with page.expect_download(timeout=60000):
