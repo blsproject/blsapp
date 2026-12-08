@@ -56,7 +56,7 @@ def main():
         expect(page.get_by_text('178 parts in Starter Catalog')).to_be_visible()
         # Continuous grid: only a window of rows is mounted, never the whole list.
         expect(page.get_by_role('navigation', name='Catalog pages')).to_have_count(0)
-        expect(page.get_by_role('button', name='Add First 48')).to_be_visible()
+        expect(page.get_by_role('button', name='Add First 20')).to_be_visible()
         mounted = page.locator(CARD_SEL).count()
         assert 1 <= mounted <= 120, f'Starter grid mounted {mounted} cards'
         # A search outside the starter parts offers a one-click widen to every category.

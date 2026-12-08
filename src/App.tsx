@@ -369,7 +369,7 @@ function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: s
 }
 
 /** Items per "Add First N" click; the catalog itself is unbounded (windowed). */
-const ADD_BATCH = 48;
+const ADD_BATCH = 20;
 
 /** Column count per Tailwind breakpoints: 2 / sm:3 / xl:4 / 2xl:5 (lg matches sm). */
 function catalogColumns(width: number): number {
