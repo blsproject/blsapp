@@ -51,7 +51,7 @@ function stockOutlines(output: Output) {
 function labelsOnPage(index: number, settings: Settings, queue: QueueItem[], total: number) {
   const s = settingsForOutput(settings);
   if (s.output === "tape") return s.tapeLayout === "continuous" ? total : 1;
-  if (s.output === "avery4150") return 1;
+  if (STOCKS[s.output as StockId]?.roll) return 1;
   const outlines = stockOutlines(s.output);
   if (outlines) return Math.max(0, Math.min(outlines.per, total - outlines.per * index));
   // A4/Letter: 10 mm margin, 3 mm gap, one shared label length for the sheet.

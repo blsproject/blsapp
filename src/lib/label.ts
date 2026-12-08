@@ -80,7 +80,9 @@ export type StockId =
   | "avery5163"
   | "avery5164"
   | "avery5126"
-  | "avery4150";
+  | "avery4150"
+  | "akro2x4"
+  | "sortimo85x38";
 export type Output = "tape" | SheetOutput | StockId;
 
 /** Physical label stock. All sizes/margins in millimetres. */
@@ -259,6 +261,24 @@ export const STOCKS: Record<StockId, Stock> = {
     h: inch(1.125),
     roll: true,
   },
+  /**
+   * Storage bin labels, cut to size and placed one per page like the roll stocks.
+   * Akro-Mils: label holders take up to 2 × 4 in adhesive labels
+   * (akro-mils.com/product/label-holders-for-bins, item 40410).
+   */
+  akro2x4: {
+    name: "Akro-Mils holder · 4 × 2 in (max)",
+    w: inch(4),
+    h: inch(2),
+    roll: true,
+  },
+  /** Sortimo adhesive label, 85 × 38 mm (mysortimo.us, item 6000011233). */
+  sortimo85x38: {
+    name: "Sortimo BOXX · 85 × 38 mm",
+    w: 85,
+    h: 38,
+    roll: true,
+  },
 };
 
 export const STOCK_IDS = Object.keys(STOCKS) as StockId[];
@@ -384,7 +404,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export function isThermalOutput(output: Output): boolean {
-  return output === "tape" || output === "avery4150";
+  return output === "tape" || !!stockOf(output)?.roll;
 }
 
 /**

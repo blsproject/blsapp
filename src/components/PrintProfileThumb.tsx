@@ -31,6 +31,13 @@ export const OTHER_PROFILE_GROUPS: { label: string; options: { id: Output; text:
     options: [{ id: "tape", text: "Brother P-touch · LBX" }],
   },
   {
+    label: "Storage Bins",
+    options: [
+      { id: "akro2x4", text: 'Akro-Mils label holder — up to 4" × 2" (cut-to-size, one label per page)' },
+      { id: "sortimo85x38", text: "Sortimo BOXX label — 85 × 38 mm (one label per page)" },
+    ],
+  },
+  {
     label: "Small Labels (Great for Storage Drawers & Bins)",
     options: [
       {
