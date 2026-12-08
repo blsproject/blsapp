@@ -1514,6 +1514,7 @@ EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DELETE_CLEANUP = (
     "DELETE FROM member_label_sets WHERE user_id = :u",
     "DELETE FROM member_state WHERE user_id = :u",
+    "DELETE FROM member_parts WHERE user_id = :u",
     "DELETE FROM member_export_events WHERE user_id = :u",
     "DELETE FROM member_profiles WHERE user_id = :u",
     "DELETE FROM member_deletions WHERE user_id = :u",

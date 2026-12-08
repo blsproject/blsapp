@@ -173,6 +173,20 @@ export async function recordLabelExport(
 
 export const getState = () => request<SavedState>("/api/account/state");
 
+export interface SavedParts {
+  favorites: string[];
+  recents: string[];
+}
+
+export const getParts = () => request<SavedParts>("/api/account/parts");
+
+export const putParts = (parts: SavedParts, init: RequestInit = {}) =>
+  request<{ ok: true } & SavedParts>("/api/account/parts", {
+    method: "PUT",
+    ...json(parts),
+    ...init,
+  });
+
 export const putState = (settings: Settings, queue: QueueItem[], init: RequestInit = {}) =>
   request<{ ok: true; updatedAt: string }>("/api/account/state", {
     method: "PUT",

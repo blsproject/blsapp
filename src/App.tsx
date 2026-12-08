@@ -18,6 +18,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Star,
   Trash2,
   Upload,
   X,
@@ -57,6 +58,8 @@ import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
 import { AdminPanel } from "@/components/AdminPanel";
 import { useAccountSync } from "@/lib/useAccountSync";
+import { PartChips } from "@/components/PartChips";
+import { useParts } from "@/lib/useParts";
 import { HOME_URL, applyAccessScale, applyUiInk, clearLocalData, loadAccessScale, loadUiInk, pageReload, type AccessScale, type UiInk } from "@/lib/support";
 import {
   ARTWORK_ACCEPT,
@@ -427,6 +430,7 @@ export default function App() {
     setPreviewUid(null);
   };
   const account = useAccountSync({ settings, queue, apply: applySaved, notify });
+  const parts = useParts(account.member);
   // Both tiers load the authoritative catalog so admin takedowns apply to guests.
   // The server sends only starter parts to guests and the full catalog to members.
   const memberCatalogQuery = account.probed && account.member ? 1 : 0;
@@ -588,6 +592,8 @@ export default function App() {
 
   const totalLabels = queue.reduce((a, q) => a + q.qty, 0);
 
+  const partName = (id: string) => (isCustomId(id) ? getCustomArt(id)?.name : PART_MAP.get(id)?.name);
+
   const addPart = (id: string) => {
     const existing = queue.find((q) => q.partId === id && q.name === undefined && q.number === undefined);
     if (existing) {
@@ -599,6 +605,7 @@ export default function App() {
       setPreviewUid(uid);
     }
     notify(`Added ${(isCustomId(id) ? getCustomArt(id)?.name : PART_MAP.get(id)?.name) ?? id}`);
+    parts.recordRecent(id);
   };
 
   const uploadArtwork = async (file: File | undefined) => {
@@ -900,6 +907,13 @@ export default function App() {
         )}
       </div>
 
+      {!query.trim() && (parts.favorites.length > 0 || parts.recents.length > 0) && (
+        <div className="mb-5 space-y-4">
+          {account.member && <PartChips label="Favorites" starred ids={parts.favorites} nameOf={partName} onAdd={addPart} />}
+          <PartChips label="Recent" ids={parts.recents} nameOf={partName} onAdd={addPart} />
+        </div>
+      )}
+
       {pageCount > 1 && <nav aria-label="Catalog Pages" className="mb-4 flex items-center justify-between text-sm text-zinc-600"><button disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Previous</button><span>Page {page + 1} of {pageCount} · {page * 48 + 1}–{Math.min((page + 1) * 48, filtered.length)}</span><button disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Next</button></nav>}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
@@ -918,6 +932,17 @@ export default function App() {
             return (
               <div key={p.id} className="relative min-w-0">
               {account.member?.admin && <button type="button" aria-label={`Admin edit ${p.id}`} onClick={() => openAdmin(p.id)} className="absolute right-2 top-2 z-10 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-primary shadow-sm">Edit</button>}
+              {account.member && (
+                <button
+                  type="button"
+                  aria-label={`${parts.isFavorite(p.id) ? "Unfavorite" : "Favorite"} ${p.name} (${p.id})`}
+                  aria-pressed={parts.isFavorite(p.id)}
+                  onClick={() => parts.toggleStar(p.id)}
+                  className="absolute left-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 shadow-sm transition hover:text-amber-500"
+                >
+                  <Star className={cn("h-4 w-4", parts.isFavorite(p.id) && "fill-current text-amber-500")} aria-hidden />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => addPart(p.id)}

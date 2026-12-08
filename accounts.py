@@ -16,7 +16,7 @@ import logging
 import os
 import threading
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import unquote, urlsplit
 
 import httpx
@@ -69,6 +69,15 @@ SCHEMA = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS member_label_sets_user_idx ON member_label_sets (user_id, updated_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS member_parts (
+        user_id   TEXT NOT NULL,
+        kind      TEXT NOT NULL CHECK (kind IN ('favorite', 'recent')),
+        part_id   TEXT NOT NULL,
+        position  INTEGER NOT NULL,
+        PRIMARY KEY (user_id, kind, part_id)
+    )
+    """,
     """
     CREATE TABLE IF NOT EXISTS member_profiles (
         user_id    TEXT PRIMARY KEY,
@@ -293,6 +302,22 @@ class LabelSetIn(StateIn):
     name: str = Field(min_length=1, max_length=80)
 
 
+PART_ID_PATTERN = r"^[A-Za-z0-9_.\-]{1,120}$"
+MAX_FAVORITES = 200
+MAX_RECENTS = 20
+
+
+class PartsIn(BaseModel):
+    """Member favorites and recent parts. Each list replaces the stored list in full."""
+
+    favorites: list[Annotated[str, Field(pattern=PART_ID_PATTERN)]] = Field(
+        default_factory=list, max_length=MAX_FAVORITES
+    )
+    recents: list[Annotated[str, Field(pattern=PART_ID_PATTERN)]] = Field(
+        default_factory=list, max_length=MAX_RECENTS
+    )
+
+
 class RenameIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
@@ -446,6 +471,50 @@ def put_state(body: StateIn, request: Request) -> dict[str, Any]:
             {"u": member["id"], "s": _dump(body.settings), "q": _dump(_queue(body))},
         ).fetchone()
     return {"ok": True, "updatedAt": _iso(row.updated_at)}
+
+
+def _unique(ids: list[str]) -> list[str]:
+    return list(dict.fromkeys(ids))
+
+
+@router.get("/account/parts")
+def get_parts(request: Request) -> dict[str, Any]:
+    member = require_member(request)
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT kind, part_id FROM member_parts WHERE user_id = :u ORDER BY kind, position"
+            ),
+            {"u": member["id"]},
+        ).fetchall()
+    favorites = [r.part_id for r in rows if r.kind == "favorite"]
+    recents = [r.part_id for r in rows if r.kind == "recent"]
+    return {"favorites": favorites, "recents": recents}
+
+
+@router.put("/account/parts")
+def put_parts(body: PartsIn, request: Request) -> dict[str, Any]:
+    member = require_member(request)
+    rows = [
+        {"u": member["id"], "k": kind, "p": part_id, "i": position}
+        for kind, ids in (("favorite", _unique(body.favorites)), ("recent", _unique(body.recents)))
+        for position, part_id in enumerate(ids)
+    ]
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM member_parts WHERE user_id = :u"), {"u": member["id"]})
+        if rows:
+            conn.execute(
+                text(
+                    "INSERT INTO member_parts (user_id, kind, part_id, position) "
+                    "VALUES (:u, :k, :p, :i)"
+                ),
+                rows,
+            )
+    return {
+        "ok": True,
+        "favorites": _unique(body.favorites),
+        "recents": _unique(body.recents),
+    }
 
 
 def _set_summary(row: Any) -> dict[str, Any]:
