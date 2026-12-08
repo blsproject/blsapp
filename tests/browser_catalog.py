@@ -14,6 +14,8 @@ from playwright.sync_api import expect, sync_playwright
 from ui_helpers import auto_dismiss_thanks, select_profile
 
 ROOT = Path(__file__).resolve().parents[1]
+# Root of each mounted catalog card: rows are [data-index] children of the grid.
+CARD_SEL = '[data-testid="catalog-grid"] > div[data-index] > div > *'
 
 
 def main():
@@ -52,8 +54,11 @@ def main():
         assert category.locator('option').count() > 60
         expect(category.locator('option:checked')).to_have_text('Starter Catalog (178)')
         expect(page.get_by_text('178 parts in Starter Catalog')).to_be_visible()
-        expect(page.get_by_role('navigation', name='Catalog pages')).to_be_visible()
-        expect(page.get_by_role('navigation', name='Catalog pages')).to_contain_text('Page 1 of')
+        # Continuous grid: only a window of rows is mounted, never the whole list.
+        expect(page.get_by_role('navigation', name='Catalog pages')).to_have_count(0)
+        expect(page.get_by_role('button', name='Add First 48')).to_be_visible()
+        mounted = page.locator(CARD_SEL).count()
+        assert 1 <= mounted <= 120, f'Starter grid mounted {mounted} cards'
         # A search outside the starter parts offers a one-click widen to every category.
         page.get_by_role('textbox', name='Search parts').fill('0901')
         page.get_by_role('button', name='Search All Categories').click()
@@ -61,9 +66,20 @@ def main():
         expect(page.get_by_role('button', name=re.compile(r'0901 to labels$')).first).to_be_visible(timeout=30000)
         page.get_by_role('button', name='Clear Search').click()
         category.select_option('All')
-        expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()
-        page.get_by_role('button', name='Next', exact=True).click()
-        expect(page.get_by_role('navigation', name='Catalog pages')).to_contain_text('Page 2 of')
+        # Scroll far down the full catalog: the mounted window moves, the DOM stays bounded.
+        expect(page.get_by_text(re.compile(r'[\d,]{5,} parts$'))).to_be_visible(timeout=30000)
+        top_name = page.locator(CARD_SEL).first.inner_text()
+        page.evaluate('window.scrollTo(0, document.body.scrollHeight * 0.6)')
+        expect(page.locator(CARD_SEL).first).not_to_have_text(top_name, timeout=15000)
+        mounted = page.locator(CARD_SEL).count()
+        assert 1 <= mounted <= 120, f'Full grid mounted {mounted} cards after scroll'
+        # A part deep in the list is reachable and queues like any other.
+        deep = page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first
+        deep_label = deep.get_attribute('aria-label') or ''
+        deep_base = re.split(r' \(| to labels', deep_label)[0]  # "Add <name> <id>"
+        deep.click()
+        expect(page.get_by_role('button', name=re.compile('^' + re.escape(deep_base) + r' 1 queued'))).to_be_visible(timeout=15000)
+        page.evaluate('window.scrollTo(0, 0)')
         search = page.get_by_role('textbox', name='Search parts')
         search.fill('3001')
         add = page.get_by_role('button', name='Add Brick 2 x 4 3001 to labels', exact=True)
@@ -79,7 +95,7 @@ def main():
         assert b'NaN' not in content, 'Invalid geometry in PDF'
         assert len(content) > 10000, 'Expected full vector geometry'
         search.fill('003381')
-        unmatched = page.get_by_role('button', name='Add Sticker Sheet for Set 663-1 003381 to labels', exact=True)
+        unmatched = page.get_by_role('button', name=re.compile(r'^Add Sticker Sheet for Set 663-1 003381 .*to labels$'))
         expect(unmatched).not_to_be_visible()
         page.get_by_role('checkbox', name='Only Show Parts with Artwork').uncheck()
         expect(unmatched).to_be_visible(timeout=30000)
@@ -93,7 +109,7 @@ def main():
             page.get_by_role('button', name='Export PDF').filter(visible=True).first.click()
         page.set_viewport_size({'width': 390, 'height': 844})
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Mobile horizontal overflow'
-        page.get_by_role('button', name='Account:', exact=False).click()
+        page.get_by_role('button', name=re.compile(r'^Account .*: ')).click()
         page.get_by_role('dialog').get_by_role('button', name='Sign Out', exact=True).click()
         expect(page.get_by_role('button', name='Sign In', exact=True)).to_be_visible(timeout=15000)
         expect(page.get_by_role('status').filter(has_text='Starter Catalog')).to_be_visible()
@@ -101,7 +117,7 @@ def main():
         expect(unmatched).not_to_be_visible()
         assert page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/drawings/0901").status == 401
         assert not errors, errors
-        print(f'Browser passed: full Rebrickable catalog, pagination, search, vector-only filter, queue, vector PDF ({len(content)} bytes), unmatched text-only PDF, mobile, no runtime errors')
+        print(f'Browser passed: full Rebrickable catalog, virtual scroll (bounded DOM), search, vector-only filter, queue, vector PDF ({len(content)} bytes), unmatched text-only PDF, mobile, no runtime errors')
         browser.close()
 
 

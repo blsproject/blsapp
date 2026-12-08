@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
   BarChart3,
   Check,
@@ -26,6 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PartCard } from "@/components/PartCard";
 import { BUILT_IN_PART_IDS, STARTER_CATEGORY, resolveStarterIds } from "@/lib/starter";
+import type { Part } from "@/lib/artwork-catalog";
 import { PARTS, PART_MAP, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
 import {
   DEFAULT_SETTINGS,
@@ -366,6 +368,76 @@ function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: s
   return <PrimsSvg prims={prims} w={100} h={74} className="h-full w-full" title={PART_MAP.get(id)?.name} />;
 }
 
+/** Items per "Add First N" click; the catalog itself is unbounded (windowed). */
+const ADD_BATCH = 48;
+
+/** Column count per Tailwind breakpoints: 2 / sm:3 / xl:4 / 2xl:5 (lg matches sm). */
+function catalogColumns(width: number): number {
+  if (width >= 1536) return 5;
+  if (width >= 1280) return 4;
+  if (width >= 640) return 3;
+  return 2;
+}
+
+function useCatalogColumns(): number {
+  const [cols, setCols] = useState(() => (typeof window === "undefined" ? 3 : catalogColumns(window.innerWidth)));
+  useEffect(() => {
+    const onResize = () => setCols(catalogColumns(window.innerWidth));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return cols;
+}
+
+/**
+ * Continuous, row-windowed grid for the catalog. Only rows near the viewport are
+ * mounted; each row is measured so variable card heights stay correct.
+ */
+function CatalogVirtualGrid({ items, renderItem }: { items: Part[]; renderItem: (p: Part) => ReactNode }) {
+  const cols = useCatalogColumns();
+  const listRef = useRef<HTMLDivElement>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  const rowCount = Math.ceil(items.length / cols);
+
+  // The grid sits below the sticky search area, so its document offset is the scroll margin.
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (listRef.current) setScrollMargin(listRef.current.getBoundingClientRect().top + window.scrollY);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [items.length, cols]);
+
+  const virtualizer = useWindowVirtualizer({
+    count: rowCount,
+    estimateSize: () => 280,
+    overscan: 4,
+    scrollMargin,
+  });
+
+  return (
+    <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() + 112 }} data-testid="catalog-grid" data-cols={cols}>
+      {virtualizer.getVirtualItems().map((row) => {
+        const slice = items.slice(row.index * cols, row.index * cols + cols);
+        return (
+          <div
+            key={row.key}
+            data-index={row.index}
+            ref={virtualizer.measureElement}
+            className="absolute left-0 top-0 w-full pb-3"
+            style={{ transform: `translateY(${row.start - scrollMargin}px)` }}
+          >
+            <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+              {slice.map((p) => renderItem(p))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * `nested` marks a LabelSvg rendered inside another interactive element (the queue
  * row's preview button). Status messages then use phrasing-only, non-interactive
@@ -374,6 +446,7 @@ function PartThumb({ id, style, color = DEFAULT_SETTINGS.drawingColor }: { id: s
 function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r: Resolved; settings: Settings; className?: string; nested?: boolean }) {
   const { partId, name, number } = r;
   const settings = useMemo(() => savedSettings.barcodeOnly && labelBarcode({ partId, name, number }, savedSettings) ? { ...savedSettings, showDrawing: false } : savedSettings, [savedSettings, partId, name, number]);
+
   const { status, retry } = useDrawing(partId);
   const { len, height, prims } = useMemo(() => {
     const res = { partId, name, number };
@@ -386,6 +459,7 @@ function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r
   if (nested && settings.showDrawing && !drawingAvailable(partId)) return <span className="flex h-11 items-center justify-center px-2 text-[11px] text-zinc-500">No Artwork · Text-Only Available</span>;
   if (nested && settings.showDrawing && status !== 'ready') return <span className="flex h-11 items-center justify-center px-2 text-[11px] text-zinc-500">{status === 'error' ? 'Drawing Unavailable · Open to Retry' : 'Loading Artwork…'}</span>;
   if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching artwork for {number}. Turn off “Artwork” in Customize Your Labels to export a text-only label.</p>;
+
   if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing Unavailable — Retry' : 'Loading Artwork…'}</button>;
   return (
     <PrimsSvg
@@ -411,7 +485,6 @@ export default function App() {
   const [drawingCount, setDrawingCount] = useState(0);
   const [vectorOnly, setVectorOnly] = useState(true);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
-  const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -452,7 +525,6 @@ export default function App() {
       setDrawingCount(data.drawingCount ?? 0);
       setCatalogStatus('ready');
       setCatalogVersion((v) => v + 1);
-      setPage(0);
       // Members start on the starter parts; "All Categories" is one pick away.
       setCat(memberCatalogQuery ? STARTER_CATEGORY : 'All');
     }).catch(() => { if (live) setCatalogStatus('error'); });
@@ -597,8 +669,7 @@ export default function App() {
       return tokens.every((t) => hay.includes(t));
     });
   }, [query, cat, catalogVersion, vectorOnly, starterIds]);
-  const pageCount = Math.max(1, Math.ceil(filtered.length / 48));
-  const visibleParts = filtered.slice(page * 48, (page + 1) * 48);
+  const addBatch = filtered.slice(0, ADD_BATCH);
   const categories = [...counts.keys()].sort();
 
   const qtyById = useMemo(() => {
@@ -824,7 +895,7 @@ export default function App() {
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
             value={query}
-            onChange={(e) => { setQuery(e.target.value); setPage(0); }}
+            onChange={(e) => { setQuery(e.target.value); }}
             placeholder="Search by name or part number — e.g. “2x4”, “slope”, “3001”"
             className="h-11 w-full rounded-xl border border-zinc-200 bg-white pl-10 pr-10 text-[15px] shadow-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
             aria-label="Search Parts"
@@ -832,7 +903,7 @@ export default function App() {
           {query && (
             <button
               type="button"
-              onClick={() => { setQuery(''); setPage(0); }}
+              onClick={() => { setQuery(''); }}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
               aria-label="Clear Search"
             >
@@ -841,7 +912,7 @@ export default function App() {
           )}
         </div>
         <div className="mt-3 flex items-center gap-3">
-          <select aria-label="Part Category" value={cat} onChange={(e) => { setCat(e.target.value); setPage(0); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
+          <select aria-label="Part Category" value={cat} onChange={(e) => { setCat(e.target.value); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
             {account.member && <option value={STARTER_CATEGORY}>Starter Catalog ({starterParts.length})</option>}
             <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
@@ -853,7 +924,7 @@ export default function App() {
             <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, and more.
           </p>
         )}
-        {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); setPage(0); }} />Only Show Parts with Artwork</label></div>}
+        {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); }} />Only Show Parts with Artwork</label></div>}
       </div>
 
       {account.member && (
@@ -927,28 +998,28 @@ export default function App() {
         {filtered.length > 0 && (
           <button
             type="button"
-            onClick={() => addMany(visibleParts.map((p) => p.id))}
+            onClick={() => addMany(addBatch.map((p) => p.id))}
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-primary transition hover:bg-primary/10"
           >
-            <Layers className="h-3.5 w-3.5" /> Add Page ({visibleParts.length})
+            <Layers className="h-3.5 w-3.5" /> {filtered.length > ADD_BATCH ? `Add First ${ADD_BATCH}` : `Add All (${filtered.length})`}
           </button>
         )}
       </div>
 
-      {pageCount > 1 && <nav aria-label="Catalog Pages" className="mb-4 flex items-center justify-between text-sm text-zinc-600"><button disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Previous</button><span>Page {page + 1} of {pageCount} · {page * 48 + 1}–{Math.min((page + 1) * 48, filtered.length)}</span><button disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Next</button></nav>}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
           <p className="font-medium text-zinc-800">No parts match “{query}”.</p>
           <p className="mt-1 text-sm text-zinc-500">Try a part number like 3001 or a size like 1x2.</p>
           {cat !== "All" && (
-            <button type="button" onClick={() => { setCat("All"); setPage(0); }} className="mt-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-primary hover:bg-zinc-50">
+            <button type="button" onClick={() => { setCat("All"); }} className="mt-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-primary hover:bg-zinc-50">
               Search All Categories
             </button>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3 pb-28 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-          {visibleParts.map((p) => (
+        <CatalogVirtualGrid
+          items={filtered}
+          renderItem={(p) => (
             <PartCard
               key={p.id}
               id={p.id}
@@ -963,8 +1034,8 @@ export default function App() {
               onEdit={openAdmin}
               onToggleStar={parts.toggleStar}
             />
-          ))}
-        </div>
+          )}
+        />
       )}
     </section>
   );
