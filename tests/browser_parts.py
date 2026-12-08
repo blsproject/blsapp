@@ -1,4 +1,4 @@
-"""Recent parts for guests: added parts appear in Recent once, newest first, and survive a reload.
+"""Recent parts for guests: the Recent strip is hidden, but added parts are still tracked once, newest first.
 
 Run against the dev server: uv run python tests/browser_parts.py
 Members (favorites, synced recents) are covered by tests/test_account_parts.py and
@@ -13,6 +13,7 @@ from ui_helpers import auto_dismiss_thanks
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 ADD_3001 = re.compile(r'^Add Brick 2 ?[×x] ?4 3001 to labels$')
+ADD_3001_QUEUED = re.compile(r'^Add Brick 2 ?[×x] ?4 3001 1 queued to labels$')
 RECENTS_KEY = 'brick-label-studio.recents.v1'
 
 
@@ -30,29 +31,23 @@ def main():
         page.get_by_role('textbox', name='Search Parts').fill('3001')
         page.get_by_role('button', name=ADD_3001).click()
 
-        # The strip is shown when not searching.
+        # The Recent strip is hidden, but recents are still tracked for guests.
         page.get_by_role('textbox', name='Search Parts').fill('')
-        recent = page.get_by_role('region', name='Recent')
-        expect(recent).to_be_visible()
-        expect(recent.get_by_role('button', name=ADD_3001)).to_have_count(1)
-
-        # Adding the same part again does not duplicate it.
-        page.get_by_role('button', name=ADD_3001).first.click()
-        expect(recent.get_by_role('button', name=ADD_3001)).to_have_count(1)
+        expect(page.get_by_role('region', name='Recent')).to_have_count(0)
 
         stored = json.loads(page.evaluate(f'localStorage.getItem("{RECENTS_KEY}")') or '[]')
         assert stored == ['3001'], f'unexpected stored recents: {stored}'
 
-        # Survives a reload, and is not shown while searching.
-        page.reload()
-        expect(page.get_by_role('region', name='Recent')).to_be_visible()
+        # Adding the same part again does not duplicate it.
         page.get_by_role('textbox', name='Search Parts').fill('3001')
-        expect(page.get_by_role('region', name='Recent')).to_have_count(0)
+        page.get_by_role('button', name=ADD_3001_QUEUED).first.click()
+        stored = json.loads(page.evaluate(f'localStorage.getItem("{RECENTS_KEY}")') or '[]')
+        assert stored == ['3001'], f'duplicate recents: {stored}'
 
-        # No favorites for guests.
-        page.get_by_role('textbox', name='Search Parts').fill('')
+        # No favorites or Favorites page for guests.
         expect(page.get_by_role('region', name='Favorites')).to_have_count(0)
         expect(page.get_by_role('button', name=re.compile(r'^Favorite '))).to_have_count(0)
+        expect(page.get_by_role('button', name='Favorites', exact=True)).to_have_count(0)
 
         browser.close()
     assert not errors, f'page errors: {errors}'

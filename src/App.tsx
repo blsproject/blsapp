@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PartCard } from "@/components/PartCard";
 import { BUILT_IN_PART_IDS, STARTER_CATEGORY, resolveStarterIds } from "@/lib/starter";
 import { PARTS, PART_MAP, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
 import {
@@ -58,7 +59,6 @@ import { PrintPreviewModal } from "@/components/PrintPreviewModal";
 import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
 import { AdminPanel } from "@/components/AdminPanel";
 import { useAccountSync } from "@/lib/useAccountSync";
-import { PartChips } from "@/components/PartChips";
 import { useParts } from "@/lib/useParts";
 import { HOME_URL, applyAccessScale, applyUiInk, clearLocalData, loadAccessScale, loadUiInk, pageReload, type AccessScale, type UiInk } from "@/lib/support";
 import {
@@ -475,18 +475,33 @@ export default function App() {
   const [showStats, setShowStats] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [showFavorites, setShowFavorites] = useState(false);
   const [adminPart, setAdminPart] = useState<string | null>(null);
-  const openAdmin = (partId = "") => { setShowAbout(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
+  const openAdmin = (partId = "") => { setShowAbout(false); setShowFavorites(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
   const catalogAreaRef = useRef<HTMLDivElement>(null);
   const aboutHeadingRef = useRef<HTMLHeadingElement>(null);
+  const favoritesHeadingRef = useRef<HTMLHeadingElement>(null);
   const openAbout = () => {
     setShowMenu(false);
+    setShowFavorites(false);
     setMobileTab("catalog");
     setShowAbout(true);
     requestAnimationFrame(() => aboutHeadingRef.current?.focus());
   };
   const closeAbout = () => {
     setShowAbout(false);
+    requestAnimationFrame(() => catalogAreaRef.current?.focus());
+  };
+  const openFavorites = () => {
+    setShowMenu(false);
+    setShowAbout(false);
+    setAdminPart(null);
+    setMobileTab("catalog");
+    setShowFavorites(true);
+    requestAnimationFrame(() => favoritesHeadingRef.current?.focus());
+  };
+  const closeFavorites = () => {
+    setShowFavorites(false);
     requestAnimationFrame(() => catalogAreaRef.current?.focus());
   };
   const closeDonate = useCallback(() => setShowDonate(false), []);
@@ -592,8 +607,6 @@ export default function App() {
 
   const totalLabels = queue.reduce((a, q) => a + q.qty, 0);
 
-  const partName = (id: string) => (isCustomId(id) ? getCustomArt(id)?.name : PART_MAP.get(id)?.name);
-
   const addPart = (id: string) => {
     const existing = queue.find((q) => q.partId === id && q.name === undefined && q.number === undefined);
     if (existing) {
@@ -656,6 +669,12 @@ export default function App() {
   const updateItem = (uid: string, patch: Partial<QueueItem>) =>
     setQueue((q) => q.map((i) => (i.uid === uid ? { ...i, ...patch } : i)));
   const removeItem = (uid: string) => setQueue((q) => q.filter((i) => i.uid !== uid));
+
+  /** Favorites in the order they were starred; ids not in the catalog yet are skipped. */
+  const favoriteParts = useMemo(() => {
+    void catalogVersion;
+    return parts.favorites.map((id) => PART_MAP.get(id)).filter((p): p is (typeof PARTS)[number] => Boolean(p));
+  }, [parts.favorites, catalogVersion]);
 
   const previewItem: QueueItem =
     queue.find((q) => q.uid === previewUid) ?? queue[queue.length - 1] ?? { uid: "sample", partId: "3001", qty: 1 };
@@ -907,13 +926,6 @@ export default function App() {
         )}
       </div>
 
-      {!query.trim() && (parts.favorites.length > 0 || parts.recents.length > 0) && (
-        <div className="mb-5 space-y-4">
-          {account.member && <PartChips label="Favorites" starred ids={parts.favorites} nameOf={partName} onAdd={addPart} />}
-          <PartChips label="Recent" ids={parts.recents} nameOf={partName} onAdd={addPart} />
-        </div>
-      )}
-
       {pageCount > 1 && <nav aria-label="Catalog Pages" className="mb-4 flex items-center justify-between text-sm text-zinc-600"><button disabled={page === 0} onClick={() => setPage((p) => p - 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Previous</button><span>Page {page + 1} of {pageCount} · {page * 48 + 1}–{Math.min((page + 1) * 48, filtered.length)}</span><button disabled={page + 1 >= pageCount} onClick={() => setPage((p) => p + 1)} className="rounded-lg border bg-white px-3 py-2 disabled:opacity-30">Next</button></nav>}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
@@ -927,57 +939,22 @@ export default function App() {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 pb-28 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-          {visibleParts.map((p) => {
-            const q = qtyById.get(p.id) ?? 0;
-            return (
-              <div key={p.id} className="relative min-w-0">
-              {account.member?.admin && <button type="button" aria-label={`Admin edit ${p.id}`} onClick={() => openAdmin(p.id)} className="absolute right-2 top-2 z-10 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-primary shadow-sm">Edit</button>}
-              {account.member && (
-                <button
-                  type="button"
-                  aria-label={`${parts.isFavorite(p.id) ? "Unfavorite" : "Favorite"} ${p.name} (${p.id})`}
-                  aria-pressed={parts.isFavorite(p.id)}
-                  onClick={() => parts.toggleStar(p.id)}
-                  className="absolute left-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-500 shadow-sm transition hover:text-amber-500"
-                >
-                  <Star className={cn("h-4 w-4", parts.isFavorite(p.id) && "fill-current text-amber-500")} aria-hidden />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => addPart(p.id)}
-                className={cn(
-                  "group relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition [content-visibility:auto] [contain-intrinsic-size:220px] hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0",
-                  q ? "border-primary/50 ring-2 ring-primary/15" : "border-zinc-200/80 hover:border-zinc-300",
-                )}
-                aria-label={`Add ${p.name} ${p.id}${q ? ` ${q} queued` : ""}${drawingAvailable(p.id) ? "" : " (No Artwork Text-Only Label Available)"} to labels`}
-              >
-                <div aria-hidden="true" className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
-                  <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />
-                </div>
-                <div className="flex items-end justify-between gap-2 border-t border-zinc-100 px-3 pb-2.5 pt-2">
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px] font-semibold leading-tight text-zinc-900">{p.name}</div>
-                    {" "}
-                    <div className="mt-0.5 font-mono text-[12px] text-zinc-500">{p.id}</div>
-                  </div>
-                  {" "}
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1.5 text-[12px] font-semibold transition",
-                      q
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-zinc-100 text-zinc-600 group-hover:bg-primary group-hover:text-primary-foreground",
-                    )}
-                  >
-                    {q ? q : <Plus className="h-4 w-4" />}
-                  </span>
-                </div>
-              </button>
-              </div>
-            );
-          })}
+          {visibleParts.map((p) => (
+            <PartCard
+              key={p.id}
+              id={p.id}
+              name={p.name}
+              qty={qtyById.get(p.id) ?? 0}
+              hasDrawing={drawingAvailable(p.id)}
+              member={!!account.member}
+              admin={!!account.member?.admin}
+              starred={parts.isFavorite(p.id)}
+              thumb={<PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />}
+              onAdd={addPart}
+              onEdit={openAdmin}
+              onToggleStar={parts.toggleStar}
+            />
+          ))}
         </div>
       )}
     </section>
@@ -1716,6 +1693,11 @@ export default function App() {
                 <BarChart3 className="h-4 w-4" />
                 <span className="hidden lg:inline">Stats</span>
               </button>
+              {account.member && (
+                <button type="button" onClick={openFavorites} aria-label="Favorites" aria-current={showFavorites ? "page" : undefined} title="Favorites" className={cn(HEADER_BTN, "hidden md:inline-flex", showFavorites && "ring-primary")}>
+                  <Star className={cn("h-[18px] w-[18px]", showFavorites && "fill-current text-amber-500")} aria-hidden />
+                </button>
+              )}
               <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <SettingsIcon className="h-[18px] w-[18px]" />
               </button>
@@ -1730,6 +1712,7 @@ export default function App() {
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
                       <button role="menuitem" type="button" onClick={openAbout} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowStats(true); }} className={MENU_ITEM}><BarChart3 className="h-4 w-4" /> Stats</button>
+                      {account.member && <button role="menuitem" type="button" onClick={openFavorites} className={MENU_ITEM}><Star className="h-4 w-4" /> Favorites</button>}
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Accessibility Settings</button>
                     </div>
                   </>
@@ -1793,7 +1776,7 @@ export default function App() {
         )}
 
         <div className="flex">
-          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
+          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showFavorites ? "Favorites" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
             {showAbout && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
@@ -1803,8 +1786,57 @@ export default function App() {
                 <AboutPage embedded admin={!!account.member?.admin} />
               </>
             )}
+            {showFavorites && account.member && (
+              <section aria-labelledby="favorites-heading" className="pb-28">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
+                  <div>
+                    <h2 id="favorites-heading" ref={favoritesHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Favorites</h2>
+                    <p className="mt-0.5 text-[13px] text-zinc-500">
+                      <span className="font-semibold text-zinc-800">{favoriteParts.length}</span> part{favoriteParts.length === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {favoriteParts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => addMany(favoriteParts.map((p) => p.id))}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-[14px] font-semibold text-primary-foreground transition hover:brightness-110"
+                      >
+                        <Layers className="h-4 w-4" /> Add All to Labels ({favoriteParts.length})
+                      </button>
+                    )}
+                    <button type="button" onClick={closeFavorites} className={HEADER_BTN}>Back to Parts Catalog</button>
+                  </div>
+                </div>
+                {favoriteParts.length === 0 ? (
+                  <div className="mt-5 rounded-2xl border border-dashed border-zinc-300 bg-white/60 p-10 text-center">
+                    <p className="font-medium text-zinc-800">No favorites yet.</p>
+                    <p className="mt-1 text-sm text-zinc-500">Tap the star on a part in the catalog to keep it here.</p>
+                  </div>
+                ) : (
+                  <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                    {favoriteParts.map((p) => (
+                      <PartCard
+                        key={p.id}
+                        id={p.id}
+                        name={p.name}
+                        qty={qtyById.get(p.id) ?? 0}
+                        hasDrawing={drawingAvailable(p.id)}
+                        member={!!account.member}
+                        admin={!!account.member?.admin}
+                        starred={parts.isFavorite(p.id)}
+                        thumb={<PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />}
+                        onAdd={addPart}
+                        onEdit={openAdmin}
+                        onToggleStar={parts.toggleStar}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
             {adminPart !== null && account.member?.admin && <AdminPanel initialPartId={adminPart || undefined} onClose={() => pageReload()} />}
-            <div hidden={showAbout || adminPart !== null}>{catalog}</div>
+            <div hidden={showAbout || showFavorites || adminPart !== null}>{catalog}</div>
           </div>
           <div className={cn("w-full px-4 sm:px-6 lg:w-auto lg:px-0", mobileTab !== "labels" && "hidden lg:block")}>
             {sidePanel}
