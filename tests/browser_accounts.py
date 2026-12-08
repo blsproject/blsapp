@@ -22,7 +22,7 @@ def fresh(page: Page) -> None:
 
 def add_part(page: Page, part: str, name: str) -> None:
     page.get_by_role("textbox", name="Search Parts").fill(part)
-    page.get_by_role("button", name=f"Add {name} ({part}) to labels", exact=True).click()
+    page.get_by_role("button", name=f"Add {name} {part} to labels", exact=True).click()
 
 
 def remote(page: Page) -> dict:
@@ -165,7 +165,7 @@ def main() -> None:
         page_b.on("pageerror", lambda e: errors.append(str(e)))
         fresh(page_b)
         page_b.get_by_role("textbox", name="Search Parts").fill("3004")
-        page_b.get_by_role("button", name="Add Brick 1×2 (3004) to labels", exact=True).click()
+        page_b.get_by_role("button", name="Add Brick 1×2 3004 to labels", exact=True).click()
         assert page_b.evaluate("document.documentElement.scrollWidth<=innerWidth")
         page_b.get_by_role("button", name="Sign In", exact=True).click()
         dialog = page_b.get_by_role("dialog")

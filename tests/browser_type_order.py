@@ -13,7 +13,7 @@ def main():
         page.reload()
         expect(page.get_by_role('radio',name='Shaded',exact=True)).to_be_checked()
         page.get_by_role('textbox',name='Search Parts').fill('3001')
-        page.get_by_role('button',name='Add Brick 2×4 (3001) to labels',exact=True).click()
+        page.get_by_role('button',name='Add Brick 2×4 3001 to labels',exact=True).click()
         start=page.get_by_role('radiogroup',name='Start With')
         placement=page.get_by_role('radiogroup',name='Part Type Placement')
 

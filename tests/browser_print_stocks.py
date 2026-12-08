@@ -2,11 +2,12 @@
 import io
 import os
 import re
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
-from playwright.sync_api import sync_playwright, expect
-from ui_helpers import auto_dismiss_thanks, select_profile, disable_brand_label
+
+from playwright.sync_api import expect, sync_playwright
+from ui_helpers import auto_dismiss_thanks, disable_brand_label, select_profile
 
 NS = {'s': 'http://schemas.brother.info/ptouch/2007/lbx/style', 'pt': 'http://schemas.brother.info/ptouch/2007/lbx/main'}
 
@@ -32,7 +33,7 @@ def main():
         assert pixels['black'] == 6400 and pixels['white'] == 0, pixels
         assert 3000 < pixels['gray'] < 3400 and pixels['line'] == 0, pixels
         page.get_by_role('textbox', name='Search parts').fill('3001')
-        add = page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True)
+        add = page.get_by_role('button', name=re.compile(r'^Add Brick 2×4 3001(?: \d+ queued)? to labels$'))
         add.click()
         add.click()
         expect(page.get_by_role('switch', name='Artwork', exact=True)).to_be_visible()

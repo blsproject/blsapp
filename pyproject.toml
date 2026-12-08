@@ -21,6 +21,7 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
+    "axe-playwright-python>=0.1.10",
     "playwright>=1.65.2",
     "ruff>=0.17.5",
 ]

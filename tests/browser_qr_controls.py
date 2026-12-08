@@ -22,7 +22,7 @@ def main():
         assert page.get_by_role('button',name='Print',exact=True).count()==0
         expect(page.get_by_role('radio',name='Color',exact=True)).to_be_disabled()
         page.get_by_role('textbox',name='Search Parts').fill('3001')
-        page.get_by_role('button',name='Add Brick 2×4 (3001) to labels',exact=True).click()
+        page.get_by_role('button',name='Add Brick 2×4 3001 to labels',exact=True).click()
         aside=page.locator('aside')
         preview=aside.locator('svg[role="img"]').first
         expect(preview).to_be_visible()

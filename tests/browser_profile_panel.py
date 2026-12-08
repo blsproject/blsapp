@@ -18,7 +18,7 @@ def main():
         page.reload()
 
         # More… tile wording.
-        more = page.get_by_role("button", name="More Print Profiles")
+        more = page.get_by_role("button", name="More… Print Profiles")
         expect(more).to_contain_text("More…")
         expect(more).to_contain_text("Print Profiles")
         assert page.get_by_text("More Options").count() == 0

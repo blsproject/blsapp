@@ -19,7 +19,7 @@ def main():
         page.reload()
         disable_brand_label(page)
         page.get_by_role('textbox',name='Search Parts').fill('3001')
-        page.get_by_role('button',name='Add Brick 2×4 (3001) to labels',exact=True).click()
+        page.get_by_role('button',name='Add Brick 2×4 3001 to labels',exact=True).click()
         # Repeat the same label 99 times to exercise a full sheet and overflow page.
         page.evaluate('''() => {const k='brick-label-studio.queue.v1';const q=JSON.parse(localStorage.getItem(k));q[0].qty=99;localStorage.setItem(k,JSON.stringify(q));}''')
         page.reload()

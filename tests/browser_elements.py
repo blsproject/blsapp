@@ -21,7 +21,7 @@ def main():
         page.evaluate('localStorage.clear()')
         page.reload()
         page.get_by_role('textbox', name='Search Parts').fill('3001')
-        page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
+        page.get_by_role('button', name='Add Brick 2×4 3001 to labels', exact=True).click()
         page.wait_for_timeout(400)
 
         for name in ['Artwork', 'Part Type', 'Size', 'Part Number']:

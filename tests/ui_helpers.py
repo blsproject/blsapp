@@ -1,6 +1,38 @@
 """Shared helpers for the Playwright browser tests."""
 
+from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import expect
+
+# WCAG 2.0/2.1 A and AA rules. Critical and serious findings fail a test; lower
+# impacts are printed so they stay visible without blocking the run.
+A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]
+A11Y_BLOCKING = ("critical", "serious")
+
+
+def check_a11y(page, label: str, exclude: tuple[str, ...] = ()) -> None:
+    """Run axe on the current page state and fail on critical or serious violations.
+
+    ``label`` names the state in the failure message. ``exclude`` lists axe rule ids
+    to skip for this check only; each use should be justified at the call site.
+    """
+    options = {"runOnly": {"type": "tag", "values": A11Y_TAGS}, "resultTypes": ["violations", "incomplete"]}
+    if exclude:
+        options["rules"] = {rule: {"enabled": False} for rule in exclude}
+    results = Axe().run(page, context="body", options=options).response
+    violations = results["violations"]
+    for v in results.get("incomplete", []):
+        if v["id"] == "color-contrast":
+            print(f"a11y [{label}] manual contrast review ({len(v['nodes'])} nodes)")
+    for v in violations:
+        if v["impact"] not in A11Y_BLOCKING:
+            print(f"a11y [{label}] {v['impact']}: {v['id']} ({len(v['nodes'])} nodes)")
+    blocking = [v for v in violations if v["impact"] in A11Y_BLOCKING]
+    if blocking:
+        lines = [
+            f"  {v['impact']} {v['id']}: {v['help']} ({len(v['nodes'])} nodes; e.g. {v['nodes'][0]['target']})"
+            for v in blocking
+        ]
+        raise AssertionError(f"accessibility [{label}]:\n" + "\n".join(lines))
 
 # Profiles that own a one-tap tile in "Select a Print Profile".
 TILE_PROFILES = {
@@ -23,7 +55,7 @@ def select_profile(page, value: str):
         tile.click()
         expect(tile).to_have_attribute("aria-pressed", "true")
         return
-    tiles.get_by_role("button", name="More Print Profiles", exact=True).click()
+    tiles.get_by_role("button", name="More… Print Profiles", exact=True).click()
     box = page.get_by_role("combobox", name="Select a Print Profile")
     expect(box).to_be_visible()
     box.select_option(value)
@@ -33,7 +65,7 @@ def select_profile(page, value: str):
 def profile_options(page):
     """Option values in the "Other" dropdown, opening it first."""
     tiles = page.get_by_role("group", name="Print Profile Thumbnails")
-    tiles.get_by_role("button", name="More Print Profiles", exact=True).click()
+    tiles.get_by_role("button", name="More… Print Profiles", exact=True).click()
     box = page.get_by_role("combobox", name="Select a Print Profile")
     expect(box).to_be_visible()
     return box.locator("option").evaluate_all("o => o.map(x => x.value)")

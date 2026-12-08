@@ -62,7 +62,7 @@ def main():
         expect(picker).to_have_value('#ffffff')
 
         page.get_by_role('textbox', name='Search Parts').fill('3001')
-        page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
+        page.get_by_role('button', name='Add Brick 2×4 3001 to labels', exact=True).click()
         picker.fill('#d01012')
         page.wait_for_timeout(300)
         fills = colored_fills(page)

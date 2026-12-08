@@ -58,7 +58,7 @@ def main():
         page.get_by_role('textbox', name='Search parts').fill('0901')
         page.get_by_role('button', name='Search All Categories').click()
         expect(category).to_have_value('All')
-        expect(page.get_by_role('button', name=re.compile(r'\(0901\) to labels$')).first).to_be_visible(timeout=30000)
+        expect(page.get_by_role('button', name=re.compile(r'0901 to labels$')).first).to_be_visible(timeout=30000)
         page.get_by_role('button', name='Clear Search').click()
         category.select_option('All')
         expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()
@@ -66,7 +66,7 @@ def main():
         expect(page.get_by_role('navigation', name='Catalog pages')).to_contain_text('Page 2 of')
         search = page.get_by_role('textbox', name='Search parts')
         search.fill('3001')
-        add = page.get_by_role('button', name='Add Brick 2 x 4 (3001) to labels', exact=True)
+        add = page.get_by_role('button', name='Add Brick 2 x 4 3001 to labels', exact=True)
         expect(add).to_be_visible(timeout=30000)
         add.click()
         page.wait_for_timeout(2000)
@@ -79,7 +79,7 @@ def main():
         assert b'NaN' not in content, 'Invalid geometry in PDF'
         assert len(content) > 10000, 'Expected full vector geometry'
         search.fill('003381')
-        unmatched = page.get_by_role('button', name='Add Sticker Sheet for Set 663-1 (003381) to labels', exact=True)
+        unmatched = page.get_by_role('button', name='Add Sticker Sheet for Set 663-1 003381 to labels', exact=True)
         expect(unmatched).not_to_be_visible()
         page.get_by_role('checkbox', name='Only Show Parts with Artwork').uncheck()
         expect(unmatched).to_be_visible(timeout=30000)

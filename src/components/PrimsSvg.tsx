@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { Fragment, memo } from "react";
 import type { Prim } from "@/lib/label";
 
 const gray = (g: number) => {
@@ -25,17 +25,20 @@ export const PrimLayer = memo(function PrimLayer({ prims }: { prims: Prim[] }) {
         p.t === "image" ? (
           <image key={i} href={p.src} x={n(p.x)} y={n(p.y)} width={n(p.w)} height={n(p.h)} preserveAspectRatio="xMidYMid meet" />
         ) : p.t === "text" ? (
-          <text
-            key={i}
-            x={n(p.x)}
-            y={n(p.y)}
-            fontSize={n(p.size)}
-            fontWeight={p.bold ? 700 : 400}
-            fontFamily="Helvetica, Arial, sans-serif"
-            fill={p.rgb ? rgb(p.rgb) : gray(p.gray)}
-          >
-            {p.text}
-          </text>
+          <Fragment key={i}>
+            <text
+              x={n(p.x)}
+              y={n(p.y)}
+              fontSize={n(p.size)}
+              fontWeight={p.bold ? 700 : 400}
+              fontFamily="Helvetica, Arial, sans-serif"
+              fill={p.rgb ? rgb(p.rgb) : gray(p.gray)}
+            >
+              {p.text}
+            </text>
+            {/* Separator so assistive tech reads the words apart; SVG does not render whitespace between elements. */}
+            {" "}
+          </Fragment>
         ) : p.pts.length > 1 ? (
           <path
             key={i}

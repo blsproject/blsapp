@@ -23,7 +23,7 @@ def main():
         disable_brand_label(page)
         search = page.get_by_role('textbox', name='Search parts')
         search.fill('3001')
-        page.get_by_role('button', name='Add Brick 2×4 (3001) to labels', exact=True).click()
+        page.get_by_role('button', name='Add Brick 2×4 3001 to labels', exact=True).click()
         with page.expect_download(timeout=30000) as event:
             page.get_by_role('button', name='Export LBX').filter(visible=True).first.click()
         download = event.value

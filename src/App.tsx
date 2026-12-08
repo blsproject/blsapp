@@ -950,7 +950,7 @@ export default function App() {
                   "group relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition [content-visibility:auto] [contain-intrinsic-size:220px] hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0",
                   q ? "border-primary/50 ring-2 ring-primary/15" : "border-zinc-200/80 hover:border-zinc-300",
                 )}
-                aria-label={`Add ${p.name} (${p.id}) to labels`}
+                aria-label={`Add ${p.name} ${p.id}${q ? ` ${q} queued` : ""} to labels`}
               >
                 <div className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
                   <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />
@@ -958,14 +958,17 @@ export default function App() {
                 <div className="flex items-end justify-between gap-2 border-t border-zinc-100 px-3 pb-2.5 pt-2">
                   <div className="min-w-0">
                     <div className="truncate text-[13px] font-semibold leading-tight text-zinc-900">{p.name}</div>
+                    {" "}
                     <div className="mt-0.5 font-mono text-[12px] text-zinc-500">{p.id}</div>
                   </div>
+                  {" "}
                   <span
+                    aria-hidden="true"
                     className={cn(
                       "flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1.5 text-[12px] font-semibold transition",
                       q
                         ? "bg-primary text-primary-foreground"
-                        : "bg-zinc-100 text-zinc-500 group-hover:bg-primary group-hover:text-primary-foreground",
+                        : "bg-zinc-100 text-zinc-600 group-hover:bg-primary group-hover:text-primary-foreground",
                     )}
                   >
                     {q ? q : <Plus className="h-4 w-4" />}
@@ -996,7 +999,7 @@ export default function App() {
                 key={p.id}
                 type="button"
                 aria-pressed={active}
-                aria-label={`${p.name} · ${p.spec}`}
+                aria-label={`${label} ${p.spec}`}
                 onClick={() => chooseTile(p.id)}
                 className={cn(
                   "flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
@@ -1008,7 +1011,7 @@ export default function App() {
                 <PrintProfileThumb id={p.id} />
                 <span className={cn("text-[11px] font-medium leading-tight", active ? "text-primary" : "text-zinc-700")}>
                   {label}
-                </span>
+                </span>{" "}
                 <span className="text-[10px] leading-tight text-zinc-500">{p.spec}</span>
               </button>
             );
@@ -1019,7 +1022,7 @@ export default function App() {
             aria-pressed={!isTileProfile(settings.output)}
             aria-expanded={showOtherProfiles}
             aria-controls="other-print-profiles"
-            aria-label="More Print Profiles"
+            aria-label="More… Print Profiles"
             onClick={() => setShowOtherProfiles(true)}
             className={cn(
               "flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
@@ -1036,7 +1039,7 @@ export default function App() {
             </svg>
             <span className={cn("text-[11px] font-medium leading-tight", !isTileProfile(settings.output) ? "text-primary" : "text-zinc-700")}>
               More…
-            </span>
+            </span>{" "}
             <span className="text-[10px] leading-tight text-zinc-500">Print Profiles</span>
           </button>
         </div>
@@ -1492,7 +1495,7 @@ export default function App() {
                   type="button"
                   onClick={() => setPreviewUid(item.uid)}
                   className="min-w-0 flex-1 overflow-hidden rounded-md border border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
-                  aria-label={`Preview ${r.name}`}
+                  aria-label={`Preview ${r.name} ${r.partId}`}
                 >
                   <LabelSvg key={`${r.partId}-${catalogVersion}`} r={r} settings={displaySettings} className="h-11 w-full" nested />
                 </button>
@@ -1662,7 +1665,7 @@ export default function App() {
             className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-40"
           >
             <Download className="h-4 w-4" /> {busy ? 'Preparing…' : `Export ${exportFormat}`}
-            {totalLabels > 0 && <span className="font-normal opacity-80">· {totalLabels}</span>}
+            {totalLabels > 0 && <span className="font-normal">· {totalLabels}</span>}
           </button>
         </div>
       </div>

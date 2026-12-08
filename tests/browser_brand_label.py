@@ -13,7 +13,7 @@ from ui_helpers import auto_dismiss_thanks, select_profile, sign_up
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 BRAND = 'BrickLabelStudio.com'
-ADD_3001 = re.compile(r'^Add Brick 2 ?[×x] ?4 \(3001\) to labels$')
+ADD_3001 = re.compile(r'^Add Brick 2 ?[×x] ?4 3001 to labels$')
 
 
 def export(page, name):

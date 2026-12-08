@@ -22,7 +22,7 @@ def main():
 
         select_profile(page, "avery5163")
         page.get_by_role("textbox", name="Search Parts").fill("3001")
-        page.get_by_role("button", name="Add Brick 2×4 (3001) to labels", exact=True).click()
+        page.get_by_role("button", name="Add Brick 2×4 3001 to labels", exact=True).click()
 
         preview = page.locator('aside svg[role="img"]').first
         expect(preview).to_be_visible()
