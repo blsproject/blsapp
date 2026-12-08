@@ -54,7 +54,8 @@ def test_anonymous_catalog_is_the_starter_set(client: TestClient, monkeypatch: p
     ids = _ids(response)
     assert {"3001", "3068b"} <= ids
     assert ids == set(main.catalog.starter_ids())
-    assert response.json()["count"] == len(ids) < 100
+    assert response.json()["count"] == len(ids) == 177
+    assert all(part.get("drawingId") for part in response.json()["parts"])
 
 
 def test_member_catalog_is_the_full_catalog(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -77,15 +78,16 @@ def test_guest_can_draw_starter_parts(client: TestClient, monkeypatch: pytest.Mo
     response = client.get("/api/drawings/3001")
     assert response.status_code == 200
     assert response.json()["shapes"]
+    assert client.get("/api/drawings/2357").status_code == 200
 
 
 def test_guest_drawing_of_full_catalog_part_is_unauthorized(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _as_guest(monkeypatch)
-    assert main.catalog.drawing_for("2357") is not None
-    assert "2357" not in main.catalog.starter_ids()
-    assert client.get("/api/drawings/2357").status_code == 401
+    assert main.catalog.drawing_for("0901") is not None
+    assert "0901" not in main.catalog.starter_ids()
+    assert client.get("/api/drawings/0901").status_code == 401
 
 
 def test_guest_drawing_of_unknown_part_is_not_found(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -214,7 +216,7 @@ def test_gzip_catalog_tier_follows_the_session_on_one_client(
             assert response.json()["count"] >= FULL_CATALOG_MIN
         else:
             assert ids == starter, f"guest received {len(ids)} parts after a member request"
-            assert "2357" not in ids
+            assert "0901" not in ids
 
 
 def test_gzip_and_plain_catalog_agree_for_each_tier(

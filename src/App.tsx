@@ -24,8 +24,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { STARTER_CATEGORY, resolveStarterIds } from "@/lib/starter";
-import { PARTS, PART_MAP, STARTER_SET, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
+import { BUILT_IN_PART_IDS, STARTER_CATEGORY, resolveStarterIds } from "@/lib/starter";
+import { PARTS, PART_MAP, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
 import {
   DEFAULT_SETTINGS,
   TAPES,
@@ -556,8 +556,13 @@ export default function App() {
 
   const starterIds = useMemo(() => {
     void catalogVersion;
-    return resolveStarterIds(STARTER_SET, (id) => PART_MAP.has(id));
+    const catalogIds = new Set(PARTS.map((part) => part.id));
+    return resolveStarterIds(BUILT_IN_PART_IDS, (id) => catalogIds.has(id));
   }, [catalogVersion]);
+  const starterParts = useMemo(
+    () => PARTS.filter((part) => starterIds.has(part.id)),
+    [starterIds],
+  );
 
   const filtered = useMemo(() => {
     void catalogVersion;
@@ -803,7 +808,7 @@ export default function App() {
         </div>
         <div className="mt-3 flex items-center gap-3">
           <select aria-label="Part Category" value={cat} onChange={(e) => { setCat(e.target.value); setPage(0); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
-            {account.member && <option value={STARTER_CATEGORY}>Starter Catalog ({starterIds.size})</option>}
+            {account.member && <option value={STARTER_CATEGORY}>Starter Catalog ({starterParts.length})</option>}
             <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
@@ -1444,10 +1449,11 @@ export default function App() {
         <p className="mt-1 text-[13px] text-zinc-500">Search and tap + next to any part to add its label. Customize them in the settings below.</p>
         <button
           type="button"
-          onClick={() => addMany(STARTER_SET)}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-700"
+          onClick={() => addMany(starterParts.map((part) => part.id))}
+          disabled={catalogStatus !== 'ready' || starterParts.length === 0}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-700 disabled:opacity-50"
         >
-          <Sparkles className="h-3.5 w-3.5" /> Add a Starter Set ({STARTER_SET.length})
+          <Sparkles className="h-3.5 w-3.5" /> Add a Starter Set ({starterParts.length})
         </button>
       </div>
     ) : (

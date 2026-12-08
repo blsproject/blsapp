@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveStarterIds, STARTER_CATEGORY } from "../src/lib/starter.ts";
+import { resolveStarterIds, STARTER_CATEGORY, BUILT_IN_PART_IDS } from "../src/lib/starter.ts";
+
+test("free-tier candidates cover the built-in local library exactly", () => {
+  assert.deepEqual(BUILT_IN_PART_IDS, PARTS.map((part) => part.id));
+  assert.equal(new Set(BUILT_IN_PART_IDS).size, 178);
+});
+
+import { PARTS } from "../src/lib/parts.ts";
 
 test("plain ids win; missing ids fall back to the first b/a/c/d variant", () => {
   const catalog = new Set(["3001", "3068a", "3068b", "4073c", "9999"]);

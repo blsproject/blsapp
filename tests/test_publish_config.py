@@ -37,7 +37,8 @@ def test_production_app_serves_catalog_and_frontend():
         # Guests get the free starter set; the full catalog needs a signed-in member.
         ids = {part['id'] for part in payload['parts']}
         assert {'3001', '3068b'} <= ids
-        assert len(payload['parts']) < 100
+        assert len(payload['parts']) == 177
+        assert all(part.get('drawingId') for part in payload['parts'])
         health = client.get('/api/health').json()
         assert health['ok'] and health['parts'] >= 80000
         assert client.get('/').status_code == 200

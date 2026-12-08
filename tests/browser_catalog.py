@@ -34,7 +34,9 @@ def main():
         expect(page.get_by_label('Part category').locator('option[value="__starter__"]')).to_have_count(0)
         expect(page.get_by_label('Part category')).to_have_value('All')
         guest = page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/catalog")
-        assert guest.ok and guest.json()['tier'] == 'starter'
+        guest_payload = guest.json()
+        assert guest_payload['count'] == len(guest_payload['parts']) == 177
+        assert {'2357', '3068b'} <= {part['id'] for part in guest_payload['parts']}
         if email and password:
             sign_in(page, email=email, password=password)
         else:
@@ -48,14 +50,15 @@ def main():
         category = page.get_by_label('Part category')
         expect(category).to_have_value('__starter__', timeout=60000)
         assert category.locator('option').count() > 60
-        expect(category.locator('option:checked')).to_have_text(re.compile(r'^Starter Catalog \(\d+\)$'))
-        expect(page.get_by_text(re.compile(r'parts? in Starter Catalog'))).to_be_visible()
-        expect(page.get_by_role('navigation', name='Catalog pages')).to_have_count(0)
+        expect(category.locator('option:checked')).to_have_text('Starter Catalog (177)')
+        expect(page.get_by_text('177 parts in Starter Catalog')).to_be_visible()
+        expect(page.get_by_role('navigation', name='Catalog pages')).to_be_visible()
+        expect(page.get_by_role('navigation', name='Catalog pages')).to_contain_text('Page 1 of')
         # A search outside the starter parts offers a one-click widen to every category.
-        page.get_by_role('textbox', name='Search parts').fill('3062b')
+        page.get_by_role('textbox', name='Search parts').fill('0901')
         page.get_by_role('button', name='Search All Categories').click()
         expect(category).to_have_value('All')
-        expect(page.get_by_role('button', name=re.compile(r'\(3062b\) to labels$')).first).to_be_visible(timeout=30000)
+        expect(page.get_by_role('button', name=re.compile(r'\(0901\) to labels$')).first).to_be_visible(timeout=30000)
         page.get_by_role('button', name='Clear Search').click()
         category.select_option('All')
         expect(page.get_by_role('button', name='Next', exact=True)).to_be_enabled()
@@ -96,7 +99,7 @@ def main():
         expect(page.get_by_role('status').filter(has_text='Starter Catalog')).to_be_visible()
         search.fill('003381')
         expect(unmatched).not_to_be_visible()
-        assert page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/drawings/2357").status == 401
+        assert page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/drawings/0901").status == 401
         assert not errors, errors
         print(f'Browser passed: full Rebrickable catalog, pagination, search, vector-only filter, queue, vector PDF ({len(content)} bytes), unmatched text-only PDF, mobile, no runtime errors')
         browser.close()
