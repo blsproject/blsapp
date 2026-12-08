@@ -76,7 +76,7 @@ import { BackupControls } from "@/components/BackupControls";
 import AboutPage from "@/components/AboutPage";
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
 import { DonateDialog, StatsDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
-import { signOut as endSession, recordLabelExport } from "@/lib/account";
+import { initials, signOut as endSession, recordLabelExport } from "@/lib/account";
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
 const HEADER_BTN =
@@ -950,9 +950,9 @@ export default function App() {
                   "group relative flex h-full w-full min-w-0 flex-col overflow-hidden rounded-2xl border bg-white text-left shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition [content-visibility:auto] [contain-intrinsic-size:220px] hover:-translate-y-0.5 hover:shadow-lg active:translate-y-0",
                   q ? "border-primary/50 ring-2 ring-primary/15" : "border-zinc-200/80 hover:border-zinc-300",
                 )}
-                aria-label={`Add ${p.name} ${p.id}${q ? ` ${q} queued` : ""} to labels`}
+                aria-label={`Add ${p.name} ${p.id}${q ? ` ${q} queued` : ""}${drawingAvailable(p.id) ? "" : " (No Artwork Text-Only Label Available)"} to labels`}
               >
-                <div className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
+                <div aria-hidden="true" className="aspect-[100/74] w-full bg-gradient-to-b from-zinc-50 to-white p-2">
                   <PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />
                 </div>
                 <div className="flex items-end justify-between gap-2 border-t border-zinc-100 px-3 pb-2.5 pt-2">
@@ -1752,7 +1752,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setShowAccount(true)}
-                    aria-label={`Account: ${account.member.email}`}
+                    aria-label={`Account ${initials(account.member)}: ${account.member.email}`}
                     title={account.member.email}
                     className="rounded-full ring-offset-2 transition hover:ring-2 hover:ring-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >

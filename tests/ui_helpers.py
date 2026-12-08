@@ -29,7 +29,8 @@ def check_a11y(page, label: str, exclude: tuple[str, ...] = ()) -> None:
     blocking = [v for v in violations if v["impact"] in A11Y_BLOCKING]
     if blocking:
         lines = [
-            f"  {v['impact']} {v['id']}: {v['help']} ({len(v['nodes'])} nodes; e.g. {v['nodes'][0]['target']})"
+            f"  {v['impact']} {v['id']}: {v['help']} ({len(v['nodes'])} nodes)"
+            + "".join(f"\n    {n['target']} {n['html'][:200]}" for n in v["nodes"][:3])
             for v in blocking
         ]
         raise AssertionError(f"accessibility [{label}]:\n" + "\n".join(lines))

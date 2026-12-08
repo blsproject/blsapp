@@ -4,12 +4,14 @@ Neon Auth only trusts localhost (not 127.0.0.1) during development, so this
 suite loads the app from http://localhost.
 """
 import os
+import re
 import time
 
 from playwright.sync_api import Page, expect, sync_playwright
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 EMAIL = f"bls-test-{int(time.time())}@example.com"
+ACCOUNT_BUTTON = re.compile(rf"^Account \S+: {re.escape(EMAIL)}$")  # initials are visible text, so they are in the name
 PASSWORD = "Brick-test-4521"
 
 
@@ -100,7 +102,7 @@ def main() -> None:
         expect(dialog.get_by_role("status")).to_contain_text("saved")
         expect(dialog.get_by_text("No saved sets yet")).to_be_visible()
         page.keyboard.press("Escape")
-        expect(page.get_by_role("button", name=f"Account: {EMAIL}")).to_be_visible()
+        expect(page.get_by_role("button", name=ACCOUNT_BUTTON)).to_be_visible()
 
         # Edits auto-save: a new label and a preference.
         add_part(page, "3003", "Brick 2×2")
@@ -108,7 +110,7 @@ def main() -> None:
         state = wait_saved(page, lambda s: part_ids(s) == ["3001", "3003"] and s["settings"].get("centerArtwork") is True)
 
         # Save the current labels as a named set.
-        page.get_by_role("button", name=f"Account: {EMAIL}").click()
+        page.get_by_role("button", name=ACCOUNT_BUTTON).click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_label("Set Name").fill("Drawer 1")
         dialog.get_by_role("button", name="Save Current").click()
@@ -127,7 +129,7 @@ def main() -> None:
         page.get_by_role("button", name="Clear All").click()
         page.get_by_role("switch", name="Artwork Only", exact=True).click()
         wait_saved(page, lambda s: part_ids(s) == [] and s["settings"].get("centerArtwork") is False)
-        page.get_by_role("button", name=f"Account: {EMAIL}").click()
+        page.get_by_role("button", name=ACCOUNT_BUTTON).click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("listitem", name="Drawer A").get_by_role("button", name="Open").click()
         expect(dialog).to_have_count(0)
@@ -135,7 +137,7 @@ def main() -> None:
         wait_saved(page, lambda s: part_ids(s) == ["3001", "3003"] and s["settings"].get("centerArtwork") is True)
 
         # Opening over existing labels asks first.
-        page.get_by_role("button", name=f"Account: {EMAIL}").click()
+        page.get_by_role("button", name=ACCOUNT_BUTTON).click()
         dialog = page.get_by_role("dialog")
         dialog.get_by_role("listitem", name="Drawer A").get_by_role("button", name="Open").click()
         expect(dialog.get_by_text("Replace your current labels and preferences with this set?")).to_be_visible()
@@ -157,7 +159,7 @@ def main() -> None:
 
         # A reload while signed in keeps the session and the labels.
         page.reload()
-        expect(page.get_by_role("button", name=f"Account: {EMAIL}")).to_be_visible()
+        expect(page.get_by_role("button", name=ACCOUNT_BUTTON)).to_be_visible()
 
         # ---- device B: has its own labels before signing in ----------------------------
         ctx_b = browser.new_context(viewport={"width": 390, "height": 844})
@@ -198,7 +200,7 @@ def main() -> None:
         page.reload()
         expect(page.get_by_role("switch", name="Artwork Only", exact=True)).not_to_be_checked(timeout=10000)
 
-        page.get_by_role("button", name=f"Account: {EMAIL}").click()
+        page.get_by_role("button", name=ACCOUNT_BUTTON).click()
         page.screenshot(path="/tmp/account-desktop.png")
 
         # Signed-out API access is refused.

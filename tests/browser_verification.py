@@ -1,7 +1,9 @@
 """Verification code entry and OTP API contracts; no real email or code is used."""
 import os
-from playwright.sync_api import sync_playwright, expect
+import re
+
 from browser_admin import FakeApi, plain_member
+from playwright.sync_api import expect, sync_playwright
 
 with sync_playwright() as p:
     browser = p.chromium.launch(args=['--no-sandbox'])
@@ -22,7 +24,7 @@ with sync_playwright() as p:
     context.route('**/api/neon-auth/email-otp/**', otp)
     page = context.new_page()
     page.goto('http://localhost:' + os.environ.get('APP_PORT', '3001'))
-    page.get_by_role('button', name=f"Account: {member['email']}", exact=True).click()
+    page.get_by_role('button', name=re.compile(rf"^Account \S+: {re.escape(member['email'])}$")).click()
     dialog = page.get_by_role('dialog')
     dialog.get_by_role('button', name='Send Verification Email').click()
     expect(dialog.get_by_text('Verification code sent', exact=False)).to_be_visible()

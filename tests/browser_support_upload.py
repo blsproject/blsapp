@@ -11,7 +11,7 @@ import zlib
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from ui_helpers import select_profile, disable_brand_label, sign_up
+from ui_helpers import disable_brand_label, select_profile, sign_up
 
 URL = f"http://localhost:{os.environ.get('APP_PORT', '3001')}"
 THANKS = ('Brick Label Studio is a free, independent tool built for builders, collectors, and sorters. '
@@ -186,7 +186,7 @@ def main():
 
         # 8: members can upload PNG and SVG artwork.
         sign_up(page)
-        avatar = header.locator('button[aria-label^="Account:"] span').first
+        avatar = header.locator('button[aria-label^="Account "] span').first
         assert avatar.evaluate('e => getComputedStyle(e).backgroundColor') == 'rgb(0, 107, 154)'
         expect(page.get_by_role('heading', name='Your Own Artwork')).to_be_visible()
         upload = page.locator('[data-testid="artwork-upload-input"]')

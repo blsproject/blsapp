@@ -121,7 +121,7 @@ def main():
         gate['on'] = False
         page.reload()
         # Wait for the member to load, otherwise "no toggle" would pass trivially.
-        expect(page.locator('header button[aria-label^="Account:"]')).to_be_visible(timeout=15000)
+        expect(page.locator('header button[aria-label^="Account "]')).to_be_visible(timeout=15000)
         expect(toggle).to_have_count(0)
         assert BRAND in lbx_text(export(page, 'Export LBX')), 'paused opt-out must print the brand'
         assert page.evaluate("JSON.parse(localStorage.getItem('brick-label-studio.settings.v1')).brandLabel") is False
