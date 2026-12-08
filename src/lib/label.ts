@@ -395,7 +395,7 @@ export const DEFAULT_SETTINGS: Settings = {
   barcodeOnly: false,
   barcodeShowTitle: true,
   barcodeShowNumber: true,
-  barcodeTextPlacement: "above",
+  barcodeTextPlacement: "below",
   qrPlacement: "right",
   elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
   output: "tape",

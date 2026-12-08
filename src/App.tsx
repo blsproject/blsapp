@@ -1397,7 +1397,7 @@ export default function App() {
                       <Toggle compact label="Include Part Number" checked={settings.barcodeShowNumber ?? true} onChange={(v) => set("barcodeShowNumber", v)} />
                     </div>
                     <Field label="Text Placement">
-                      <Seg ariaLabel="Barcode Text Placement" value={settings.barcodeTextPlacement ?? "above"} onChange={(v) => set("barcodeTextPlacement", v)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} options={[{ value: "above", label: "Above Barcode" }, { value: "below", label: "Below Barcode" }]} />
+                      <Seg ariaLabel="Barcode Text Placement" value={settings.barcodeTextPlacement ?? "below"} onChange={(v) => set("barcodeTextPlacement", v)} disabled={settings.barcodeShowTitle === false && settings.barcodeShowNumber === false} options={[{ value: "above", label: "Above Barcode" }, { value: "below", label: "Below Barcode" }]} />
                     </Field>
                     <Field label="Text Size">
                       <div className="flex items-center gap-3">

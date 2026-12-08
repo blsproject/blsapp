@@ -133,7 +133,7 @@ test('restored barcode band uses 34% of printable inner height', () => {
 });
 
 test('Barcode Only centers small text above barcode with no artwork or QR', () => {
-  const s = { ...DEFAULT_SETTINGS, showBarcode: true, barcodeOnly: true, showQr: true, showNumber: false, showName: false };
+  const s = { ...DEFAULT_SETTINGS, showBarcode: true, barcodeOnly: true, showQr: true, showNumber: false, showName: false, barcodeTextPlacement: 'above' as const };
   const ps = labelPrims(part, s, 42);
   const texts = ps.filter(p => p.t === 'text');
   assert.deepEqual(texts.map(p => p.text), ['Brick · 3001']);
