@@ -9,6 +9,7 @@ import {
   FileSearch,
   CircleUserRound,
   HandCoins,
+  Shield,
   House,
   Menu,
   Info,
@@ -1769,7 +1770,7 @@ export default function App() {
             </h1>
             <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
               <a href={HOME_URL} aria-label="Home" title="Home" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
-                <House className="h-[18px] w-[18px]" />
+                <House className="h-4 w-4" />
               </a>
               <button type="button" onClick={openAbout} aria-label="About" title="About This Project" aria-controls="catalog-area" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <Info className="h-4 w-4" />
@@ -1796,10 +1797,12 @@ export default function App() {
                     <div className="fixed inset-0 z-40" onClick={() => setShowMenu(false)} aria-hidden />
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
-                      <button role="menuitem" type="button" onClick={openAbout} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAbout(); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowStats(true); }} className={MENU_ITEM}><BarChart3 className="h-4 w-4" /> Stats</button>
-                      {account.member && <button role="menuitem" type="button" onClick={openFavorites} className={MENU_ITEM}><Star className="h-4 w-4" /> Favorites</button>}
+                      {account.member && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openFavorites(); }} className={MENU_ITEM}><Star className="h-4 w-4" /> Favorites</button>}
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Accessibility Settings</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowDonate(true); }} className={cn(MENU_ITEM, "text-primary")}><HandCoins className="h-4 w-4" /> Donate</button>
+                      {account.member?.admin && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAdmin(); }} className={MENU_ITEM}><Shield className="h-4 w-4" /> Admin</button>}
                     </div>
                   </>
                 )}
@@ -1810,12 +1813,12 @@ export default function App() {
                 aria-haspopup="dialog"
                 aria-label="Donate"
                 title="Support Brick Label Studio"
-                className={cn(HEADER_BTN, "bg-primary text-primary-foreground ring-primary shadow-sm hover:bg-primary hover:text-primary-foreground hover:brightness-110")}
+                className={cn(HEADER_BTN, "hidden md:inline-flex bg-primary text-primary-foreground ring-primary shadow-sm hover:bg-primary hover:text-primary-foreground hover:brightness-110")}
               >
                 <HandCoins className="h-4 w-4" />
                 <span className="hidden sm:inline">Donate</span>
               </button>
-              {account.member?.admin && <button type="button" onClick={() => openAdmin()} className={HEADER_BTN}>Admin</button>}
+              {account.member?.admin && <button type="button" onClick={() => openAdmin()} className={cn(HEADER_BTN, "hidden md:inline-flex")}>Admin</button>}
               {account.enabled &&
                 (account.member ? (
                   <button
