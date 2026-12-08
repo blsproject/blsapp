@@ -35,7 +35,7 @@ def main():
         expect(page.get_by_label('Part category')).to_have_value('All')
         guest = page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/catalog")
         guest_payload = guest.json()
-        assert guest_payload['count'] == len(guest_payload['parts']) == 177
+        assert guest_payload['count'] == len(guest_payload['parts']) == 178
         assert {'2357', '3068b'} <= {part['id'] for part in guest_payload['parts']}
         if email and password:
             sign_in(page, email=email, password=password)
@@ -50,8 +50,8 @@ def main():
         category = page.get_by_label('Part category')
         expect(category).to_have_value('__starter__', timeout=60000)
         assert category.locator('option').count() > 60
-        expect(category.locator('option:checked')).to_have_text('Starter Catalog (177)')
-        expect(page.get_by_text('177 parts in Starter Catalog')).to_be_visible()
+        expect(category.locator('option:checked')).to_have_text('Starter Catalog (178)')
+        expect(page.get_by_text('178 parts in Starter Catalog')).to_be_visible()
         expect(page.get_by_role('navigation', name='Catalog pages')).to_be_visible()
         expect(page.get_by_role('navigation', name='Catalog pages')).to_contain_text('Page 1 of')
         # A search outside the starter parts offers a one-click widen to every category.

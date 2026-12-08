@@ -1253,6 +1253,10 @@ class Catalog:
                 if part_id in self._by_id:
                     picked.add(part_id)
                     continue
+                moved = STARTER_ALIASES.get(part_id)
+                if moved and moved in self._by_id:
+                    picked.add(moved)
+                    continue
                 for suffix in ("b", "a", "c", "d"):
                     if part_id + suffix in self._by_id:
                         picked.add(part_id + suffix)
@@ -1315,9 +1319,13 @@ rebrickable = RebrickableCatalog()
 catalog = Catalog(rebrickable, source)
 cache = DrawingCache()
 
+# Obsolete IDs that LDraw marks "~Moved to <id>" and Rebrickable does not list.
+# Mirrors STARTER_ALIASES in src/lib/starter.ts.
+STARTER_ALIASES = {"4073": "6141"}
+
 # Free tier: built-in local part IDs that are present in the Rebrickable catalog.
 # Keep this list in sync with BUILT_IN_PART_IDS in src/lib/starter.ts;
-# Catalog.starter_ids() resolves obsolete IDs to their first current b/a/c/d variant.
+# Catalog.starter_ids() resolves obsolete IDs to their LDraw move target, then to their first current b/a/c/d variant.
 STARTER_IDS = (
     "3005", "3004", "3622", "3010", "3009", "3008", "6111", "6112", "2465", "3003",
     "3002", "3001", "2456", "3007", "3006", "2356", "6212", "4202", "3245", "14716",

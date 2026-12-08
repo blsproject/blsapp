@@ -54,7 +54,7 @@ def test_anonymous_catalog_is_the_starter_set(client: TestClient, monkeypatch: p
     ids = _ids(response)
     assert {"3001", "3068b"} <= ids
     assert ids == set(main.catalog.starter_ids())
-    assert response.json()["count"] == len(ids) == 177
+    assert response.json()["count"] == len(ids) == 178
     assert all(part.get("drawingId") for part in response.json()["parts"])
 
 

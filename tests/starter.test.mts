@@ -15,6 +15,11 @@ test("plain ids win; missing ids fall back to the first b/a/c/d variant", () => 
   assert.deepEqual([...ids].sort(), ["3001", "3068b", "4073c"]);
 });
 
+test("an LDraw-moved id resolves to its move target", () => {
+  const catalog = new Set(["6141", "4073c"]);
+  assert.deepEqual([...resolveStarterIds(["4073"], (id) => catalog.has(id))], ["6141"]);
+});
+
 test("a plain id present keeps its variants out", () => {
   const catalog = new Set(["3068", "3068b"]);
   assert.deepEqual([...resolveStarterIds(["3068"], (id) => catalog.has(id))], ["3068"]);
