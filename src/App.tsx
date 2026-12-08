@@ -18,7 +18,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Sparkles,
   Trash2,
   Upload,
   X,
@@ -843,7 +842,7 @@ export default function App() {
             type="button"
             onClick={() => uploadRef.current?.click()}
             disabled={uploading}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-zinc-900 px-3 text-[13px] font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-50"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-50"
           >
             <Upload className="h-4 w-4" /> {uploading ? "Uploading…" : "Upload Artwork"}
           </button>
@@ -1447,14 +1446,6 @@ export default function App() {
         </div>
         <p className="mt-2 text-[14px] font-semibold text-zinc-800">No Labels Yet</p>
         <p className="mt-1 text-[13px] text-zinc-500">Search and tap + next to any part to add its label. Customize them in the settings below.</p>
-        <button
-          type="button"
-          onClick={() => addMany(starterParts.map((part) => part.id))}
-          disabled={catalogStatus !== 'ready' || starterParts.length === 0}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-4 py-2 text-[13px] font-medium text-white transition hover:bg-zinc-700 disabled:opacity-50"
-        >
-          <Sparkles className="h-3.5 w-3.5" /> Add a Starter Set ({starterParts.length})
-        </button>
       </div>
     ) : (
       <ul className="space-y-2">
