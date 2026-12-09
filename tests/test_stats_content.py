@@ -302,6 +302,19 @@ def test_admin_content_listing_includes_defaults(client, db, monkeypatch):
         "creatorPhoto": "image",
         "sortingPhoto": "image",
         "supportArt": "image",
+        "sortingText": "text",
+        "feedback": "text",
+        **{f"basicsStep{i}": "text" for i in range(1, 6)},
+        "basicsNote": "text",
+        "tuneIntro": "text",
+        **{f"tuneBullet{i}": "text" for i in range(1, 7)},
+        "tuneOutro": "text",
+        "signupIntro": "text",
+        **{f"memberBenefit{i}": "text" for i in range(1, 4)},
+        **{k: "text" for k in ("kudosLego", "kudosBrickArchitect", "kudosRebrickable", "kudosLdraw")},
+        "disclaimer": "text",
+        "supportP1": "text",
+        "supportP2": "text",
     }
 
 

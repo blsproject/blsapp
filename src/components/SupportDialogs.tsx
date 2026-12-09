@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { BarChart3, HandCoins, Heart, Info, Settings as SettingsIcon, X } from "lucide-react";
 import { ACCESS_SCALE_LABELS, DONATE_URL, SUPPORT_EMAIL, type AccessScale, type UiInk } from "@/lib/support";
 import StatsBanner from "@/components/StatsBanner";
+import { EditableText } from "@/components/EditableContent";
 
 const INK_OPTIONS: { value: UiInk; label: string; swatch: [string, string] }[] = [
   { value: "light", label: "Light", swatch: ["#27272a", "#71717a"] },
@@ -167,17 +168,44 @@ export function SupportActions({ className = "" }: { className?: string }) {
 }
 
 /** The two "Help Support Brick Label Studio" paragraphs, shared so they never drift apart. */
-export function SupportCopy({ paragraphClassName }: { paragraphClassName: string }) {
+const SUPPORT_P1 =
+  "I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database servers cost money, and as the site grows, I can see those costs adding up very quickly.";
+const SUPPORT_P2 =
+  "If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!";
+
+/** `editable` is opt-in: only the About page sits inside a PageContentProvider. */
+export function SupportCopy({ paragraphClassName, editable = false }: { paragraphClassName: string; editable?: boolean }) {
   return (
     <>
       <p className={paragraphClassName}>
-        I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
-        servers cost money, and as the site grows, I can see those costs adding up{" "}
-        <em className="font-semibold italic text-zinc-900">very quickly</em>.
+        {editable ? (
+          <EditableText page="about" k="supportP1" fallback={SUPPORT_P1}>
+            I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
+            servers cost money, and as the site grows, I can see those costs adding up{" "}
+            <em className="font-semibold italic text-zinc-900">very quickly</em>.
+          </EditableText>
+        ) : (
+          <>
+            I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database
+            servers cost money, and as the site grows, I can see those costs adding up{" "}
+            <em className="font-semibold italic text-zinc-900">very quickly</em>.
+          </>
+        )}
       </p>
       <p className={paragraphClassName}>
-        If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks
-        in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!
+        {editable ? (
+          <EditableText page="about" k="supportP2" fallback={SUPPORT_P2}>
+            If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few
+            bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue
+            improving development!
+          </EditableText>
+        ) : (
+          <>
+            If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few
+            bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue
+            improving development!
+          </>
+        )}
       </p>
     </>
   );
