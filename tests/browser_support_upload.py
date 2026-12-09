@@ -99,7 +99,7 @@ def main():
         # Guests: no artwork upload, new sign-in pitch.
         expect(page.get_by_role('heading', name='Your Own Artwork')).to_have_count(0)
         expect(page.locator('[data-testid="artwork-upload-input"]')).to_have_count(0)
-        expect(page.get_by_text('Sign in for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, and more.')).to_be_visible()
+        expect(page.get_by_text('Sign in for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, create a list of favorite parts, and more.')).to_be_visible()
 
         # 2: Donate opens a modal mirroring the About page's "Help Support Brick Label Studio" section.
         header.get_by_role('button', name='Donate').click()

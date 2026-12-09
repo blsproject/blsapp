@@ -85,7 +85,7 @@ import { initials, signOut as endSession, recordLabelExport } from "@/lib/accoun
 const HEADER_BTN =
   "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 text-base font-normal text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 sm:px-3";
 const MENU_ITEM =
-  "flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[14px] font-medium text-zinc-700 hover:bg-zinc-50";
+  "flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-base font-normal text-zinc-700 hover:bg-zinc-50";
 
 const SETTINGS_KEY = "brick-label-studio.settings.v1";
 const QUEUE_KEY = "brick-label-studio.queue.v1";
@@ -928,7 +928,7 @@ export default function App() {
         </div>
         {account.probed && !account.member && account.enabled && (
           <p className="mt-2 text-[12px] leading-snug text-zinc-500">
-            <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, and more.
+            <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, create a list of favorite parts, and more.
           </p>
         )}
         {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); }} />Only Show Parts with Artwork</label></div>}
@@ -938,7 +938,7 @@ export default function App() {
       <section aria-labelledby="your-artwork-title" className="mb-4 mt-1 rounded-2xl border border-zinc-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
-            <h2 id="your-artwork-title" className="text-[14px] font-semibold text-zinc-900">Your Own Artwork</h2>
+            <h2 id="your-artwork-title" className="text-[14px] font-semibold text-zinc-900">Upload Your Own Artwork</h2>
             <p className="text-[12px] leading-snug text-zinc-500">Upload an image or SVG vector to make a custom label. <span role="status" data-testid="artwork-sync-status">{artworkSyncText(artSync)}</span></p>
           </div>
           <input
@@ -957,7 +957,7 @@ export default function App() {
             disabled={uploading}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-50"
           >
-            <Upload className="h-4 w-4" /> {uploading ? "Uploading…" : "Upload Artwork"}
+            <Upload className="h-4 w-4" /> {uploading ? "Uploading…" : "Upload"}
           </button>
         </div>
         {customArt.length > 0 && (
@@ -1800,7 +1800,7 @@ export default function App() {
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAbout(); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowStats(true); }} className={MENU_ITEM}><BarChart3 className="h-4 w-4" /> Stats</button>
                       {account.member && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openFavorites(); }} className={MENU_ITEM}><Star className="h-4 w-4" /> Favorites</button>}
-                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Accessibility Settings</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Settings</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowDonate(true); }} className={cn(MENU_ITEM, "text-primary")}><HandCoins className="h-4 w-4" /> Donate</button>
                       {account.member?.admin && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAdmin(); }} className={MENU_ITEM}><Shield className="h-4 w-4" /> Admin</button>}
                     </div>
