@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -13,13 +14,19 @@ import {
 import {
   AlertCircle,
   ArrowLeft,
+  CalendarClock,
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   Eye,
   EyeOff,
+  GitMerge,
   History,
+  ImageOff,
   ImagePlus,
+  Inbox,
+  Link,
   LogOut,
   Loader2,
   Mail,
@@ -45,12 +52,22 @@ import { PrimsSvg } from "@/components/PrimsSvg";
 import {
   ARTWORK_MAX_BYTES,
   ARTWORK_TYPES,
+  LDRAW_CADENCES,
+  approveSubmissionNew,
   bulkUpdateParts,
   createPart,
   deleteUser,
+  editSubmission,
   getArtworkSync,
   getBrandLabelChoice,
+  getLdrawStatus,
+  getSubmissionLimits,
   listAudit,
+  listLdrawCandidates,
+  listSubmissions,
+  mergeSubmission,
+  pullLdrawParts,
+  rejectSubmission,
   revertAudit,
   listCategories,
   listMissingArtwork,
@@ -62,7 +79,10 @@ import {
   setArtworkLimits,
   setArtworkSync,
   setBrandLabelChoice,
+  setLdrawSettings,
+  setSubmissionLimits,
   setUserSuspension,
+  startLdrawScan,
   updateCategory,
   updatePart,
   updateUserAccount,
@@ -70,22 +90,29 @@ import {
   uploadArtwork,
   validateArtwork,
   type AdminAuditEvent,
+  type LdrawCadence,
+  type LdrawCandidate,
   type MissingArtworkPart,
   type AdminCategory,
   type AdminPart,
   type AdminUser,
   type BulkPartAction,
   type PartFilter,
+  type PartSubmission,
+  type SubmissionFilter,
+  type SubmissionLimits,
   type Tier,
 } from "@/lib/admin";
 
 const PAGE_SIZE = 40;
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-type Tab = "members" | "catalog" | "categories" | "features" | "activity";
+type Tab = "members" | "catalog" | "submissions" | "ldraw" | "categories" | "features" | "activity";
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: "members", label: "Members", icon: Users },
   { id: "catalog", label: "Catalog", icon: Package },
+  { id: "submissions", label: "Submissions", icon: Inbox },
+  { id: "ldraw", label: "LDraw", icon: Download },
   { id: "categories", label: "Categories", icon: Tags },
   { id: "features", label: "Features", icon: ToggleRight },
   { id: "activity", label: "Activity", icon: History },
@@ -152,11 +179,12 @@ function useAsync<T>(load: () => Promise<T>, deps: unknown[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey]);
   const loading = state.key !== requestKey;
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
   return {
     data: state.data,
     error: loading ? null : state.error,
     loading,
-    reload: () => setVersion((v) => v + 1),
+    reload,
   };
 }
 
@@ -272,6 +300,8 @@ export function AdminPanel({ onClose, initialPartId }: { onClose: () => void; in
         <div role="tabpanel" id={`${uid}-panel`} aria-labelledby={`${uid}-tab-${tab}`}>
           {tab === "members" && <MembersTab run={run} pending={pending} />}
           {tab === "catalog" && <CatalogTab run={run} pending={pending} initialPartId={initialPartId} />}
+          {tab === "submissions" && <SubmissionsTab run={run} pending={pending} />}
+          {tab === "ldraw" && <LdrawTab run={run} pending={pending} />}
           {tab === "categories" && <CategoriesTab run={run} pending={pending} />}
           {tab === "features" && <FeaturesTab run={run} pending={pending} />}
           {tab === "activity" && <ActivityTab />}
@@ -1108,7 +1138,7 @@ function CatalogTab({
   const notFound = !!selectedId && !selectedPart && !parts.loading && !!parts.data;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className={`grid gap-6 ${selectedPart || creating || notFound ? "lg:grid-cols-[minmax(0,1fr)_380px]" : ""}`}>
       <div>
         <MissingArtworkCard
           data={missing.data?.parts ?? null}
@@ -1229,8 +1259,9 @@ function CatalogTab({
         </Card>
       </div>
 
-      <aside aria-label="Part editor" className="lg:self-start">
-        {creating ? (
+      {(creating || selectedPart || notFound) && (
+        <aside aria-label="Part editor" className="lg:self-start">
+          {creating ? (
           <NewPartForm
             categoryNames={categoryNames}
             busy={busy}
@@ -1261,8 +1292,9 @@ function CatalogTab({
                 : "Choose a part from the list to edit it, or create a new one."}
             </p>
           </div>
-        )}
-      </aside>
+          )}
+        </aside>
+      )}
     </div>
   );
 }
@@ -2411,6 +2443,907 @@ function FeaturesTab({ run, pending }: { run: Run; pending: string | null }) {
         )}
       </Card>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ ldraw */
+
+const LDRAW_IN_FLIGHT = new Set(["queued", "pending", "running"]);
+const LDRAW_FAILED = new Set(["failed", "error"]);
+const LDRAW_POLL_MS = 3000;
+/** Keep polling this long after a scan request, in case the new run is slow to appear. */
+const LDRAW_WATCH_MS = 60_000;
+
+function ldrawStatusTone(status: string): keyof typeof BADGE_TONES {
+  if (LDRAW_IN_FLIGHT.has(status)) return "warn";
+  if (LDRAW_FAILED.has(status)) return "danger";
+  return "primary";
+}
+
+function titleCase(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
+function LdrawTab({ run, pending }: { run: Run; pending: string | null }) {
+  const uid = useId();
+  const status = useAsync(getLdrawStatus, []);
+  const { reload } = status;
+  const data = status.data;
+  const lastRun = data?.lastRun ?? null;
+  const busy = pending !== null;
+  // Set when a scan is requested; holds polling on until a newer run appears.
+  const [watch, setWatch] = useState<{ fromId: string | null } | null>(null);
+  const inFlight = lastRun !== null && LDRAW_IN_FLIGHT.has(lastRun.status);
+  const failed = lastRun !== null && LDRAW_FAILED.has(lastRun.status);
+  const awaitingRun = watch !== null && (lastRun?.id ?? null) === watch.fromId;
+  const polling = inFlight || awaitingRun;
+
+  useEffect(() => {
+    if (!polling) return;
+    const t = window.setInterval(reload, LDRAW_POLL_MS);
+    return () => window.clearInterval(t);
+  }, [polling, reload]);
+
+  useEffect(() => {
+    if (!watch) return;
+    const t = window.setTimeout(() => setWatch(null), LDRAW_WATCH_MS);
+    return () => window.clearTimeout(t);
+  }, [watch]);
+
+  const startScan = () => {
+    const fromId = lastRun?.id ?? null;
+    void run(
+      "ldraw:scan",
+      async () => {
+        await startLdrawScan();
+        setWatch({ fromId });
+        reload();
+      },
+      "Scan started. Status updates automatically.",
+    );
+  };
+
+  const saveSettings = (next: { enabled: boolean; cadence: LdrawCadence }, success: string) =>
+    run("ldraw:settings", () => setLdrawSettings(next).then(reload), success);
+
+  const settings = data?.settings;
+
+  return (
+    <>
+      <Toolbar id={`${uid}-heading`} title="LDraw updates">
+        <button type="button" onClick={reload} disabled={busy || status.loading} className={btnSecondary}>
+          {status.loading ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
+          Refresh
+        </button>
+      </Toolbar>
+
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        <Card labelledBy={`${uid}-status`}>
+          <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3">
+            <h3 id={`${uid}-status`} className="text-[14px] font-semibold">
+              Status
+            </h3>
+          </div>
+          <ListStatus loading={status.loading && !data} error={status.error} label="LDraw status" onRetry={reload} />
+          {data && settings && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+                <div className="flex min-w-0 flex-wrap items-center gap-2 text-[13px]">
+                  {lastRun ? (
+                    <>
+                      <Badge tone={ldrawStatusTone(lastRun.status)}>{titleCase(lastRun.status)}</Badge>
+                      <span className="text-zinc-600">
+                        {titleCase(lastRun.trigger)} · {formatDate(lastRun.startedAt)}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-zinc-500">No LDraw check has run yet.</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={startScan}
+                  disabled={busy || polling}
+                  className={btnPrimary}
+                >
+                  {polling || pending === "ldraw:scan" ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
+                  {polling ? "Scanning…" : "Scan now"}
+                </button>
+              </div>
+              {failed ? (
+                <p role="alert" className="mx-4 mb-4 rounded-xl bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700 ring-1 ring-red-200/70">
+                  Last run failed{lastRun?.error ? `: ${lastRun.error}` : "."}
+                </p>
+              ) : null}
+              <dl className="grid grid-cols-2 gap-3 border-t border-zinc-100 px-4 py-4">
+                {[
+                  ["Last successful check", formatDate(settings.lastSuccess)],
+                  ["Next check", settings.enabled ? formatDate(settings.nextDue) : "Automatic checks off"],
+                  ["Archive version", data.archiveVersion ?? "—"],
+                  ["Parts pulled", data.pulledCount.toLocaleString()],
+                ].map(([term, value]) => (
+                  <div key={term} className="rounded-xl bg-zinc-50 px-3 py-2.5 ring-1 ring-zinc-200/70">
+                    <dt className="text-[12px] text-zinc-500">{term}</dt>
+                    <dd className="mt-0.5 truncate text-[14px] font-semibold tabular-nums tracking-tight">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
+        </Card>
+
+        {data && settings && (
+          <Card labelledBy={`${uid}-schedule`}>
+            <div className="flex items-center gap-2 border-b border-zinc-100 px-4 py-3">
+              <CalendarClock aria-hidden className="h-4 w-4 text-zinc-500" />
+              <h3 id={`${uid}-schedule`} className="text-[14px] font-semibold">
+                Schedule
+              </h3>
+            </div>
+            <div className="px-4">
+              <Switch
+                label="Automatic checks"
+                description="When on, LDraw is checked for updates on the cadence below. Manual scans are always available."
+                checked={settings.enabled}
+                disabled={busy}
+                busy={pending === "ldraw:settings"}
+                onChange={(next) =>
+                  void saveSettings(
+                    { enabled: next, cadence: settings.cadence },
+                    next ? "Automatic LDraw checks are on." : "Automatic LDraw checks are off.",
+                  )
+                }
+              />
+              <div className="flex flex-col gap-2 border-t border-zinc-100 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <label htmlFor={`${uid}-cadence`} className="text-[14px] font-medium">
+                    Check cadence
+                  </label>
+                  <p className="text-[12px] text-zinc-500">How often automatic checks run.</p>
+                </div>
+                <select
+                  id={`${uid}-cadence`}
+                  value={settings.cadence}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const next = LDRAW_CADENCES.find((c) => c.value === e.target.value);
+                    if (!next) return;
+                    void saveSettings({ enabled: settings.enabled, cadence: next.value }, `Check cadence set to ${next.label.toLowerCase()}.`);
+                  }}
+                  className={`${fieldClass} sm:w-40`}
+                >
+                  {LDRAW_CADENCES.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </Card>
+        )}
+      </div>
+
+      <div className="mt-4">
+        <Card labelledBy={`${uid}-candidates`}>
+          <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3">
+            <h3 id={`${uid}-candidates`} className="text-[14px] font-semibold">
+              Candidates
+            </h3>
+            {polling && (
+              <span role="status" className="flex items-center gap-2 text-[12.5px] text-zinc-500">
+                <Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />
+                Checking LDraw…
+              </span>
+            )}
+          </div>
+          {data && !lastRun && <Empty>Run a scan to look for LDraw updates.</Empty>}
+          {data && lastRun && polling && <Empty>Candidates appear here when the scan completes.</Empty>}
+          {data && lastRun && !polling && failed && <Empty>Candidates aren’t available for a failed run.</Empty>}
+          {data && lastRun && !polling && !failed && lastRun.candidateCount === 0 && (
+            <Empty>No updates were found in the last check.</Empty>
+          )}
+          {data && lastRun && !polling && !failed && lastRun.candidateCount > 0 && (
+            <LdrawCandidates
+              key={`${lastRun.id}:${lastRun.finishedAt ?? ""}`}
+              runId={lastRun.id}
+              run={run}
+              pending={pending}
+              onPulled={reload}
+            />
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/** Remounted per run (via key), so selection never carries over from an older scan. */
+function LdrawCandidates({
+  runId,
+  run,
+  pending,
+  onPulled,
+}: {
+  runId: string;
+  run: Run;
+  pending: string | null;
+  onPulled: () => void;
+}) {
+  const uid = useId();
+  const list = useAsync(() => listLdrawCandidates(runId).then((r) => r.candidates), [runId]);
+  const candidates: LdrawCandidate[] = list.data ?? [];
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [page, setPage] = useState(1);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const busy = pending !== null;
+
+  const selectedIds = candidates.filter((c) => selected.has(c.partId)).map((c) => c.partId);
+  const allOn = candidates.length > 0 && selectedIds.length === candidates.length;
+  const someOn = selectedIds.length > 0 && !allOn;
+  const pages = Math.max(1, Math.ceil(candidates.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pages);
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = someOn;
+  }, [someOn]);
+
+  const toggle = (partId: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(partId)) next.delete(partId);
+      else next.add(partId);
+      return next;
+    });
+  };
+
+  const toggleAll = () => {
+    setSelected(allOn ? new Set() : new Set(candidates.map((c) => c.partId)));
+  };
+
+  const pull = () => {
+    if (busy || selectedIds.length === 0) return;
+    const ids = selectedIds;
+    void run(
+      "ldraw:pull",
+      async () => {
+        await pullLdrawParts(runId, ids);
+        setSelected(new Set());
+        onPulled();
+        list.reload();
+        return `Pulled ${ids.length} ${ids.length === 1 ? "part" : "parts"} from LDraw.`;
+      },
+      null,
+    );
+  };
+
+  return (
+    <>
+      <div className="flex flex-col gap-3 border-b border-zinc-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <label className="flex items-center gap-2.5 text-[13px] font-medium">
+          <input
+            ref={selectAllRef}
+            type="checkbox"
+            checked={allOn}
+            disabled={busy || candidates.length === 0}
+            onChange={toggleAll}
+            className="h-4 w-4 rounded accent-primary"
+          />
+          Select all ({candidates.length})
+        </label>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <p aria-live="polite" className="text-[12.5px] text-zinc-500">
+            {selectedIds.length === 0 ? "Select at least one part before pulling." : `${selectedIds.length} selected`}
+          </p>
+          <button type="button" onClick={pull} disabled={busy || selectedIds.length === 0} className={btnPrimary}>
+            {pending === "ldraw:pull" ? <Spinner /> : <Download aria-hidden className="h-4 w-4" />}
+            Pull selected
+          </button>
+        </div>
+      </div>
+      <ListStatus loading={list.loading && !list.data} error={list.error} label="candidates" onRetry={list.reload} />
+      {!list.loading && !list.error && candidates.length === 0 && <Empty>No candidates in this run.</Empty>}
+      {candidates.length > 0 && (
+        <ul aria-labelledby={`${uid}-candidates`} className="divide-y divide-zinc-100">
+          {clientPage(candidates, currentPage).map((c) => (
+            <li key={c.partId}>
+              <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 transition hover:bg-zinc-50 has-[:disabled]:cursor-not-allowed">
+                <input
+                  type="checkbox"
+                  checked={selected.has(c.partId)}
+                  disabled={busy}
+                  onChange={() => toggle(c.partId)}
+                  className="h-4 w-4 shrink-0 rounded accent-primary"
+                />
+                <span className="w-28 shrink-0 truncate font-mono text-[12px] text-zinc-500 sm:w-36">{c.partId}</span>
+                <span className="min-w-0 flex-1 truncate text-[13.5px]">{c.name}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {candidates.length > 0 && <Pager page={currentPage} total={candidates.length} onPage={setPage} disabled={busy} />}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------ submissions */
+
+const SUBMISSION_FILTERS: { value: SubmissionFilter; label: string }[] = [
+  { value: "pending", label: "Pending" },
+  { value: "rejected", label: "Rejected" },
+  { value: "approved", label: "Approved" },
+  { value: "merged", label: "Merged" },
+  { value: "all", label: "All" },
+];
+
+const SUBMISSION_LABEL: Record<PartSubmission["state"], string> = {
+  pending: "Pending",
+  rejected: "Rejected",
+  approved: "Approved",
+  merged: "Merged",
+};
+
+const SUBMISSION_TONE: Record<PartSubmission["state"], keyof typeof BADGE_TONES> = {
+  pending: "warn",
+  rejected: "danger",
+  approved: "primary",
+  merged: "primary",
+};
+
+/** Splits on commas or whitespace; drops blanks and duplicates while keeping order. */
+function parsePartNumbers(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of text.split(/[,\s]+/)) {
+    const value = raw.trim();
+    if (value && !seen.has(value)) {
+      seen.add(value);
+      out.push(value);
+    }
+  }
+  return out;
+}
+
+function sameList(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+const textareaClass =
+  "w-full min-h-20 resize-y rounded-lg border border-zinc-200 bg-white px-3 py-2 text-[14px] outline-none transition placeholder:text-zinc-400 focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:opacity-50";
+
+function SubmissionsTab({ run, pending }: { run: Run; pending: string | null }) {
+  const uid = useId();
+  const [filter, setFilter] = useState<SubmissionFilter>("pending");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const queue = useAsync(() => listSubmissions(filter).then((r) => r.items), [filter]);
+  const categories = useAsync(
+    () => listCategories().then((r) => r.categories.filter((c) => !c.deleted).map((c) => c.name)),
+    [],
+  );
+  const items: PartSubmission[] = queue.data ?? [];
+  const selected = items.find((i) => i.id === selectedId) ?? null;
+  const busy = pending !== null;
+
+  const chooseFilter = (next: SubmissionFilter) => {
+    setFilter(next);
+    setSelectedId(null);
+  };
+
+  return (
+    <>
+      <Toolbar id={`${uid}-heading`} title="Submissions">
+        <div role="group" aria-label="Filter submissions by state" className="flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1">
+          {SUBMISSION_FILTERS.map((f) => {
+            const on = filter === f.value;
+            return (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={on}
+                onClick={() => chooseFilter(f.value)}
+                className={`rounded-lg px-2.5 py-1 text-[12.5px] font-medium transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/20 ${
+                  on ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" onClick={queue.reload} disabled={queue.loading} className={btnSecondary}>
+          {queue.loading ? <Spinner /> : <RefreshCw aria-hidden className="h-4 w-4" />}
+          Refresh
+        </button>
+      </Toolbar>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start">
+        <Card labelledBy={`${uid}-heading`}>
+          <ListStatus loading={queue.loading && !queue.data} error={queue.error} label="submissions" onRetry={queue.reload} />
+          {!queue.loading && !queue.error && items.length === 0 && <Empty>No submissions in this view.</Empty>}
+          {items.length > 0 && (
+            <ul aria-label="Submission queue" className="max-h-[70vh] divide-y divide-zinc-100 overflow-y-auto">
+              {items.map((item) => {
+                const on = selected?.id === item.id;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setSelectedId(item.id)}
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-primary/20 ${
+                        on ? "bg-primary/5" : "hover:bg-zinc-50"
+                      }`}
+                    >
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100 ring-1 ring-zinc-200/70">
+                        {item.imageUrl ? (
+                          <img src={item.imageUrl} alt="" loading="lazy" className="h-full w-full object-contain" />
+                        ) : (
+                          <ImageOff aria-hidden className="h-4 w-4 text-zinc-400" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13.5px] font-medium">{item.name}</span>
+                        <span className="block truncate text-[12px] text-zinc-500">
+                          {item.category} · {formatDate(item.createdAt)}
+                        </span>
+                      </span>
+                      <Badge tone={SUBMISSION_TONE[item.state]}>{SUBMISSION_LABEL[item.state]}</Badge>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        {selected ? (
+          <SubmissionDetail
+            key={selected.id}
+            item={selected}
+            categoryNames={categories.data ?? []}
+            run={run}
+            pending={pending}
+            onSaved={queue.reload}
+            onResolved={() => {
+              setSelectedId(null);
+              queue.reload();
+            }}
+          />
+        ) : (
+          <div className="rounded-2xl border border-dashed border-zinc-300 bg-white/60 px-6 py-16 text-center text-[13px] text-zinc-500">
+            {busy ? "Working…" : "Select a submission to review it."}
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6">
+        <SubmissionLimitsCard run={run} pending={pending} />
+      </div>
+    </>
+  );
+}
+
+function SubmissionDetail({
+  item,
+  categoryNames,
+  run,
+  pending,
+  onSaved,
+  onResolved,
+}: {
+  item: PartSubmission;
+  categoryNames: string[];
+  run: Run;
+  pending: string | null;
+  onSaved: () => void;
+  onResolved: () => void;
+}) {
+  const uid = useId();
+  const listId = `${uid}-cats`;
+  const editable = item.state === "pending";
+  const [name, setName] = useState(item.name);
+  const [size, setSize] = useState(item.size);
+  const [partNumbersText, setPartNumbersText] = useState(item.partNumbers.join(", "));
+  const [category, setCategory] = useState(item.category);
+  const [target, setTarget] = useState(item.collisionMatches[0] ?? "");
+  const [replaceArtwork, setReplaceArtwork] = useState(false);
+  const [confirmMerge, setConfirmMerge] = useState(false);
+  const [reason, setReason] = useState("");
+  const busy = pending !== null;
+
+  const edit = {
+    name: name.trim(),
+    size: size.trim(),
+    partNumbers: parsePartNumbers(partNumbersText),
+    category: category.trim(),
+  };
+  const dirty =
+    edit.name !== item.name ||
+    edit.size !== item.size ||
+    !sameList(edit.partNumbers, item.partNumbers) ||
+    edit.category !== item.category;
+  const valid = edit.name.length > 0 && edit.category.length > 0;
+  const targetId = target.trim();
+  const reasonText = reason.trim();
+  const formMatchesSubmitted =
+    edit.name === item.submittedName &&
+    edit.size === item.submittedSize &&
+    sameList(edit.partNumbers, item.submittedPartNumbers);
+
+  const useSubmitted = () => {
+    setName(item.submittedName);
+    setSize(item.submittedSize);
+    setPartNumbersText(item.submittedPartNumbers.join(", "));
+  };
+
+  const saveEdits = (e: FormEvent) => {
+    e.preventDefault();
+    if (!editable || !dirty || !valid || busy) return;
+    void run(`sub-edit:${item.id}`, () => editSubmission(item.id, edit).then(onSaved), "Submission saved.");
+  };
+
+  const approve = () => {
+    if (!editable || dirty || busy) return;
+    void run(`sub-approve:${item.id}`, () => approveSubmissionNew(item.id).then(onResolved), `${item.name} added to the catalog.`);
+  };
+
+  const runMerge = () => {
+    setConfirmMerge(false);
+    if (!editable || dirty || busy || !targetId) return;
+    void run(
+      `sub-merge:${item.id}`,
+      () => mergeSubmission(item.id, { targetPartId: targetId, replaceArtwork }).then(onResolved),
+      `Merged ${item.name} into ${targetId}.`,
+    );
+  };
+
+  const reject = (e: FormEvent) => {
+    e.preventDefault();
+    if (!editable || !reasonText || busy) return;
+    void run(`sub-reject:${item.id}`, () => rejectSubmission(item.id, reasonText).then(onResolved), "Submission rejected.");
+  };
+
+  const stateBadge = <Badge tone={SUBMISSION_TONE[item.state]}>{SUBMISSION_LABEL[item.state]}</Badge>;
+
+  return (
+    <Card labelledBy={`${uid}-title`}>
+      <div className="flex flex-col gap-5 p-4 md:flex-row">
+        <figure className="w-full shrink-0 md:w-56">
+          <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-zinc-100 ring-1 ring-zinc-200/70">
+            {item.imageUrl ? (
+              <img
+                src={item.imageUrl}
+                alt={`Submitted artwork for ${item.submittedName}`}
+                loading="lazy"
+                className="h-full w-full object-contain p-2"
+              />
+            ) : (
+              <span className="flex flex-col items-center gap-1.5 text-[12px] text-zinc-500">
+                <ImageOff aria-hidden className="h-5 w-5" />
+                No image submitted
+              </span>
+            )}
+          </div>
+          <figcaption className="mt-2 text-[12px] text-zinc-500">
+            Submitted {formatDate(item.createdAt)} by <span className="break-all font-mono">{item.submitterId}</span>
+          </figcaption>
+        </figure>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={`${uid}-title`} className="min-w-0 truncate text-[17px] font-semibold tracking-tight">
+              {item.name}
+            </h3>
+            {stateBadge}
+          </div>
+          {item.state === "rejected" && item.rejectionReason && (
+            <p className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-[12.5px] text-red-700 ring-1 ring-red-200/70">
+              Rejected: {item.rejectionReason}
+            </p>
+          )}
+
+          {editable ? (
+            <form aria-label="Edit submission" onSubmit={saveEdits} noValidate className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor={`${uid}-name`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+                  Name
+                </label>
+                <input id={`${uid}-name`} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} className={fieldClass} />
+              </div>
+              <div>
+                <label htmlFor={`${uid}-size`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+                  Size
+                </label>
+                <input id={`${uid}-size`} value={size} disabled={busy} onChange={(e) => setSize(e.target.value)} className={fieldClass} />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor={`${uid}-parts`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+                  Part numbers
+                </label>
+                <input
+                  id={`${uid}-parts`}
+                  value={partNumbersText}
+                  disabled={busy}
+                  onChange={(e) => setPartNumbersText(e.target.value)}
+                  placeholder="Separate with commas"
+                  className={fieldClass}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor={`${uid}-cat`} className="mb-1 block text-[12px] font-medium text-zinc-600">
+                  Category
+                </label>
+                <input
+                  id={`${uid}-cat`}
+                  value={category}
+                  disabled={busy}
+                  list={listId}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className={fieldClass}
+                />
+                <datalist id={listId}>
+                  {categoryNames.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
+                {!formMatchesSubmitted && (
+                  <button type="button" onClick={useSubmitted} disabled={busy} className={btnSecondary}>
+                    Use submitted values
+                  </button>
+                )}
+                {busy && pending === `sub-edit:${item.id}` && <Spinner />}
+                <button type="submit" disabled={busy || !dirty || !valid} className={btnPrimary}>
+                  Save changes
+                </button>
+              </div>
+            </form>
+          ) : (
+            <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+              {[
+                ["Name", item.name],
+                ["Size", item.size || "—"],
+                ["Part numbers", item.partNumbers.join(", ") || "—"],
+                ["Category", item.category || "—"],
+              ].map(([term, value]) => (
+                <div key={term} className="rounded-xl bg-zinc-50 px-3 py-2.5 ring-1 ring-zinc-200/70">
+                  <dt className="text-[12px] text-zinc-500">{term}</dt>
+                  <dd className="mt-0.5 break-words text-[13.5px]">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          {editable && item.collisionMatches.length > 0 && (
+            <div className="mt-4 rounded-xl bg-amber-50 p-3 ring-1 ring-amber-200/70">
+              <p className="text-[12.5px] font-semibold text-amber-900">Possible catalog matches</p>
+              <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                {item.collisionMatches.map((partId) => (
+                  <li key={partId}>
+                    <button
+                      type="button"
+                      onClick={() => setTarget(partId)}
+                      disabled={busy}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-white px-2 py-1 text-[12px] text-amber-900 ring-1 ring-amber-200 transition hover:bg-amber-100/60 disabled:opacity-40"
+                    >
+                      <span className="font-mono">{partId}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {editable && (
+            <div className="mt-5 divide-y divide-zinc-100 border-t border-zinc-100">
+              <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-semibold">Approve as new</p>
+                  <p className="text-[12px] text-zinc-500">Adds this submission to the catalog as a new part.</p>
+                </div>
+                <button type="button" onClick={approve} disabled={busy || dirty} className={btnPrimary}>
+                  {pending === `sub-approve:${item.id}` ? <Spinner /> : <Check aria-hidden className="h-4 w-4" />}
+                  Approve as new
+                </button>
+              </div>
+
+              <div className="py-4">
+                <p className="text-[13.5px] font-semibold">Merge into a catalog part</p>
+                <p className="mb-3 text-[12px] text-zinc-500">Use a part that already exists in the catalog.</p>
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                  <div>
+                    <label htmlFor={`${uid}-target`} className="mb-1 flex items-center gap-1.5 text-[12px] font-medium text-zinc-600">
+                      <Link aria-hidden className="h-3.5 w-3.5" />
+                      Target part ID
+                    </label>
+                    <input
+                      id={`${uid}-target`}
+                      value={target}
+                      disabled={busy}
+                      onChange={(e) => setTarget(e.target.value)}
+                      placeholder="e.g. 3001"
+                      className={`${fieldClass} font-mono`}
+                    />
+                  </div>
+                  <label className="flex h-9 items-center gap-2 text-[13px] font-medium">
+                    <input
+                      type="checkbox"
+                      checked={replaceArtwork}
+                      disabled={busy}
+                      onChange={(e) => setReplaceArtwork(e.target.checked)}
+                      className="h-4 w-4 rounded accent-primary"
+                    />
+                    Replace current artwork
+                  </label>
+                </div>
+                <div className="mt-3 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmMerge(true)}
+                    disabled={busy || dirty || !targetId}
+                    className={btnSecondary}
+                  >
+                    {pending === `sub-merge:${item.id}` ? <Spinner /> : <GitMerge aria-hidden className="h-4 w-4" />}
+                    Merge…
+                  </button>
+                </div>
+                {confirmMerge && (
+                  <ConfirmBox
+                    title={`Merge into ${targetId}?`}
+                    body={
+                      replaceArtwork
+                        ? `Replaces the current artwork on ${targetId} with this submission’s image.`
+                        : `Merges this submission into ${targetId}. The current artwork is kept.`
+                    }
+                    actionLabel="Merge"
+                    destructive={replaceArtwork}
+                    onCancel={() => setConfirmMerge(false)}
+                    onConfirm={runMerge}
+                  />
+                )}
+              </div>
+
+              <form onSubmit={reject} aria-label="Reject submission" noValidate className="py-4">
+                <label htmlFor={`${uid}-reason`} className="mb-1 block text-[13.5px] font-semibold">
+                  Reject
+                </label>
+                <p className="mb-2 text-[12px] text-zinc-500">The submitter sees this reason.</p>
+                <textarea
+                  id={`${uid}-reason`}
+                  value={reason}
+                  disabled={busy}
+                  onChange={(e) => setReason(e.target.value)}
+                  className={textareaClass}
+                />
+                <div className="mt-2 flex justify-end">
+                  <button type="submit" disabled={busy || !reasonText} className={btnGhostDanger}>
+                    {pending === `sub-reject:${item.id}` ? <Spinner /> : <X aria-hidden className="h-4 w-4" />}
+                    Reject submission
+                  </button>
+                </div>
+              </form>
+
+              {dirty && (
+                <p role="status" className="pt-3 text-[12px] text-amber-800">
+                  Save your changes before approving or merging.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function SubmissionLimitsCard({ run, pending }: { run: Run; pending: string | null }) {
+  const uid = useId();
+  const limits = useAsync(getSubmissionLimits, []);
+  const key = "sub-limits";
+  const save = (next: SubmissionLimits) =>
+    run(key, () => setSubmissionLimits(next).then(limits.reload), "Submission limits saved.");
+
+  return (
+    <Card labelledBy={`${uid}-limits`}>
+      <div className="border-b border-zinc-100 px-4 py-3">
+        <h3 id={`${uid}-limits`} className="text-[14px] font-semibold">
+          Submission limits
+        </h3>
+        <p className="text-[12px] text-zinc-500">Applies to new submissions from members.</p>
+      </div>
+      <ListStatus loading={limits.loading && !limits.data} error={limits.error} label="limits" onRetry={limits.reload} />
+      {limits.data && (
+        <SubmissionLimitsForm
+          key={`${limits.data.pendingPerMember}:${limits.data.dailyPerMember}:${limits.data.imageBytes}`}
+          limits={limits.data}
+          disabled={pending !== null}
+          busy={pending === key}
+          onSave={(next) => void save(next)}
+        />
+      )}
+    </Card>
+  );
+}
+
+// Mirrors the server bounds for submission limits; the server enforces them again.
+const SUB_LIMIT_MAX = 1000;
+const SUB_IMAGE_MB_MAX = ARTWORK_MAX_BYTES / 1_000_000;
+
+function SubmissionLimitsForm({
+  limits,
+  disabled,
+  busy,
+  onSave,
+}: {
+  limits: SubmissionLimits;
+  disabled: boolean;
+  busy: boolean;
+  onSave: (next: SubmissionLimits) => void;
+}) {
+  const uid = useId();
+  const [pending, setPending] = useState(String(limits.pendingPerMember));
+  const [daily, setDaily] = useState(String(limits.dailyPerMember));
+  const [mb, setMb] = useState(String(limits.imageBytes / 1_000_000));
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const p = Number(pending);
+    const d = Number(daily);
+    const size = Number(mb);
+    const countOk = (n: number) => Number.isInteger(n) && n >= 1 && n <= SUB_LIMIT_MAX;
+    if (!countOk(p) || !countOk(d)) {
+      setError(`Limits must be whole numbers from 1 to ${SUB_LIMIT_MAX.toLocaleString()}.`);
+      return;
+    }
+    if (!(size > 0 && size <= SUB_IMAGE_MB_MAX)) {
+      setError(`Image size must be above 0 and up to ${SUB_IMAGE_MB_MAX} MB.`);
+      return;
+    }
+    setError(null);
+    onSave({ pendingPerMember: p, dailyPerMember: d, imageBytes: Math.round(size * 1_000_000) });
+  };
+
+  const fields: { id: string; label: string; value: string; set: (v: string) => void; mode: "numeric" | "decimal" }[] = [
+    { id: `${uid}-pending`, label: "Pending per member", value: pending, set: setPending, mode: "numeric" },
+    { id: `${uid}-daily`, label: "Per day per member", value: daily, set: setDaily, mode: "numeric" },
+    { id: `${uid}-mb`, label: "Image size (MB)", value: mb, set: setMb, mode: "decimal" },
+  ];
+
+  return (
+    <form
+      aria-label="Submission limits form"
+      onSubmit={submit}
+      noValidate
+      className="grid gap-3 px-4 py-4 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end"
+    >
+      {fields.map((f) => (
+        <div key={f.id}>
+          <label htmlFor={f.id} className="mb-1 block text-[13px] font-semibold text-zinc-700">
+            {f.label}
+          </label>
+          <input
+            id={f.id}
+            inputMode={f.mode}
+            value={f.value}
+            onChange={(e) => f.set(e.target.value)}
+            disabled={disabled}
+            className={fieldClass}
+          />
+        </div>
+      ))}
+      <button type="submit" disabled={disabled} className={btnPrimary}>
+        {busy && <Spinner />}
+        Save limits
+      </button>
+      {error && (
+        <p role="alert" className="text-[13px] text-red-700 sm:col-span-4">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }
 

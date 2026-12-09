@@ -1,36 +1,52 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
+  Clock,
   CloudCheck,
   FolderOpen,
+  ImageOff,
+  ImagePlus,
+  Link2,
   Loader2,
   LogOut,
   Pencil,
+  Plus,
   RefreshCw,
   Save,
+  Send,
   Trash2,
   X,
+  XCircle,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TipJar } from "@/components/SupportDialogs";
 import { DEFAULT_SETTINGS, type QueueItem, type Settings } from "@/lib/label";
 import {
   AccountError,
+  SUBMISSION_IMAGE_MAX_BYTES,
+  SUBMISSION_IMAGE_TYPES,
   cleanQueue,
   createSet,
+  createSubmission,
   deleteSet,
   getSet,
   initials,
   listSets,
+  listSubmissions,
   renameSet,
   sendVerificationEmail,
+  submissionImageUrl,
   verifyEmailCode,
   signIn,
   signUp,
   updateSet,
   type LabelSetSummary,
   type Member,
+  type PartSubmission,
+  type SubmissionState,
 } from "@/lib/account";
 import type { useAccountSync } from "@/lib/useAccountSync";
 
@@ -359,7 +375,7 @@ const defaultSetName = () =>
 
 type Pending = { id: string; kind: "open" | "update" | "delete" | "rename" } | null;
 
-function VerificationNotice({ member }: { member: Member }) {
+function VerificationNotice({ member, onVerified }: { member: Member; onVerified: () => void }) {
   const [sendState, setSendState] = useState<{ status: "idle" | "sending" | "sent" | "error"; message?: string }>({
     status: "idle",
   });
@@ -369,16 +385,7 @@ function VerificationNotice({ member }: { member: Member }) {
   const [verified, setVerified] = useState(false);
   const [verifyError, setVerifyError] = useState("");
 
-  if (member.emailVerified === undefined) return null;
-  if (member.emailVerified || verified) {
-    return (
-      <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-emerald-700">
-        <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
-        Email verified
-      </p>
-    );
-  }
-
+  if (member.emailVerified === undefined || member.emailVerified || verified) return null;
   const sending = sendState.status === "sending";
   const send = async () => {
     if (sending) return;
@@ -420,6 +427,7 @@ function VerificationNotice({ member }: { member: Member }) {
           await verifyEmailCode(member.email, code);
           setCode("");
           setVerified(true);
+          onVerified();
         } catch (e) {
           setVerifyError(errorText(e));
         } finally {
@@ -464,6 +472,7 @@ function MemberView({
   onClose: () => void;
 }) {
   const member = account.member!;
+  const [emailVerified, setEmailVerified] = useState(!!member.emailVerified);
   const [sets, setSets] = useState<LabelSetSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [newName, setNewName] = useState(defaultSetName);
@@ -564,7 +573,10 @@ function MemberView({
         <AccountAvatar account={account} className="h-11 w-11 text-[15px]" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] font-semibold">{member.name || member.email.split("@")[0]}</p>
-          <p className="truncate text-[12.5px] text-zinc-500">{member.email}</p>
+          <p className="flex min-w-0 items-center gap-1 text-[12.5px] text-zinc-500">
+            <span className="truncate">{member.email}</span>
+            {emailVerified && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" strokeWidth={3} aria-label="Email verified" />}
+          </p>
         </div>
         <button
           type="button"
@@ -582,7 +594,7 @@ function MemberView({
         </button>
       </div>
 
-      <VerificationNotice member={member} />
+      <VerificationNotice member={member} onVerified={() => setEmailVerified(true)} />
 
       <SyncLine account={account} />
 
@@ -768,8 +780,419 @@ function MemberView({
           )}
         </div>
       </section>
+
+      <SubmissionsSection notify={notify} />
     </div>
   );
+}
+
+// ---------------- part submissions ----------------
+
+type SubmissionField = "name" | "size" | "partNumber" | "alternates" | "image";
+
+const SUBMISSION_FIELD_ID: Record<SubmissionField, string> = {
+  name: "submission-name",
+  size: "submission-size",
+  partNumber: "submission-part-number",
+  alternates: "submission-alternates",
+  image: "submission-image",
+};
+
+const PART_NUMBER_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+const MAX_ALTERNATE_NUMBERS = 19; // plus the primary number, 20 in total
+
+const STATUS_STYLE: Record<SubmissionState, { label: string; className: string; Icon: LucideIcon }> = {
+  pending: { label: "Awaiting review", className: "bg-amber-50 text-amber-800 ring-amber-600/20", Icon: Clock },
+  approved: { label: "Accepted", className: "bg-emerald-50 text-emerald-800 ring-emerald-600/20", Icon: CheckCircle2 },
+  merged: { label: "Matched to a part", className: "bg-sky-50 text-sky-800 ring-sky-600/20", Icon: Link2 },
+  rejected: { label: "Not accepted", className: "bg-zinc-100 text-zinc-600 ring-zinc-500/20", Icon: XCircle },
+};
+
+const dateTime = (iso: string | null) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+};
+
+const imageProblem = (file: File): string | null => {
+  if (!(SUBMISSION_IMAGE_TYPES as readonly string[]).includes(file.type)) return "Upload a PNG, JPEG or WebP image.";
+  if (file.size > SUBMISSION_IMAGE_MAX_BYTES) return "Image must be 5 MB or smaller.";
+  return null;
+};
+
+function SubmissionsSection({ notify }: { notify: (message: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<PartSubmission[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    listSubmissions()
+      .then((res) => {
+        if (!live) return;
+        setItems(res.items);
+        setLoadError(null);
+      })
+      .catch((e) => {
+        if (live) setLoadError(errorText(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [attempt]);
+
+  return (
+    <section aria-labelledby="submissions-title">
+      <div className="mb-2 flex items-baseline justify-between">
+        <h3 id="submissions-title" className="text-[14px] font-semibold">
+          Part Submissions
+        </h3>
+        {items && items.length > 0 && <span className="text-[12px] text-zinc-500">{items.length}</span>}
+      </div>
+
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls="submission-form"
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900"
+      >
+        {open ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+        {open ? "Close" : "Submit a Missing Part"}
+      </button>
+      <p className="mt-1.5 text-[11.5px] text-zinc-500">
+        Can’t find a part? Send a photo and the part number for review.
+      </p>
+
+      {open && (
+        <SubmissionForm
+          onSubmitted={() => {
+            setAttempt((n) => n + 1);
+            notify("Submission sent for review");
+          }}
+        />
+      )}
+
+      <div className="mt-3">
+        {items === null && !loadError && (
+          <div className="flex items-center justify-center gap-2 py-6 text-[13px] text-zinc-500" role="status">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading submissions…
+          </div>
+        )}
+        {loadError && (
+          <div role="alert" className="rounded-xl bg-zinc-50 px-3 py-4 text-center text-[13px] text-zinc-600">
+            {loadError}{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setLoadError(null);
+                setAttempt((n) => n + 1);
+              }}
+              className="font-semibold text-primary hover:underline"
+            >
+              Try Again
+            </button>
+          </div>
+        )}
+        {items && items.length === 0 && (
+          <div className="rounded-xl border border-dashed border-zinc-200 px-4 py-5 text-center">
+            <p className="text-[13px] font-medium text-zinc-700">No submissions yet</p>
+            <p className="mt-0.5 text-[12px] text-zinc-500">Parts you send in will appear here with their status.</p>
+          </div>
+        )}
+        {items && items.length > 0 && (
+          <ul className="divide-y divide-zinc-100 overflow-hidden rounded-xl ring-1 ring-zinc-200/80">
+            {items.map((s) => (
+              <SubmissionRow key={s.id} item={s} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SubmissionRow({ item }: { item: PartSubmission }) {
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const status = STATUS_STYLE[item.state] ?? STATUS_STYLE.pending;
+  const submitted = dateTime(item.createdAt);
+  const decided = dateTime(item.decidedAt);
+  return (
+    <li className="flex gap-3 bg-white px-3 py-2.5">
+      {thumbFailed ? (
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-400 ring-1 ring-zinc-200/80">
+          <ImageOff className="h-5 w-5" aria-hidden />
+        </span>
+      ) : (
+        <img
+          src={submissionImageUrl(item.id)}
+          alt={`Photo of ${item.name}`}
+          loading="lazy"
+          decoding="async"
+          onError={() => setThumbFailed(true)}
+          className="h-14 w-14 shrink-0 rounded-lg object-cover ring-1 ring-zinc-200/80"
+        />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <p className="truncate text-[14px] font-medium">{item.name}</p>
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset",
+              status.className,
+            )}
+          >
+            <status.Icon className="h-3 w-3" aria-hidden />
+            {status.label}
+          </span>
+        </div>
+        <p className="mt-0.5 truncate text-[12px] text-zinc-500">
+          {item.size}
+          {item.partNumbers.length > 0 && ` · ${item.partNumbers.join(", ")}`}
+        </p>
+        <p className="mt-0.5 text-[11.5px] text-zinc-400">
+          {submitted ? `Submitted ${submitted}` : "Submitted"}
+          {decided && ` · Decided ${decided}`}
+        </p>
+      </div>
+    </li>
+  );
+}
+
+function SubmissionForm({ onSubmitted }: { onSubmitted: () => void }) {
+  const [name, setName] = useState("");
+  const [size, setSize] = useState("");
+  const [partNumber, setPartNumber] = useState("");
+  const [alternates, setAlternates] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileKey, setFileKey] = useState(0);
+  const [errors, setErrors] = useState<Partial<Record<SubmissionField, string>>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Object URL for the local preview only; revoked when replaced or unmounted.
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+  useEffect(() => () => {
+    if (preview) URL.revokeObjectURL(preview);
+  }, [preview]);
+
+  const pickImage = (picked: File | undefined) => {
+    if (!picked) {
+      setFile(null);
+      return;
+    }
+    const problem = imageProblem(picked);
+    setErrors((e) => ({ ...e, image: problem ?? undefined }));
+    setFile(problem ? null : picked);
+    if (problem) setFileKey((k) => k + 1);
+  };
+
+  const validate = () => {
+    const next: Partial<Record<SubmissionField, string>> = {};
+    if (!name.trim()) next.name = "Enter the part’s name.";
+    if (!size.trim()) next.size = "Enter the part’s size, for example 2 × 4.";
+    if (!partNumber.trim()) next.partNumber = "Enter the part number.";
+    else if (!PART_NUMBER_PATTERN.test(partNumber.trim()))
+      next.partNumber = "Use up to 64 letters, numbers, dots, underscores or hyphens.";
+    const alts = parseAlternates(alternates);
+    if (alts.some((a) => !PART_NUMBER_PATTERN.test(a)))
+      next.alternates = "Alternate numbers use the same format, separated by commas.";
+    else if (alts.length > MAX_ALTERNATE_NUMBERS) next.alternates = "Up to 20 part numbers in total.";
+    if (!file) next.image = "Add a photo of the part.";
+    return next;
+  };
+
+  const onSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (submitting) return;
+    const found = validate();
+    setErrors(found);
+    setSubmitError(null);
+    const first = (Object.keys(found) as SubmissionField[])[0];
+    if (first) {
+      document.getElementById(SUBMISSION_FIELD_ID[first])?.focus();
+      return;
+    }
+    if (!file) return;
+    setSubmitting(true);
+    try {
+      await createSubmission({ name, size, partNumber, alternateNumbers: alternates, image: file });
+      setName("");
+      setSize("");
+      setPartNumber("");
+      setAlternates("");
+      setFile(null);
+      setFileKey((k) => k + 1);
+      onSubmitted();
+    } catch (err) {
+      setSubmitError(errorText(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const fieldClass = (field: SubmissionField) =>
+    cn(
+      "h-10 w-full min-w-0 rounded-xl border bg-zinc-50/60 px-3 text-[15px] outline-none transition focus:border-primary focus:bg-white focus:ring-4 focus:ring-primary/15 sm:text-[14px]",
+      errors[field] ? "border-red-400" : "border-zinc-200",
+    );
+
+  const errorId = (field: SubmissionField) => `${SUBMISSION_FIELD_ID[field]}-error`;
+  const fieldError = (field: SubmissionField) =>
+    errors[field] ? (
+      <p id={errorId(field)} className="mt-1 text-[12px] text-red-600">
+        {errors[field]}
+      </p>
+    ) : null;
+
+  return (
+    <form
+      id="submission-form"
+      noValidate
+      aria-busy={submitting}
+      onSubmit={onSubmit}
+      className="mt-3 space-y-3 rounded-xl bg-zinc-50/70 p-3.5 ring-1 ring-zinc-200/70"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={SUBMISSION_FIELD_ID.name} className="mb-1 block text-[12.5px] font-medium text-zinc-700">
+            Name
+          </label>
+          <input
+            id={SUBMISSION_FIELD_ID.name}
+            value={name}
+            maxLength={120}
+            autoComplete="off"
+            aria-invalid={!!errors.name}
+            aria-describedby={errors.name ? errorId("name") : undefined}
+            onChange={(e) => setName(e.target.value)}
+            className={fieldClass("name")}
+          />
+          {fieldError("name")}
+        </div>
+        <div>
+          <label htmlFor={SUBMISSION_FIELD_ID.size} className="mb-1 block text-[12.5px] font-medium text-zinc-700">
+            Size
+          </label>
+          <input
+            id={SUBMISSION_FIELD_ID.size}
+            value={size}
+            maxLength={80}
+            placeholder="e.g. 2 × 4"
+            autoComplete="off"
+            aria-invalid={!!errors.size}
+            aria-describedby={errors.size ? errorId("size") : undefined}
+            onChange={(e) => setSize(e.target.value)}
+            className={fieldClass("size")}
+          />
+          {fieldError("size")}
+        </div>
+        <div>
+          <label htmlFor={SUBMISSION_FIELD_ID.partNumber} className="mb-1 block text-[12.5px] font-medium text-zinc-700">
+            Part Number
+          </label>
+          <input
+            id={SUBMISSION_FIELD_ID.partNumber}
+            value={partNumber}
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-invalid={!!errors.partNumber}
+            aria-describedby={errors.partNumber ? errorId("partNumber") : undefined}
+            onChange={(e) => setPartNumber(e.target.value)}
+            className={cn(fieldClass("partNumber"), "font-mono")}
+          />
+          {fieldError("partNumber")}
+        </div>
+        <div>
+          <label htmlFor={SUBMISSION_FIELD_ID.alternates} className="mb-1 block text-[12.5px] font-medium text-zinc-700">
+            Alternate Numbers <span className="font-normal text-zinc-400">(optional)</span>
+          </label>
+          <input
+            id={SUBMISSION_FIELD_ID.alternates}
+            value={alternates}
+            placeholder="3001, 3001a"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-invalid={!!errors.alternates}
+            aria-describedby={
+              errors.alternates ? `submission-alternates-hint ${errorId("alternates")}` : "submission-alternates-hint"
+            }
+            onChange={(e) => setAlternates(e.target.value)}
+            className={cn(fieldClass("alternates"), "font-mono")}
+          />
+          <p id="submission-alternates-hint" className="mt-1 text-[11.5px] text-zinc-500">
+            Separate with commas.
+          </p>
+          {fieldError("alternates")}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-1 text-[12.5px] font-medium text-zinc-700" id="submission-image-label">
+          Photo
+        </p>
+        <label
+          htmlFor={SUBMISSION_FIELD_ID.image}
+          className={cn(
+            "flex cursor-pointer items-center gap-3 rounded-xl border border-dashed bg-white p-2.5 transition hover:border-primary/50 focus-within:border-primary focus-within:ring-4 focus-within:ring-primary/15",
+            errors.image ? "border-red-400" : "border-zinc-300",
+          )}
+        >
+          {preview ? (
+            <img src={preview} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover ring-1 ring-zinc-200" />
+          ) : (
+            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-400">
+              <ImagePlus className="h-5 w-5" aria-hidden />
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium text-zinc-800">
+              {file ? file.name : "Choose a photo"}
+            </span>
+            <span className="block text-[12px] text-zinc-500">PNG, JPEG or WebP, up to 5 MB</span>
+          </span>
+          <input
+            key={fileKey}
+            id={SUBMISSION_FIELD_ID.image}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-invalid={!!errors.image}
+            aria-describedby={errors.image ? errorId("image") : undefined}
+            className="sr-only"
+            onChange={(e) => pickImage(e.target.files?.[0])}
+          />
+        </label>
+        {fieldError("image")}
+      </div>
+
+      {submitError && (
+        <p role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-[13px] text-red-700">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          {submitError}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={submitting}
+        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 disabled:opacity-60"
+      >
+        {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+        {submitting ? "Sending…" : "Send for Review"}
+      </button>
+    </form>
+  );
+}
+
+function parseAlternates(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function IconButton({

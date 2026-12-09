@@ -20,12 +20,14 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -47,6 +49,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import features
 import member_artwork
+import ldraw_updates
 from accounts import (
     _env,
     accounts_configured,
@@ -144,6 +147,42 @@ ADMIN_SCHEMA = (
     """,
     "CREATE UNIQUE INDEX IF NOT EXISTS catalog_artwork_active_idx ON catalog_artwork (part_id) WHERE status = 'active'",
     """
+    CREATE TABLE IF NOT EXISTS ldraw_update_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1), enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        cadence TEXT NOT NULL DEFAULT 'weekly' CHECK (cadence IN ('daily','weekly','monthly')),
+        next_due TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_attempt TIMESTAMPTZ,
+        last_success TIMESTAMPTZ, etag TEXT, last_modified TEXT
+    )
+    """,
+    "INSERT INTO ldraw_update_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+    """
+    CREATE TABLE IF NOT EXISTS ldraw_update_runs (
+        id TEXT PRIMARY KEY, status TEXT NOT NULL, trigger TEXT NOT NULL,
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), finished_at TIMESTAMPTZ,
+        version TEXT, error TEXT, candidate_count INTEGER NOT NULL DEFAULT 0,
+        staging_key TEXT, etag TEXT, last_modified TEXT
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ldraw_update_candidates (
+        run_id TEXT NOT NULL REFERENCES ldraw_update_runs(id) ON DELETE CASCADE,
+        part_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (run_id, part_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ldraw_active_archive (
+        id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT NOT NULL,
+        object_key TEXT NOT NULL, sha256 TEXT NOT NULL,
+        activated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ldraw_pulled_parts (
+        part_id TEXT PRIMARY KEY, name TEXT NOT NULL, source_version TEXT NOT NULL,
+        pulled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS page_content (
         page       TEXT NOT NULL,
         key        TEXT NOT NULL,
@@ -182,6 +221,7 @@ def init_admin() -> bool:
     if not accounts_configured():
         return False
     _db()
+    restore_ldraw_archive()
     return True
 
 
@@ -261,9 +301,12 @@ _snap: tuple[float, _Snapshot] | None = None
 
 
 def _invalidate() -> None:
-    global _snap
+    global _snap, _base_cache, _digest_memo
     with _snap_lock:
         _snap = None
+    with _base_lock:
+        _base_cache = None
+    _digest_memo = None
 
 
 def _load_snapshot() -> _Snapshot:
@@ -903,6 +946,29 @@ class _PrivateStore:
     def put(self, key: str, body: bytes, content_type: str) -> None:
         client, bucket = self._s3()
         client.put_object(Bucket=bucket, Key=key, Body=body, ContentType=content_type)
+
+    def upload_file(self, key: str, path: str, content_type: str) -> None:
+        client, bucket = self._s3()
+        with open(path, "rb") as body:
+            client.upload_fileobj(body, bucket, key, ExtraArgs={"ContentType": content_type})
+
+    def download_file(self, key: str, path: str, max_bytes: int = ldraw_updates.MAX_ARCHIVE_BYTES) -> None:
+        client, bucket = self._s3()
+        response = client.get_object(Bucket=bucket, Key=key)
+        if response.get("ContentLength", max_bytes + 1) > max_bytes:
+            response["Body"].close()
+            raise ValueError("Stored LDraw archive exceeds the permitted size")
+        body = response["Body"]
+        total = 0
+        try:
+            with open(path, "wb") as target:
+                while chunk := body.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise ValueError("Stored LDraw archive exceeds the permitted size")
+                    target.write(chunk)
+        finally:
+            body.close()
 
     def delete(self, key: str) -> None:
         client, bucket = self._s3()
@@ -1548,6 +1614,30 @@ DELETE_CLEANUP = (
 )
 
 
+class SubmissionCleanupError(Exception):
+    """A member's private part-submission image could not be removed from storage."""
+
+
+def _purge_submissions(conn: Any, user_id: str) -> None:
+    """Delete a member's private submission images, then their rows, inside the caller's transaction.
+
+    Every object is removed before any row is deleted; a storage failure raises and
+    rolls the transaction back, so a retry still finds the keys (deleting a missing
+    object succeeds). Approved submissions were copied into catalog artwork, so their
+    private originals are not referenced elsewhere.
+    """
+    rows = conn.execute(
+        text("SELECT image_key FROM part_submissions WHERE submitter_id = :u FOR UPDATE"), {"u": user_id}
+    ).fetchall()
+    for row in rows:
+        if row.image_key:
+            try:
+                _storage.delete(row.image_key)
+            except Exception as exc:
+                raise SubmissionCleanupError(type(exc).__name__) from exc
+    conn.execute(text("DELETE FROM part_submissions WHERE submitter_id = :u"), {"u": user_id})
+
+
 def _clean_email(value: str) -> str:
     normalised = value.strip().lower()
     if len(normalised) > 254 or not EMAIL_PATTERN.match(normalised):
@@ -1785,10 +1875,11 @@ def delete_user_account(
         with _db().begin() as conn:
             # Synced artwork files first: a storage failure rolls everything back so a retry finds the keys.
             member_artwork.purge_member(conn, user_id)
+            _purge_submissions(conn, user_id)
             for statement in DELETE_CLEANUP:
                 conn.execute(text(statement), {"u": user_id})
             _audit(conn, actor["id"], "user.delete", user_id, {"localCleanup": "complete"})
-    except (SQLAlchemyError, member_artwork.StorageError):
+    except (SQLAlchemyError, member_artwork.StorageError, SubmissionCleanupError):
         _log.error("Local cleanup pending after deleting account %s; retry the delete", user_id)
         raise HTTPException(
             status_code=503,
@@ -2316,6 +2407,310 @@ def put_artwork_limits(
             },
         )
     return member_artwork.admin_summary()
+
+
+# -- LDraw library updates ----------------------------------------------------------
+
+_ldraw_activate: Callable[[Path, set[str]], None] | None = None
+_ldraw_known_ids: Callable[[], frozenset[str]] | None = None
+_ldraw_scheduler_started = False
+_ldraw_scheduler_guard = threading.Lock()
+_ldraw_activate_lock = threading.Lock()
+_ldraw_loaded_version: str | None = None
+_LDRAW_ARCHIVE_CACHE = Path(tempfile.gettempdir()) / "brick-label-studio-ldraw"
+
+
+def configure_ldraw_updates(
+    activate: Callable[[Path, set[str]], None], known_ids: Callable[[], frozenset[str]]
+) -> None:
+    global _ldraw_activate, _ldraw_known_ids
+    _ldraw_activate = activate
+    _ldraw_known_ids = known_ids
+
+
+def pulled_ldraw_ids() -> frozenset[str]:
+    if not accounts_configured():
+        return frozenset()
+    with _db().connect() as conn:
+        rows = conn.execute(text("SELECT part_id FROM ldraw_pulled_parts")).fetchall()
+    return frozenset(row.part_id for row in rows)
+
+
+def _ldraw_due(next_due: datetime | None) -> bool:
+    return next_due is None or next_due <= datetime.now(UTC)
+
+
+def _ldraw_status_payload() -> dict[str, Any]:
+    with _db().connect() as conn:
+        settings = conn.execute(text("SELECT * FROM ldraw_update_settings WHERE id = 1")).mappings().one()
+        run = conn.execute(text("SELECT * FROM ldraw_update_runs ORDER BY started_at DESC LIMIT 1")).mappings().first()
+        active = conn.execute(text("SELECT version, activated_at FROM ldraw_active_archive WHERE id = 1")).mappings().first()
+        pulled_count = conn.execute(text("SELECT COUNT(*) FROM ldraw_pulled_parts")).scalar_one()
+    run_view = None
+    if run:
+        run_view = {
+            "id": run["id"], "status": run["status"], "trigger": run["trigger"],
+            "startedAt": run["started_at"].isoformat() if run["started_at"] else None,
+            "finishedAt": run["finished_at"].isoformat() if run["finished_at"] else None,
+            "version": run["version"], "error": run["error"],
+            "candidateCount": int(run["candidate_count"] or 0),
+        }
+    return {
+        "settings": {
+            "enabled": settings["enabled"], "cadence": settings["cadence"],
+            "nextDue": settings["next_due"].isoformat() if settings["next_due"] else None,
+            "lastSuccess": settings["last_success"].isoformat() if settings["last_success"] else None,
+        },
+        "lastRun": run_view,
+        "archiveVersion": active["version"] if active else None,
+        "pulledCount": int(pulled_count or 0),
+        "schedulerNote": "Automatic scans run opportunistically at startup and while this service is active.",
+    }
+
+
+def _ldraw_run(run_id: str, trigger: str) -> None:
+    lock_conn = None
+    staging_key = None
+    try:
+        lock_conn = _db().connect()
+        acquired = bool(lock_conn.execute(text("SELECT pg_try_advisory_lock(hashtext('ldraw-updates-scan'))")).scalar())
+        if not acquired:
+            with _db().begin() as conn:
+                conn.execute(text("UPDATE ldraw_update_runs SET status='skipped', finished_at=NOW(), error='Another scan is active' WHERE id=:id"), {"id": run_id})
+            return
+        with _db().begin() as conn:
+            settings = conn.execute(text("SELECT etag, last_modified FROM ldraw_update_settings WHERE id=1")).mappings().one()
+            conn.execute(text("UPDATE ldraw_update_runs SET status='running' WHERE id=:id"), {"id": run_id})
+            conn.execute(text("UPDATE ldraw_update_settings SET last_attempt=NOW(), next_due=NOW()+CASE cadence WHEN 'daily' THEN interval '1 day' WHEN 'monthly' THEN interval '1 month' ELSE interval '7 days' END WHERE id=1"))
+        _LDRAW_ARCHIVE_CACHE.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="ldraw-scan-") as temp_dir:
+            archive_path = Path(temp_dir) / "complete.zip"
+            headers = ldraw_updates.download_archive(archive_path, settings["etag"], settings["last_modified"])
+            if headers.get("unchanged"):
+                with _db().begin() as conn:
+                    conn.execute(text("UPDATE ldraw_update_runs SET status='unchanged', finished_at=NOW() WHERE id=:id"), {"id": run_id})
+                    conn.execute(text("UPDATE ldraw_update_settings SET last_success=NOW() WHERE id=1"))
+                return
+            archive, _names = ldraw_updates.validate_archive(archive_path)
+            try:
+                config = archive.read("ldraw/LDConfig.ldr").decode("utf-8", "replace")
+            finally:
+                archive.close()
+            match = re.search(r"^0\s+!LDRAW_ORG\s+Configuration\s+UPDATE\s+(\S+)", config, re.M)
+            version = match.group(1) if match else "unknown"
+            known = set(_ldraw_known_ids() if _ldraw_known_ids else ())
+            candidates = ldraw_updates.find_candidates(archive_path, known)
+            if candidates:
+                staging_key = f"ldraw-updates/staging/{run_id}.zip"
+                _storage.upload_file(staging_key, str(archive_path), "application/zip")
+            with _db().begin() as conn:
+                conn.execute(text("DELETE FROM ldraw_update_candidates WHERE run_id=:id"), {"id": run_id})
+                for item in candidates:
+                    conn.execute(text("INSERT INTO ldraw_update_candidates (run_id,part_id,name) VALUES (:r,:p,:n)"), {"r": run_id, "p": item["partId"], "n": item["name"]})
+                conn.execute(text("UPDATE ldraw_update_runs SET status='complete', finished_at=NOW(), version=:v, candidate_count=:count, staging_key=:key, etag=:etag, last_modified=:modified WHERE id=:id"), {"v": version, "count": len(candidates), "key": staging_key, "etag": headers.get("etag", ""), "modified": headers.get("last_modified", ""), "id": run_id})
+                conn.execute(text("UPDATE ldraw_update_settings SET last_success=NOW(), etag=:etag, last_modified=:modified WHERE id=1"), {"etag": headers.get("etag", ""), "modified": headers.get("last_modified", "")})
+    except Exception as error:
+        if staging_key:
+            try:
+                _storage.delete(staging_key)
+            except Exception:
+                _log.warning("Could not remove failed LDraw scan staging object %s", staging_key)
+        with _db().begin() as conn:
+            conn.execute(text("UPDATE ldraw_update_runs SET status='failed', finished_at=NOW(), error=:e WHERE id=:id"), {"e": str(error)[:500], "id": run_id})
+    finally:
+        if lock_conn is not None:
+            try:
+                lock_conn.execute(text("SELECT pg_advisory_unlock(hashtext('ldraw-updates-scan'))"))
+            finally:
+                lock_conn.close()
+
+
+def _queue_ldraw_scan(trigger: str) -> str:
+    run_id = str(uuid.uuid4())
+    with _db().begin() as conn:
+        conn.execute(text("INSERT INTO ldraw_update_runs (id,status,trigger) VALUES (:id,'queued',:trigger)"), {"id": run_id, "trigger": trigger})
+    threading.Thread(target=_ldraw_run, args=(run_id, trigger), name=f"ldraw-scan-{run_id[:8]}", daemon=True).start()
+    return run_id
+
+
+def _ldraw_scheduler() -> None:
+    while True:
+        try:
+            restore_ldraw_archive()
+            with _db().connect() as conn:
+                row = conn.execute(text("SELECT enabled,next_due FROM ldraw_update_settings WHERE id=1")).mappings().first()
+            if row and row["enabled"] and _ldraw_due(row["next_due"]):
+                _queue_ldraw_scan("scheduled")
+        except Exception:
+            _log.exception("LDraw update due check failed")
+        time.sleep(900)
+
+
+def _start_ldraw_scheduler() -> None:
+    global _ldraw_scheduler_started
+    with _ldraw_scheduler_guard:
+        if not _ldraw_scheduler_started:
+            threading.Thread(target=_ldraw_scheduler, name="ldraw-update-scheduler", daemon=True).start()
+            _ldraw_scheduler_started = True
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def restore_ldraw_archive() -> None:
+    global _ldraw_loaded_version
+    if _ldraw_activate is None:
+        _start_ldraw_scheduler()
+        return
+    try:
+        with _ldraw_activate_lock:
+            with _db().connect() as conn:
+                active = conn.execute(text("SELECT version,object_key,sha256 FROM ldraw_active_archive WHERE id=1")).mappings().first()
+            if active and active["version"] != _ldraw_loaded_version:
+                ids = set(pulled_ldraw_ids())
+                _LDRAW_ARCHIVE_CACHE.mkdir(parents=True, exist_ok=True)
+                local_path = _LDRAW_ARCHIVE_CACHE / f"{active['sha256']}.zip"
+                if not local_path.is_file() or _file_sha256(local_path) != active["sha256"]:
+                    local_path.unlink(missing_ok=True)
+                    _storage.download_file(active["object_key"], str(local_path))
+                if _file_sha256(local_path) != active["sha256"]:
+                    raise ValueError("Stored LDraw archive checksum does not match its active record")
+                archive, _names = ldraw_updates.validate_archive(local_path)
+                archive.close()
+                _ldraw_activate(local_path, ids)
+                _ldraw_loaded_version = active["version"]
+    except Exception:
+        _log.exception("Could not restore active LDraw archive; retaining shipped library")
+    _start_ldraw_scheduler()
+
+
+class LDrawSettingsIn(_Strict):
+    enabled: bool
+    cadence: Literal["daily", "weekly", "monthly"]
+@router.get("/ldraw-updates/settings")
+def get_ldraw_update_settings(_actor: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    return _ldraw_status_payload()["settings"]
+
+
+
+class LDrawPullIn(_Strict):
+    runId: str = Field(min_length=1, max_length=64)
+    partIds: list[str] = Field(min_length=1, max_length=2000)
+
+
+@router.get("/ldraw-updates/status")
+def get_ldraw_update_status(_actor: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    return _ldraw_status_payload()
+
+
+@router.get("/ldraw-updates/candidates")
+def get_ldraw_update_candidates(
+    run_id: str | None = Query(default=None, alias="runId"),
+    _actor: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    with _db().connect() as conn:
+        if run_id:
+            rows = conn.execute(text("SELECT part_id,name FROM ldraw_update_candidates WHERE run_id=:id ORDER BY part_id"), {"id": run_id}).mappings().all()
+        else:
+            rows = conn.execute(text("SELECT c.part_id,c.name FROM ldraw_update_candidates c JOIN ldraw_update_runs r ON r.id=c.run_id WHERE r.id=(SELECT id FROM ldraw_update_runs ORDER BY started_at DESC LIMIT 1) ORDER BY c.part_id")).mappings().all()
+    return {"candidates": [{"partId": row["part_id"], "name": row["name"]} for row in rows]}
+
+
+@router.post("/ldraw-updates/scan", status_code=202)
+def post_ldraw_update_scan(
+    actor: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, str]:
+    run_id = _queue_ldraw_scan("manual")
+    with _db().begin() as conn:
+        _audit(conn, actor["id"], "ldraw.scan", run_id, {})
+    return {"runId": run_id}
+
+
+@router.put("/ldraw-updates/settings")
+def put_ldraw_update_settings(
+    body: LDrawSettingsIn, actor: dict[str, Any] = Depends(require_admin_write)
+) -> dict[str, Any]:
+    with _db().begin() as conn:
+        before = conn.execute(text("SELECT enabled,cadence FROM ldraw_update_settings WHERE id=1")).mappings().one()
+        conn.execute(text("UPDATE ldraw_update_settings SET enabled=:enabled,cadence=:cadence,next_due=NOW()+CASE :cadence WHEN 'daily' THEN interval '1 day' WHEN 'monthly' THEN interval '1 month' ELSE interval '7 days' END WHERE id=1"), {"enabled": body.enabled, "cadence": body.cadence})
+        _audit(conn, actor["id"], "ldraw.settings.update", "ldraw-updates", {"before": dict(before), "after": body.model_dump()})
+    return _ldraw_status_payload()["settings"]
+
+
+def _perform_ldraw_update_pull(body: LDrawPullIn, actor: dict[str, Any]) -> dict[str, Any]:
+    requested = set(body.partIds)
+    if len(requested) != len(body.partIds):
+        raise HTTPException(422, "Duplicate part IDs are not allowed")
+    with _db().connect() as conn:
+        run = conn.execute(text("SELECT status,version,staging_key FROM ldraw_update_runs WHERE id=:id"), {"id": body.runId}).mappings().first()
+        all_rows = conn.execute(text("SELECT part_id,name FROM ldraw_update_candidates WHERE run_id=:id"), {"id": body.runId}).mappings().all()
+    try:
+        requested = ldraw_updates.validate_selection({row["part_id"] for row in all_rows}, body.partIds)
+    except ValueError as error:
+        raise HTTPException(409, "Selected parts are not candidates from this scan") from error
+    rows = [row for row in all_rows if row["part_id"] in requested]
+    if not run or run["status"] != "complete" or not run["staging_key"]:
+        raise HTTPException(409, "Selected parts are not candidates from a completed scan")
+    safe_version = re.sub(r"[^A-Za-z0-9._-]", "-", run["version"] or "unknown")[:50]
+    version = f"{safe_version}-{uuid.uuid4().hex}"
+    object_key = f"ldraw/archives/{version}.zip"
+    _LDRAW_ARCHIVE_CACHE.mkdir(parents=True, exist_ok=True)
+    local_path = _LDRAW_ARCHIVE_CACHE / f"{version}.zip"
+    uploaded = False
+    committed = False
+    try:
+        _storage.download_file(run["staging_key"], str(local_path))
+        archive, _names = ldraw_updates.validate_archive(local_path)
+        archive.close()
+        visible = {item["partId"] for item in ldraw_updates.find_candidates(local_path, set())}
+        if not requested.issubset(visible):
+            raise HTTPException(409, "The staged library no longer contains every selected part")
+        digest = hashlib.sha256()
+        with local_path.open("rb") as source_file:
+            for chunk in iter(lambda: source_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        _storage.upload_file(object_key, str(local_path), "application/zip")
+        uploaded = True
+        with _db().begin() as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('ldraw-updates-activate'))"))
+            existing = conn.execute(text("SELECT part_id FROM ldraw_pulled_parts")).scalars().all()
+            selected_ids = set(existing) | requested
+            conn.execute(text("INSERT INTO ldraw_active_archive (id,version,object_key,sha256) VALUES (1,:v,:k,:sha) ON CONFLICT (id) DO UPDATE SET version=EXCLUDED.version,object_key=EXCLUDED.object_key,sha256=EXCLUDED.sha256,activated_at=NOW()"), {"v": version, "k": object_key, "sha": digest.hexdigest()})
+            for row in rows:
+                conn.execute(text("INSERT INTO ldraw_pulled_parts (part_id,name,source_version) VALUES (:id,:name,:v) ON CONFLICT (part_id) DO UPDATE SET source_version=EXCLUDED.source_version"), {"id": row["part_id"], "name": row["name"], "v": version})
+            _audit(conn, actor["id"], "ldraw.parts.pull", body.runId, {"partIds": sorted(requested), "version": version})
+        committed = True
+        if _ldraw_activate:
+            _ldraw_activate(local_path, selected_ids)
+        global _ldraw_loaded_version
+        _ldraw_loaded_version = version
+        try:
+            _storage.delete(run["staging_key"])
+        except Exception:
+            _log.warning("Could not remove LDraw scan staging object %s", run["staging_key"])
+        return {"version": version, "partIds": sorted(requested), "count": len(requested)}
+    except Exception:
+        if uploaded and not committed:
+            try:
+                _storage.delete(object_key)
+            except Exception:
+                _log.warning("Could not clean failed LDraw archive object %s", object_key)
+        if not committed:
+            local_path.unlink(missing_ok=True)
+        raise
+
+
+@router.post("/ldraw-updates/pull")
+def post_ldraw_update_pull(
+    body: LDrawPullIn, actor: dict[str, Any] = Depends(require_admin_write)
+) -> dict[str, Any]:
+    with _ldraw_activate_lock:
+        return _perform_ldraw_update_pull(body, actor)
 
 
 @router.put("/brand-label-choice")

@@ -473,7 +473,7 @@ function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r
       prims={prims}
       w={len}
       h={height}
-      className={cn("block bg-white", className)}
+      className={cn("block", !settings.showDrawing && "bg-white", className)}
       title={`${r.name} ${r.number}`}
     />
   );
@@ -1649,9 +1649,8 @@ export default function App() {
         </span>
       </div>
       <div className="relative overflow-hidden rounded-2xl bg-primary px-4 py-4 lg:px-2.5 lg:py-5">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
         <div className="relative mx-auto flex justify-center">
-          <div className="w-full max-w-[260px] overflow-hidden rounded-[3px] shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-black/10 sm:max-w-[340px] lg:max-w-full">
+          <div className="w-full max-w-[260px] overflow-hidden rounded-[3px] bg-white shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-white/20 sm:max-w-[340px] lg:max-w-full">
             <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[30dvh] w-full" />
           </div>
         </div>
@@ -1665,9 +1664,8 @@ export default function App() {
   const mobilePreviewCard = (
     <div className="rounded-2xl bg-primary px-3 pb-3 pt-2.5">
       <div className="relative overflow-hidden rounded-xl">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.12),transparent_60%)]" />
         <div className="relative flex justify-center">
-          <div className="w-full overflow-hidden rounded-[3px] shadow-[0_6px_18px_rgba(0,0,0,0.45)] ring-1 ring-black/10">
+          <div className="w-full overflow-hidden rounded-[3px] bg-white shadow-[0_6px_18px_rgba(0,0,0,0.45)] ring-1 ring-white/20">
             <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-m`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[24dvh] w-full" />
           </div>
         </div>

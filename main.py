@@ -45,10 +45,11 @@ import threading
 import time
 import zipfile
 from collections import OrderedDict
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 import brotli
 from fastapi import FastAPI, HTTPException, Request
@@ -56,9 +57,10 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from accounts import optional_member, router as accounts_router
+from accounts import accounts_configured, optional_member, router as accounts_router
 import admin as admin_console
 import member_artwork
+import part_submissions
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("LEGO_DATA_DIR", BASE_DIR / "data"))
@@ -279,6 +281,10 @@ class LDrawSource:
         self._files: OrderedDict[str, "ParsedFile"] = OrderedDict()
         self._colours: ColourTable | None = None
         self._version = ""
+        self._base_ids: frozenset[str] | None = None
+        self._selected_update_ids: frozenset[str] = frozenset()
+        self._shipped_ids: frozenset[str] | None = None
+        self._updated_archive = False
 
     # -- archive ---------------------------------------------------------
     @property
@@ -297,6 +303,32 @@ class LDrawSource:
                 and member.count("/") == 2
             }
         return self._zip
+
+    def switch_archive(self, zip_path: Path) -> None:
+        """Switch to a validated full archive snapshot and discard derived indexes."""
+        with self._lock:
+            if self._shipped_ids is None:
+                self._shipped_ids = frozenset(self.top_level().keys())
+            if self._zip is not None:
+                self._zip.close()
+            self._updated_archive = zip_path != ZIP_PATH
+            self.zip_path = zip_path
+            self._zip = None
+            self._names = frozenset()
+            self._top_level = {}
+            self._redirects.clear()
+            self._redirect_checked.clear()
+            self._parts = ()
+            self._files.clear()
+            self._colours = None
+            self._version = ""
+            self._base_ids = None
+
+    def close(self) -> None:
+        with self._lock:
+            if self._zip is not None:
+                self._zip.close()
+                self._zip = None
 
     def _read(self, member: str) -> str | None:
         try:
@@ -353,12 +385,29 @@ class LDrawSource:
 
     # -- LDraw part list --------------------------------------------------
     def parts(self) -> tuple[PartEntry, ...]:
-        """Top level LDraw parts with real geometry (no moved/alias stubs)."""
+        """Top-level selected new parts plus the active archive's full parts list."""
         if not self._parts:
             with self._lock:
                 if not self._parts:
-                    self._parts = self._scan_catalog()
+                    all_parts = self._scan_catalog()
+                    self._base_ids = frozenset(part.id for part in all_parts)
+                    if self._shipped_ids is not None:
+                        visible = self._shipped_ids | self._selected_update_ids
+                        all_parts = tuple(part for part in all_parts if part.id in visible)
+                    self._parts = all_parts
         return self._parts
+
+    def enable_selected_updates(self, ids: set[str]) -> None:
+        """Expose only explicitly pulled LDraw-only ids as supplementary catalog rows."""
+        with self._lock:
+            self._selected_update_ids = frozenset(ids)
+            self._parts = ()
+            self._base_ids = None
+            self._redirects.clear()
+            self._redirect_checked.clear()
+            self._files.clear()
+            self._colours = None
+            self._version = ""
 
     # -- explicit drawing resolution --------------------------------------
     def resolve_drawing(self, part_num: str) -> str | None:
@@ -377,6 +426,8 @@ class LDrawSource:
         """
         top = self.top_level()
         if not top:
+            return None
+        if self._updated_archive and part_num not in (self._shipped_ids or frozenset()) and part_num not in self._selected_update_ids:
             return None
         if part_num not in top:
             return None
@@ -1069,6 +1120,11 @@ class DrawingCache:
             if value is not None:
                 self._size -= len(value)
 
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+            self._size = 0
+
     def put(self, key: str, value: bytes) -> None:
         with self._lock:
             if key in self._data:
@@ -1113,12 +1169,23 @@ class Catalog:
         self._by_id: dict[str, CatalogPart] = {}
         self._starter_ids: frozenset[str] | None = None
         self._starter_memo: tuple[bytes, bytes] | None = None
+        self.selected_ids: Callable[[], frozenset[str]] = lambda: frozenset()
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._entries = ()
+            self._payload = b""
+            self._by_id.clear()
+            self._starter_ids = None
+            self._starter_memo = None
 
     # -- build -----------------------------------------------------------
     def _stamp(self) -> str:
         zip_stamp = _file_stamp(self.ldraw.zip_path) if self.ldraw.available else "none"
+        selected = frozenset(self.selected_ids())
+        selected_digest = hashlib.sha256("\\0".join(sorted(selected)).encode()).hexdigest()[:12]
         return (
-            f"v{CATALOG_SCHEMA}:{zip_stamp}"
+            f"v{CATALOG_SCHEMA}:{zip_stamp}:{selected_digest}"
             f":{_file_stamp(self.rebrickable.parts_path)}"
             f":{_file_stamp(self.rebrickable.categories_path)}"
         )
@@ -1126,9 +1193,8 @@ class Catalog:
     def entries(self) -> tuple[CatalogPart, ...]:
         if not self._entries:
             with self._lock:
-                if not self._entries:
-                    if not self._load_disk_cache():
-                        self._build()
+                if not self._entries and not self._load_disk_cache():
+                    self._build()
             self._by_id = {entry.id: entry for entry in self._entries}
         return self._entries
 
@@ -1137,18 +1203,26 @@ class Catalog:
         rebrickable_ids = {row[0] for row in rebrickable_parts}
         # Scan the archive first: one pass fills the top level index and the
         # redirect map, so resolving 65k ids below is pure dictionary lookup.
-        ldraw_parts = self.ldraw.parts() if self.ldraw.available else ()
-        entries: list[CatalogPart] = []
-        for part_num, name, category in rebrickable_parts:
-            drawing = self.ldraw.resolve_drawing(part_num) if self.ldraw.available else None
-            entries.append(CatalogPart(part_num, name, category, drawing, "rebrickable"))
-        supplementary = 0
-        for part in ldraw_parts:
-            if part.id in rebrickable_ids:
-                continue
-            drawing = self.ldraw.resolve_drawing(part.id)
-            entries.append(CatalogPart(part.id, part.name, part.cat, drawing, "ldraw"))
-            supplementary += 1
+        with self.ldraw._lock:
+            ldraw_parts = self.ldraw.parts() if self.ldraw.available else ()
+            entries: list[CatalogPart] = []
+            for part_num, name, category in rebrickable_parts:
+                drawing = self.ldraw.resolve_drawing(part_num) if self.ldraw.available else None
+                entries.append(CatalogPart(part_num, name, category, drawing, "rebrickable"))
+            supplementary = 0
+            pulled_ids = self.selected_ids()
+            for part in ldraw_parts:
+                if part.id in rebrickable_ids:
+                    continue
+                if (
+                    self.ldraw._updated_archive
+                    and part.id not in (self.ldraw._shipped_ids or frozenset())
+                    and part.id not in pulled_ids
+                ):
+                    continue
+                drawing = self.ldraw.resolve_drawing(part.id)
+                entries.append(CatalogPart(part.id, part.name, part.cat, drawing, "ldraw"))
+                supplementary += 1
         self._entries = tuple(entries)
         stats = CatalogStats(
             count=len(entries),
@@ -1291,7 +1365,6 @@ class Catalog:
             supplementary_count=0,
         )
         return self._serialise(stats, starter)
-
     def stats(self) -> CatalogStats:
         self.entries()
         return CatalogStats(
@@ -1314,10 +1387,29 @@ class Catalog:
 # Application
 # ---------------------------------------------------------------------------
 
+def _activate_ldraw_update(path: Path, selected_ids: set[str]) -> None:
+    """Adopt a validated full archive snapshot and invalidate derived data."""
+    with _catalog_state_lock, catalog._lock, source._lock:
+        source.switch_archive(path)
+        source.enable_selected_updates(selected_ids)
+        catalog._entries = ()
+        catalog._payload = b""
+        catalog._by_id.clear()
+        catalog._starter_ids = None
+        catalog._starter_memo = None
+        cache.clear()
+        _catalog_built.clear()
+    admin_console._invalidate()
+def _drawing_payload(part_id: str) -> bytes:
+    with _catalog_state_lock:
+        return _drawing_payload_unlocked(part_id)
+
+
 source = LDrawSource()
 rebrickable = RebrickableCatalog()
 catalog = Catalog(rebrickable, source)
 cache = DrawingCache()
+_catalog_state_lock = threading.RLock()
 
 # Obsolete IDs that LDraw marks "~Moved to <id>" and Rebrickable does not list.
 # Mirrors STARTER_ALIASES in src/lib/starter.ts.
@@ -1348,20 +1440,21 @@ STARTER_IDS = (
 )
 
 
-def _drawing_payload(part_id: str) -> bytes:
+def _drawing_payload_unlocked(part_id: str) -> bytes:
     drawing_id = catalog.drawing_for(part_id)
     if drawing_id is None:
         raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
-    hit = cache.get(drawing_id)
-    if hit is not None:
-        return hit
-    member = source.zip_member(drawing_id)
-    if member is None:
-        raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
-    shapes = Renderer(source).render(member)
-    payload = json.dumps({"shapes": shapes}, separators=(",", ":")).encode()
-    cache.put(drawing_id, payload)
-    return payload
+    with source._lock:
+        hit = cache.get(drawing_id)
+        if hit is not None:
+            return hit
+        member = source.zip_member(drawing_id)
+        if member is None:
+            raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
+        shapes = Renderer(source).render(member)
+        payload = json.dumps({"shapes": shapes}, separators=(",", ":")).encode()
+        cache.put(drawing_id, payload)
+        return payload
 
 
 def _admin_rerender(part_id: str) -> None:
@@ -1384,6 +1477,11 @@ admin_console.configure_admin(
     starter_ids=lambda: frozenset(catalog.starter_ids()),
     drawing=_admin_drawing,
 )
+catalog.selected_ids = admin_console.pulled_ldraw_ids
+admin_console.configure_ldraw_updates(
+    activate=_activate_ldraw_update,
+    known_ids=lambda: frozenset(part.id for part in source.parts()),
+)
 
 
 app = FastAPI(title="LEGO Label Generator API", version="2.0.0")
@@ -1391,11 +1489,43 @@ app.include_router(accounts_router)
 app.include_router(admin_console.router)
 app.include_router(admin_console.public_router)
 app.include_router(member_artwork.router)
+app.include_router(part_submissions.router)
 
 
 @app.on_event("startup")
 def _init_admin_schema() -> None:
-    admin_console.init_admin()
+    if admin_console.init_admin():
+        part_submissions.init_submissions()
+
+
+SUBMISSION_PURGE_FIRST_DELAY_SECONDS = 120
+SUBMISSION_PURGE_INTERVAL_SECONDS = 6 * 60 * 60
+_submission_purge_started = False
+_submission_purge_guard = threading.Lock()
+
+
+def _submission_retention_loop() -> None:
+    """Single background worker: delays first pass so startup never waits on storage."""
+    time.sleep(SUBMISSION_PURGE_FIRST_DELAY_SECONDS)
+    while True:
+        try:
+            removed = part_submissions.purge_expired_submissions()
+            if removed:
+                print(f"[submissions] purged {removed} expired rejected submission(s)")
+        except Exception as error:  # noqa: BLE001 - retention is best effort; next pass retries
+            print(f"[submissions] retention pass skipped: {type(error).__name__}")
+        time.sleep(SUBMISSION_PURGE_INTERVAL_SECONDS)
+
+
+@app.on_event("startup")
+def _start_submission_retention() -> None:
+    global _submission_purge_started
+    if not accounts_configured():
+        return
+    with _submission_purge_guard:
+        if not _submission_purge_started:
+            threading.Thread(target=_submission_retention_loop, name="submission-retention", daemon=True).start()
+            _submission_purge_started = True
 
 
 # ---------------------------------------------------------------------------
@@ -1444,7 +1574,7 @@ _catalog_built: dict[str, _BuiltCatalog] = {}
 _catalog_build_locks = {"member": threading.Lock(), "guest": threading.Lock()}
 
 
-def _built_catalog(member: bool) -> _BuiltCatalog:
+def _build_catalog_snapshot(member: bool) -> _BuiltCatalog:
     tier = "member" if member else "guest"
     base = catalog.payload() if member else catalog.starter_payload()
     snap = admin_console.overlay_snapshot()
@@ -1458,12 +1588,22 @@ def _built_catalog(member: bool) -> _BuiltCatalog:
             return hit
         # Apply the exact overlay the digest was taken from.
         document = admin_console.apply_catalog(json.loads(base), member=member, snap=snap)
+        if not member and source._updated_archive:
+            baseline_ids = source._shipped_ids or frozenset()
+            for part in document["parts"]:
+                if part["id"] not in baseline_ids:
+                    part["drawingId"] = None
         document["count"] = len(document["parts"])
         document["drawingCount"] = sum(bool(p.get("artwork") or p.get("drawingId")) for p in document["parts"])
         raw = json.dumps(document, separators=(",", ":")).encode()
         built = _BuiltCatalog(base, digest, raw, tier)
         _catalog_built[tier] = built
         return built
+
+
+def _built_catalog(member: bool) -> _BuiltCatalog:
+    with _catalog_state_lock:
+        return _build_catalog_snapshot(member)
 
 
 def _accepted_encodings(header: str) -> set[str]:
@@ -1546,6 +1686,8 @@ def get_drawing(part_id: str, request: Request) -> JSONResponse:
     if not _VALID_ID.match(part_id):
         raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
     member = optional_member(request)
+    if member is None and source._updated_archive and part_id not in (source._shipped_ids or frozenset()):
+        raise HTTPException(status_code=404, detail=f"Unknown part id: {part_id}")
     if member is None and part_id not in catalog.starter_ids():
         # Genuinely unknown ids stay a 404 so guests cannot probe the catalog.
         if catalog.drawing_for(part_id) is None:

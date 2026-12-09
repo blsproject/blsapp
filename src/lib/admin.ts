@@ -335,3 +335,134 @@ export function getBrandLabelChoice() {
 export function setBrandLabelChoice(enabled: boolean) {
   return mutate<{ enabled: boolean }>("/brand-label-choice", { method: "PUT", json: { enabled } });
 }
+
+/* ------------------------------------------------------------------ LDraw */
+
+export type LdrawCadence = "daily" | "weekly" | "monthly";
+
+export interface LdrawSettings {
+  enabled: boolean;
+  cadence: LdrawCadence;
+  nextDue: string | null;
+  lastSuccess: string | null;
+}
+
+export interface LdrawRun {
+  id: string;
+  /** Run lifecycle state. `queued` / `running` / `pending` are treated as in flight by the UI. */
+  status: string;
+  trigger: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  candidateCount: number;
+  error: string | null;
+  version: string | null;
+}
+
+export interface LdrawStatus {
+  settings: LdrawSettings;
+  lastRun: LdrawRun | null;
+  archiveVersion: string | null;
+  pulledCount: number;
+}
+
+export interface LdrawCandidate {
+  partId: string;
+  name: string;
+}
+
+export const LDRAW_CADENCES: { value: LdrawCadence; label: string }[] = [
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+];
+
+export function getLdrawStatus() {
+  return request<LdrawStatus>("/ldraw-updates/status");
+}
+
+export function listLdrawCandidates(runId: string) {
+  const params = new URLSearchParams({ runId });
+  return request<{ candidates: LdrawCandidate[] }>(`/ldraw-updates/candidates?${params}`);
+}
+
+export function startLdrawScan() {
+  return mutate<{ runId: string }>("/ldraw-updates/scan", { method: "POST", json: {} });
+}
+
+export function setLdrawSettings(settings: { enabled: boolean; cadence: LdrawCadence }) {
+  return mutate<LdrawSettings>("/ldraw-updates/settings", { method: "PUT", json: settings });
+}
+
+/** Pulls only the listed candidates from `runId`. */
+export function pullLdrawParts(runId: string, partIds: string[]) {
+  return mutate<unknown>("/ldraw-updates/pull", { method: "POST", json: { runId, partIds } });
+}
+
+/* ------------------------------------------------------------ submissions */
+
+export type SubmissionState = "pending" | "rejected" | "approved" | "merged";
+export type SubmissionFilter = SubmissionState | "all";
+
+export type SubmissionCollision = string;
+
+export interface PartSubmission {
+  id: string;
+  state: SubmissionState;
+  /** Current editable values; start as the submitted values and may be edited by an admin. */
+  name: string;
+  size: string;
+  partNumbers: string[];
+  category: string;
+  createdAt: string;
+  submitterId: string;
+  submittedName: string;
+  submittedSize: string;
+  submittedPartNumbers: string[];
+  rejectionReason: string | null;
+  imageUrl: string | null;
+  collisionMatches: SubmissionCollision[];
+}
+
+export interface SubmissionEdit {
+  name: string;
+  size: string;
+  partNumbers: string[];
+  category: string;
+}
+
+export interface SubmissionLimits {
+  pendingPerMember: number;
+  dailyPerMember: number;
+  /** Bytes. */
+  imageBytes: number;
+}
+
+export function listSubmissions(state: SubmissionFilter) {
+  const params = new URLSearchParams({ state });
+  return request<{ items: PartSubmission[] }>(`/admin/submissions?${params}`);
+}
+
+export function getSubmissionLimits() {
+  return request<SubmissionLimits>("/admin/submissions/limits");
+}
+
+export function setSubmissionLimits(limits: SubmissionLimits) {
+  return mutate<SubmissionLimits>("/admin/submissions/limits", { method: "PUT", json: limits });
+}
+
+export function editSubmission(id: string, edit: SubmissionEdit) {
+  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/edit`, { method: "PUT", json: edit });
+}
+
+export function approveSubmissionNew(id: string) {
+  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/approve-new`, { method: "POST", json: {} });
+}
+
+export function mergeSubmission(id: string, body: { targetPartId: string; replaceArtwork: boolean }) {
+  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/merge`, { method: "POST", json: body });
+}
+
+export function rejectSubmission(id: string, reason: string) {
+  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/reject`, { method: "POST", json: { reason } });
+}

@@ -62,7 +62,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     res = await fetch(path, {
       credentials: "same-origin",
       ...init,
-      headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+      // FormData must keep the browser-generated multipart boundary, so only JSON bodies get a type.
+      headers: {
+        ...(init.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+        ...init.headers,
+      },
     });
   } catch {
     throw new AccountError("Can’t reach the server. Check your connection and try again.", 0);
@@ -211,6 +215,47 @@ export const renameSet = (id: string, name: string) =>
 
 export const deleteSet = (id: string) =>
   request<void>(`/api/account/sets/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+// -- part submissions ---------------------------------------------------------
+
+export type SubmissionState = "pending" | "approved" | "merged" | "rejected";
+
+export interface PartSubmission {
+  id: string;
+  state: SubmissionState;
+  name: string;
+  size: string;
+  partNumbers: string[];
+  createdAt: string | null;
+  decidedAt: string | null;
+  targetPartId: string | null;
+}
+
+export const SUBMISSION_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+export const SUBMISSION_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+export interface SubmissionDraft {
+  name: string;
+  size: string;
+  partNumber: string;
+  alternateNumbers: string;
+  image: File;
+}
+
+export const listSubmissions = () => request<{ items: PartSubmission[] }>("/api/submissions");
+
+/** Multipart upload; the image travels as bytes, never inside JSON. */
+export function createSubmission(draft: SubmissionDraft): Promise<{ id: string; state: SubmissionState }> {
+  const form = new FormData();
+  form.append("name", draft.name.trim());
+  form.append("size", draft.size.trim());
+  form.append("part_number", draft.partNumber.trim());
+  form.append("alternate_numbers", draft.alternateNumbers.trim());
+  form.append("image", draft.image, draft.image.name);
+  return request("/api/submissions", { method: "POST", body: form });
+}
+
+export const submissionImageUrl = (id: string) => `/api/submissions/${encodeURIComponent(id)}/image`;
 
 /** Strip local-only noise so two copies of the same labels compare equal. */
 export function cleanQueue(queue: unknown): QueueItem[] {

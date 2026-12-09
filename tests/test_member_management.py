@@ -143,6 +143,11 @@ class FakeDB:
                     )
                 ]
             )
+        if sql.startswith("SELECT image_key FROM part_submissions"):
+            return _Result()
+        if sql.startswith("DELETE FROM part_submissions"):
+            return _Result(rowcount=0)
+
         if sql.startswith("SELECT COUNT(*) FROM neon_auth"):
             return _Result([_Row(count=len(self.users))])
         if "AS email_verified FROM neon_auth" in sql:
