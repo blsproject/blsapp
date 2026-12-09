@@ -5,8 +5,9 @@ localStorage. When sync is on, each piece is also stored here so a member sees
 it on every device: one row in ``member_artwork`` plus the files in the private
 storage bucket (a print JPEG, and the original SVG for vector uploads).
 
-Limits are per member (``MAX_PIECES`` pieces, ``MAX_BYTES`` bytes) and enforced
-under a per-member advisory lock. Everything is validated again here, so the
+Limits are per member (pieces and bytes, set by an admin in ``app_settings`` and
+defaulting to ``MAX_PIECES`` / ``MAX_BYTES``) and enforced under a per-member
+advisory lock. Everything is validated again here, so the
 browser is never trusted. An admin switch (``app_settings``) turns the whole
 feature on or off: while off, uploads and downloads are refused and the browser
 simply keeps working with its own copy. Removing artwork is always allowed.
@@ -18,11 +19,12 @@ import base64
 import binascii
 import contextlib
 import io
+import json
 import logging
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from PIL import Image
@@ -32,12 +34,17 @@ from sqlalchemy import Engine, text
 from accounts import _env, get_engine, require_member
 
 __all__ = [
+    "BYTES_RANGE",
     "MAX_BYTES",
     "MAX_PIECES",
+    "PIECES_RANGE",
+    "Limits",
     "StorageError",
     "admin_summary",
+    "limits",
     "purge_member",
     "router",
+    "set_limits",
     "set_sync_enabled",
     "sync_enabled",
 ]
@@ -49,6 +56,10 @@ MAX_SVG_BYTES = 400_000
 MAX_PRINT_PX = 1200
 FLAG_KEY = "artwork_sync"
 FLAG_TTL = 5.0
+LIMITS_KEY = "artwork_limits"
+# Bounds for the admin form. A byte cap below one full piece would block every upload.
+PIECES_RANGE = (1, 1000)
+BYTES_RANGE = (MAX_PRINT_BYTES + MAX_SVG_BYTES, 100_000_000)
 ASSET_CACHE = "private, max-age=86400"
 
 ART_ID = re.compile(r"^custom-[a-z0-9][a-z0-9-]{3,63}$")
@@ -146,6 +157,51 @@ def set_sync_enabled(conn: Any, enabled: bool, actor: str) -> None:
         _flag_cache = None
 
 
+class Limits(NamedTuple):
+    pieces: int
+    bytes: int
+
+
+DEFAULT_LIMITS = Limits(MAX_PIECES, MAX_BYTES)
+_limits_cache: tuple[float, Limits] | None = None
+
+
+def limits(force: bool = False) -> Limits:
+    """Per-member caps set by an admin. Missing setting means the defaults. Cached like the switch."""
+    global _limits_cache
+    now = time.monotonic()
+    with _flag_lock:
+        if not force and _limits_cache is not None and now - _limits_cache[0] < FLAG_TTL:
+            return _limits_cache[1]
+    with _db().connect() as conn:
+        row = conn.execute(text("SELECT value FROM app_settings WHERE key = :k"), {"k": LIMITS_KEY}).fetchone()
+    value = row.value if row is not None else None
+    result = DEFAULT_LIMITS
+    if isinstance(value, dict):
+        result = Limits(int(value.get("pieces", MAX_PIECES)), int(value.get("bytes", MAX_BYTES)))
+    with _flag_lock:
+        _limits_cache = (now, result)
+    return result
+
+
+def set_limits(conn: Any, value: Limits, actor: str) -> None:
+    """Persist the caps inside the caller's transaction (so they are audited with it)."""
+    global _limits_cache
+    conn.execute(
+        text(
+            """
+            INSERT INTO app_settings (key, value, updated_at, updated_by)
+            VALUES (:k, CAST(:v AS JSONB), NOW(), :a)
+            ON CONFLICT (key) DO UPDATE
+            SET value = EXCLUDED.value, updated_at = NOW(), updated_by = EXCLUDED.updated_by
+            """
+        ),
+        {"k": LIMITS_KEY, "v": json.dumps({"pieces": value.pieces, "bytes": value.bytes}), "a": actor},
+    )
+    with _flag_lock:
+        _limits_cache = None
+
+
 # -- bucket ---------------------------------------------------------------------------
 
 
@@ -215,17 +271,17 @@ def _key(user_id: str, art_id: str, ext: str) -> str:
 # -- validation -------------------------------------------------------------------------
 
 
-def check_caps(pieces: int, used: int, size: int) -> None:
+def check_caps(pieces: int, used: int, size: int, caps: Limits) -> None:
     """Refuse a new piece that would pass the per-member limits."""
-    if pieces >= MAX_PIECES:
+    if pieces >= caps.pieces:
         raise HTTPException(
             status_code=413,
-            detail=f"Your account can sync {MAX_PIECES} pieces of artwork. Remove one to sync another.",
+            detail=f"Your account can sync {caps.pieces} pieces of artwork. Remove one to sync another.",
         )
-    if used + size > MAX_BYTES:
+    if used + size > caps.bytes:
         raise HTTPException(
             status_code=413,
-            detail=f"That would pass your {MAX_BYTES // 1_000_000} MB artwork storage limit. Remove some artwork to sync more.",
+            detail=f"That would pass your {caps.bytes / 1_000_000:g} MB artwork storage limit. Remove some artwork to sync more.",
         )
 
 
@@ -317,7 +373,15 @@ class _Repo:
         return items, sum(i["bytes"] for i in items)
 
     def create(
-        self, user_id: str, art_id: str, name: str, file_name: str, size: tuple[int, int], print_bytes: bytes, svg_bytes: bytes | None
+        self,
+        user_id: str,
+        art_id: str,
+        name: str,
+        file_name: str,
+        size: tuple[int, int],
+        print_bytes: bytes,
+        svg_bytes: bytes | None,
+        caps: Limits,
     ) -> tuple[bool, int, int]:
         """Store one piece. Returns (created, pieces, bytes); an existing id is left untouched."""
         print_key = _key(user_id, art_id, "jpg")
@@ -332,7 +396,7 @@ class _Repo:
                     text("SELECT 1 FROM member_artwork WHERE user_id = :u AND art_id = :a"), {"u": user_id, "a": art_id}
                 ).first():
                     return False, pieces, used
-                check_caps(pieces, used, total)
+                check_caps(pieces, used, total, caps)
                 conn.execute(
                     text(
                         """
@@ -421,9 +485,10 @@ def admin_summary() -> dict[str, Any]:
                 """
             )
         ).fetchall()
+    caps = limits(force=True)
     return {
         "enabled": sync_enabled(force=True),
-        "limits": {"pieces": MAX_PIECES, "bytes": MAX_BYTES},
+        "limits": {"pieces": caps.pieces, "bytes": caps.bytes},
         "usage": {"members": int(total.members), "pieces": int(total.pieces), "bytes": int(total.bytes)},
         "top": [
             {"id": r.user_id, "email": r.email, "pieces": int(r.pieces), "bytes": int(r.bytes)} for r in top
@@ -464,7 +529,8 @@ def _require_enabled() -> None:
 @router.get("")
 def list_artwork(request: Request) -> dict[str, Any]:
     member = require_member(request)
-    base = {"maxPieces": MAX_PIECES, "maxBytes": MAX_BYTES}
+    caps = limits()
+    base = {"maxPieces": caps.pieces, "maxBytes": caps.bytes}
     if not sync_enabled():
         return {"enabled": False, **base, "usedBytes": 0, "items": []}
     items, used = repo.items(member["id"])
@@ -484,9 +550,10 @@ def create_artwork(body: ArtIn, request: Request) -> dict[str, Any]:
     if body.svgData is not None:
         svg_bytes = _decode(body.svgData, SVG_URL, "SVG", MAX_SVG_BYTES)
         _check_svg(svg_bytes)
+    caps = limits()
     try:
         created, pieces, used = repo.create(
-            member["id"], body.id, name, _clean(body.fileName, 255), size, print_bytes, svg_bytes
+            member["id"], body.id, name, _clean(body.fileName, 255), size, print_bytes, svg_bytes, caps
         )
     except StorageError:
         raise HTTPException(status_code=502, detail="Artwork storage is unavailable. Try again later.") from None

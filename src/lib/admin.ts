@@ -323,6 +323,10 @@ export function setArtworkSync(enabled: boolean) {
   return mutate<ArtworkSyncSummary>("/artwork-sync", { method: "PUT", json: { enabled } });
 }
 
+export function setArtworkLimits(limits: { pieces: number; bytes: number }) {
+  return mutate<ArtworkSyncSummary>("/artwork-limits", { method: "PUT", json: limits });
+}
+
 /** Whether signed-in members may hide the "Printed at BrickLabelStudio.com" label. */
 export function getBrandLabelChoice() {
   return request<{ enabled: boolean }>("/brand-label-choice");

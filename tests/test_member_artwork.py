@@ -94,11 +94,13 @@ class FakeStore:
 def state(monkeypatch):
     repo, store = FakeRepo(), FakeStore()
     flag = {"on": True}
+    caps = {"v": m.DEFAULT_LIMITS}
     monkeypatch.setattr(m, "repo", repo)
     monkeypatch.setattr(m, "store", store)
     monkeypatch.setattr(m, "require_member", lambda request: MEMBER)
     monkeypatch.setattr(m, "sync_enabled", lambda force=False: flag["on"])
-    return {"repo": repo, "store": store, "flag": flag}
+    monkeypatch.setattr(m, "limits", lambda force=False: caps["v"])
+    return {"repo": repo, "store": store, "flag": flag, "caps": caps}
 
 
 @pytest.fixture
@@ -128,6 +130,24 @@ def test_list_while_off_hides_items(state, client):
     assert data["enabled"] is False and data["items"] == []
 
 
+def test_list_reports_admin_set_caps(state, client):
+    state["caps"]["v"] = m.Limits(12, 2_000_000)
+    data = client.get("/api/account/artwork").json()
+    assert data["maxPieces"] == 12 and data["maxBytes"] == 2_000_000
+
+
+def test_check_caps_uses_the_given_limits():
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as piece_cap:
+        m.check_caps(2, 0, 10, m.Limits(2, 100))
+    assert piece_cap.value.status_code == 413
+    with pytest.raises(HTTPException) as byte_cap:
+        m.check_caps(0, 95, 10, m.Limits(30, 100))
+    assert byte_cap.value.status_code == 413
+    m.check_caps(1, 80, 10, m.Limits(2, 100))  # exactly at the byte cap is allowed
+
+
 def test_create_requires_same_origin(state, client):
     assert client.post("/api/account/artwork", json=_body()).status_code == 403
     assert not state["repo"].created
@@ -136,7 +156,8 @@ def test_create_requires_same_origin(state, client):
 def test_create_stores_measured_jpeg_and_svg(state, client):
     res = client.post("/api/account/artwork", json=_body(svgData=_url(SVG, "image/svg+xml")), headers=LOCAL)
     assert res.status_code == 201, res.text
-    user, art_id, name, file_name, size, print_bytes, svg_bytes = state["repo"].created[0]
+    user, art_id, name, file_name, size, print_bytes, svg_bytes, caps = state["repo"].created[0]
+    assert caps == m.DEFAULT_LIMITS
     assert (user, art_id, name, file_name, size) == ("member-1", "custom-abc123", "My art", "art.png", (40, 30))
     assert print_bytes[:2] == b"\xff\xd8" and svg_bytes == SVG
     assert res.json()["created"] is True
@@ -223,13 +244,14 @@ def test_delete_requires_same_origin(state, client):
 
 
 def test_caps():
-    m.check_caps(29, 0, 1)
-    m.check_caps(0, 4_000_000, 1_000_000)
+    caps = m.DEFAULT_LIMITS
+    m.check_caps(29, 0, 1, caps)
+    m.check_caps(0, 4_000_000, 1_000_000, caps)
     with pytest.raises(HTTPException) as pieces:
-        m.check_caps(30, 0, 1)
+        m.check_caps(30, 0, 1, caps)
     assert pieces.value.status_code == 413 and "30 pieces" in pieces.value.detail
     with pytest.raises(HTTPException) as size:
-        m.check_caps(1, 4_900_000, 200_000)
+        m.check_caps(1, 4_900_000, 200_000, caps)
     assert size.value.status_code == 413 and "5 MB" in size.value.detail
 
 
@@ -277,7 +299,7 @@ def test_repo_removes_written_files_when_a_later_put_fails(monkeypatch):
     monkeypatch.setattr(m, "store", store)
     monkeypatch.setattr(m, "_db", lambda: _engine(conn))
     with pytest.raises(m.StorageError):
-        m._Repo().create("u1", "custom-abc123", "A", "", (1, 1), b"jpg", b"<svg/>")
+        m._Repo().create("u1", "custom-abc123", "A", "", (1, 1), b"jpg", b"<svg/>", m.DEFAULT_LIMITS)
     # Both keys: each is recorded before its PUT, because a PUT can land and still raise.
     assert store.deleted == ["member-art/u1/custom-abc123.jpg", "member-art/u1/custom-abc123.svg"]
     assert store.files == {}
@@ -289,7 +311,7 @@ def test_repo_enforces_caps_before_storing(monkeypatch):
     monkeypatch.setattr(m, "store", store)
     monkeypatch.setattr(m, "_db", lambda: _engine(conn))
     with pytest.raises(HTTPException) as exc:
-        m._Repo().create("u1", "custom-abc123", "A", "", (1, 1), b"jpg", None)
+        m._Repo().create("u1", "custom-abc123", "A", "", (1, 1), b"jpg", None, m.DEFAULT_LIMITS)
     assert exc.value.status_code == 413
     assert not conn.inserted and store.files == {}
 
@@ -299,7 +321,7 @@ def test_repo_leaves_existing_id_untouched(monkeypatch):
     conn = ScriptedConn(pieces=30, used=10, exists=True)  # at the cap, but a resend is not a new piece
     monkeypatch.setattr(m, "store", store)
     monkeypatch.setattr(m, "_db", lambda: _engine(conn))
-    assert m._Repo().create("u1", "custom-abc123", "A", "", (1, 1), b"jpg", None) == (False, 30, 10)
+    assert m._Repo().create("u1", "custom-abc123", "A", "", (1, 1), b"jpg", None, m.DEFAULT_LIMITS) == (False, 30, 10)
     assert not conn.inserted and store.files == {}
 
 
@@ -362,6 +384,42 @@ def test_switch_needs_fresh_session_origin_and_strict_body(monkeypatch, switch, 
     assert client.put("/api/admin/artwork-sync", json={"enabled": True}).status_code == 403
     assert client.put("/api/admin/artwork-sync", json={"enabled": True, "x": 1}, headers=LOCAL).status_code == 422
     assert switch["set"] == []
+
+
+# -- admin artwork caps ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def caps(monkeypatch):
+    saved: list[tuple] = []
+    monkeypatch.setattr(m, "limits", lambda force=False: m.Limits(30, 5_000_000))
+    monkeypatch.setattr(m, "set_limits", lambda conn, value, actor: saved.append((value, actor)))
+    return saved
+
+
+def test_admin_sets_artwork_caps_with_audit(monkeypatch, switch, caps, client):
+    _sign_in(monkeypatch)
+    res = client.put("/api/admin/artwork-limits", json={"pieces": 50, "bytes": 8_000_000}, headers=LOCAL)
+    assert res.status_code == 200, res.text
+    assert caps == [(m.Limits(50, 8_000_000), "admin-1")]
+    assert switch["audit"] == ["artwork-limits.update"]
+
+
+def test_artwork_caps_are_admin_only_and_bounded(monkeypatch, switch, caps, client):
+    _sign_in(monkeypatch, admin_role=False)
+    assert client.put("/api/admin/artwork-limits", json={"pieces": 50, "bytes": 8_000_000}, headers=LOCAL).status_code == 403
+    _sign_in(monkeypatch)
+    bad_bodies = (
+        {"pieces": 0, "bytes": 5_000_000},  # no pieces at all
+        {"pieces": 1001, "bytes": 5_000_000},
+        {"pieces": 30, "bytes": 1_000},  # below one full piece
+        {"pieces": 30, "bytes": 500_000_000},
+        {"pieces": 30},
+        {"pieces": 30, "bytes": 5_000_000, "x": 1},
+    )
+    for body in bad_bodies:
+        assert client.put("/api/admin/artwork-limits", json=body, headers=LOCAL).status_code == 422, body
+    assert caps == [] and switch["audit"] == []
 
 
 # -- brand label choice switch (features.py, shares app_settings) -----------------------------
@@ -437,8 +495,8 @@ def test_live_round_trip():
 
     uid = "pytest-" + uuid.uuid4().hex[:12]
     try:
-        assert m.repo.create(uid, "custom-live-1", "Live", "", (40, 30), _jpeg(), SVG)[0] is True
-        assert m.repo.create(uid, "custom-live-1", "Live", "", (40, 30), _jpeg(), SVG)[0] is False
+        assert m.repo.create(uid, "custom-live-1", "Live", "", (40, 30), _jpeg(), SVG, m.DEFAULT_LIMITS)[0] is True
+        assert m.repo.create(uid, "custom-live-1", "Live", "", (40, 30), _jpeg(), SVG, m.DEFAULT_LIMITS)[0] is False
         items, used = m.repo.items(uid)
         assert [i["id"] for i in items] == ["custom-live-1"] and used > 0
         key = m.repo.asset_key(uid, "custom-live-1", "svg")

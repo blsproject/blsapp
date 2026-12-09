@@ -2290,6 +2290,34 @@ def put_artwork_sync(
     return member_artwork.admin_summary()
 
 
+class ArtworkLimitsIn(_Strict):
+    pieces: int = Field(ge=member_artwork.PIECES_RANGE[0], le=member_artwork.PIECES_RANGE[1])
+    bytes: int = Field(ge=member_artwork.BYTES_RANGE[0], le=member_artwork.BYTES_RANGE[1])
+
+
+@router.put("/artwork-limits")
+def put_artwork_limits(
+    body: ArtworkLimitsIn, actor: dict[str, Any] = Depends(require_admin_write)
+) -> dict[str, Any]:
+    """Per-member artwork caps. Stored artwork over a lower cap is kept; only new uploads are refused."""
+    member_artwork.ensure_schema()
+    before = member_artwork.limits(force=True)
+    after = member_artwork.Limits(body.pieces, body.bytes)
+    with _db().begin() as conn:
+        member_artwork.set_limits(conn, after, actor["id"])
+        _audit(
+            conn,
+            actor["id"],
+            "artwork-limits.update",
+            "artwork-limits",
+            {
+                "before": {"pieces": before.pieces, "bytes": before.bytes},
+                "after": {"pieces": after.pieces, "bytes": after.bytes},
+            },
+        )
+    return member_artwork.admin_summary()
+
+
 @router.put("/brand-label-choice")
 def put_brand_label_choice(
     body: ArtworkSyncIn, actor: dict[str, Any] = Depends(require_admin_write)

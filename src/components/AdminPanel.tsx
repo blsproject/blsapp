@@ -59,6 +59,7 @@ import {
   rerenderPart,
   resendUserVerification,
   revokeUserSessions,
+  setArtworkLimits,
   setArtworkSync,
   setBrandLabelChoice,
   setUserSuspension,
@@ -2213,6 +2214,93 @@ function formatMB(bytes: number): string {
   return `${mb < 10 ? mb.toFixed(2) : mb.toFixed(1)} MB`;
 }
 
+// Mirrors member_artwork.PIECES_RANGE / BYTES_RANGE; the server enforces them again.
+const LIMIT_PIECES_MAX = 1000;
+const LIMIT_MB_MIN = 1.3; // one full piece: 900 kB print plus 400 kB SVG
+const LIMIT_MB_MAX = 100;
+
+type ArtworkLimits = { pieces: number; bytes: number };
+
+/** Remounted (via key) whenever the saved limits change, so it always starts from the server values. */
+function ArtworkLimitsForm({
+  limits,
+  disabled,
+  busy,
+  onSave,
+}: {
+  limits: ArtworkLimits;
+  disabled: boolean;
+  busy: boolean;
+  onSave: (next: ArtworkLimits) => void;
+}) {
+  const [pieces, setPieces] = useState(String(limits.pieces));
+  const [mb, setMb] = useState(String(limits.bytes / 1_000_000));
+  const [error, setError] = useState<string | null>(null);
+  const piecesId = useId();
+  const mbId = useId();
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const p = Number(pieces);
+    const size = Number(mb);
+    if (!Number.isInteger(p) || p < 1 || p > LIMIT_PIECES_MAX) {
+      setError(`Pieces must be a whole number from 1 to ${LIMIT_PIECES_MAX.toLocaleString()}.`);
+      return;
+    }
+    if (!(size >= LIMIT_MB_MIN && size <= LIMIT_MB_MAX)) {
+      setError(`Storage must be between ${LIMIT_MB_MIN} and ${LIMIT_MB_MAX} MB.`);
+      return;
+    }
+    setError(null);
+    onSave({ pieces: p, bytes: Math.round(size * 1_000_000) });
+  };
+
+  return (
+    <form
+      aria-label="Artwork limits"
+      onSubmit={submit}
+      noValidate
+      className="grid gap-3 border-t border-zinc-100 py-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+    >
+      <div>
+        <label htmlFor={piecesId} className="mb-1 block text-[13px] font-semibold text-zinc-700">
+          Pieces per member
+        </label>
+        <input
+          id={piecesId}
+          inputMode="numeric"
+          value={pieces}
+          onChange={(e) => setPieces(e.target.value)}
+          disabled={disabled}
+          className={fieldClass}
+        />
+      </div>
+      <div>
+        <label htmlFor={mbId} className="mb-1 block text-[13px] font-semibold text-zinc-700">
+          Storage per member (MB)
+        </label>
+        <input
+          id={mbId}
+          inputMode="decimal"
+          value={mb}
+          onChange={(e) => setMb(e.target.value)}
+          disabled={disabled}
+          className={fieldClass}
+        />
+      </div>
+      <button type="submit" disabled={disabled} className={btnPrimary}>
+        {busy && <Spinner />}
+        Save limits
+      </button>
+      {error && (
+        <p role="alert" className="text-[13px] text-red-700 sm:col-span-3">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 function FeaturesTab({ run, pending }: { run: Run; pending: string | null }) {
   const sync = useAsync(getArtworkSync, []);
   const data = sync.data;
@@ -2234,6 +2322,14 @@ function FeaturesTab({ run, pending }: { run: Run; pending: string | null }) {
       key,
       () => setArtworkSync(next).then(sync.reload),
       next ? "Member artwork sync is on." : "Member artwork sync is off. Stored artwork is kept.",
+    );
+
+  const limitsKey = "feature:artwork-limits";
+  const saveLimits = (next: ArtworkLimits) =>
+    run(
+      limitsKey,
+      () => setArtworkLimits(next).then(sync.reload),
+      "Artwork limits saved. Stored artwork over a lower limit is kept; members can't add more until they're under it.",
     );
 
   const planShare = data ? (data.usage.bytes / STORAGE_PLAN_BYTES) * 100 : 0;
@@ -2269,6 +2365,13 @@ function FeaturesTab({ run, pending }: { run: Run; pending: string | null }) {
               disabled={pending !== null}
               busy={pending === key}
               onChange={(next) => void toggle(next)}
+            />
+            <ArtworkLimitsForm
+              key={`${data.limits.pieces}:${data.limits.bytes}`}
+              limits={data.limits}
+              disabled={pending !== null}
+              busy={pending === limitsKey}
+              onSave={(next) => void saveLimits(next)}
             />
             <dl
               aria-label="Artwork storage usage"
