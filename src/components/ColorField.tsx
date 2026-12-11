@@ -1,10 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   fetchLegoPalette,
   filterPalette,
   getCachedLegoPalette,
+  isQrSafe,
+  loadRecent,
+  pushRecent,
+  saveRecent,
   type PaletteColor,
   type PaletteGroup,
 } from "@/lib/lego-colors";
@@ -101,7 +105,11 @@ export function ColorField({
   const [source, setSource] = useState<PaletteGroup[]>(() => getCachedLegoPalette() ?? CURATED_GROUPS);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const [recent, setRecent] = useState<string[]>(() => loadRecent());
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
 
   useEffect(() => {
     let active = true;
@@ -113,14 +121,17 @@ export function ColorField({
     };
   }, []);
 
-  // Close on outside click or Escape.
+  // Close on outside click; Escape closes and returns focus to the trigger.
   useEffect(() => {
     if (!open) return;
     const onPointer = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -140,7 +151,15 @@ export function ColorField({
     return [{ group: "Common", colors: LEGO_COLORS }, ...rest];
   }, [source]);
 
-  const groups = useMemo(() => filterPalette(menuSource, query, palette === "qr"), [menuSource, query, palette]);
+  const groups = useMemo(() => {
+    const base = filterPalette(menuSource, query, palette === "qr");
+    if (query.trim() || recent.length === 0) return base;
+    const byHex = new Map(source.flatMap((g) => g.colors).map((c) => [c.hex.toLowerCase(), c] as const));
+    const colors = recent
+      .filter((h) => palette !== "qr" || isQrSafe(h))
+      .map((h) => byHex.get(h) ?? { name: h.toUpperCase(), hex: h });
+    return colors.length ? [{ group: "Recent", colors }, ...base] : base;
+  }, [menuSource, query, palette, recent, source]);
   const total = useMemo(() => groups.reduce((n, g) => n + g.colors.length, 0), [groups]);
   const current = value.toLowerCase();
   const currentColor = useMemo(
@@ -153,7 +172,29 @@ export function ColorField({
   };
   const pick = (hex: string) => {
     onChange(hex);
+    const next = pushRecent(recent, hex);
+    setRecent(next);
+    saveRecent(next);
     setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  // Arrow keys, Home and End move between colour options; the search box hands off to the list.
+  const onPanelKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>("[data-option]") ?? []);
+    if (items.length === 0) return;
+    const inInput = e.target instanceof HTMLInputElement;
+    if (inInput && (e.key === "Home" || e.key === "End")) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next = -1;
+    if (e.key === "ArrowDown") next = idx < 0 ? 0 : Math.min(idx + 1, items.length - 1);
+    else if (e.key === "ArrowUp") next = idx < 0 ? items.length - 1 : Math.max(idx - 1, 0);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = items.length - 1;
+    if (next >= 0) {
+      e.preventDefault();
+      items[next].focus();
+    }
   };
 
   return (
@@ -176,10 +217,11 @@ export function ColorField({
 
       <div ref={rootRef} className="relative">
         <button
+          ref={triggerRef}
           type="button"
-          aria-haspopup="true"
           aria-expanded={open}
-          aria-label={`${label} Colour Menu`}
+          aria-controls={panelId}
+          aria-label={`${label} Color Menu`}
           onClick={() => setOpen((o) => !o)}
           className="flex h-8 w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-left text-[12px] text-zinc-800 transition hover:border-zinc-300 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/10"
         >
@@ -191,7 +233,12 @@ export function ColorField({
         </button>
 
         {open && (
-          <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-zinc-200 bg-white p-2 shadow-lg">
+          <div
+            id={panelId}
+            ref={panelRef}
+            onKeyDown={onPanelKey}
+            className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-zinc-200 bg-white p-2 shadow-lg"
+          >
             <div className="relative">
               <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
               <input
@@ -226,6 +273,7 @@ export function ColorField({
                         <button
                           key={`${c.name}|${c.hex}`}
                           type="button"
+                          data-option
                           aria-pressed={selected}
                           aria-label={`${c.name} ${c.hex}`}
                           title={`${c.name} ${c.hex}`}

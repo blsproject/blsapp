@@ -118,6 +118,46 @@ export function fetchLegoPalette(fetchImpl: typeof fetch = fetch): Promise<Palet
   return inflight;
 }
 
+export const RECENT_COLORS_KEY = "brick-label-studio.recent-colors.v1";
+export const RECENT_COLORS_MAX = 6;
+
+/** Returns a new list with `hex` first, de-duplicated case-insensitively and capped at `max`. */
+export function pushRecent(list: string[], hex: string, max: number = RECENT_COLORS_MAX): string[] {
+  const norm = hex.toLowerCase();
+  return [norm, ...list.filter((h) => h.toLowerCase() !== norm)].slice(0, max);
+}
+
+/** Parses stored JSON into a list of hex strings; anything malformed yields []. */
+export function parseRecent(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((v): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))
+      .map((v) => v.toLowerCase())
+      .slice(0, RECENT_COLORS_MAX);
+  } catch {
+    return [];
+  }
+}
+
+export function loadRecent(): string[] {
+  try {
+    return parseRecent(window.localStorage.getItem(RECENT_COLORS_KEY));
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecent(list: string[]): void {
+  try {
+    window.localStorage.setItem(RECENT_COLORS_KEY, JSON.stringify(list.slice(0, RECENT_COLORS_MAX)));
+  } catch {
+    /* storage unavailable (private mode, quota): recents are best-effort */
+  }
+}
+
 /** Test hook: clears the module cache. */
 export function resetLegoPaletteCache(): void {
   resolved = null;
