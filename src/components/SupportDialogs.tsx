@@ -278,7 +278,7 @@ export function DonateDialog({ open, onClose }: { open: boolean; onClose: () => 
 }
 
 /** Usage stats popup — the export tally + popular parts, window-switchable. */
-export function StatsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function StatsDialog({ open, onClose, admin = false }: { open: boolean; onClose: () => void; admin?: boolean }) {
   return (
     <Modal
       open={open}
@@ -292,7 +292,7 @@ export function StatsDialog({ open, onClose }: { open: boolean; onClose: () => v
         How much the community has printed, updated as members export label sheets.
       </p>
       <div className="mt-4 text-left">
-        <StatsBanner heading={false} />
+        <StatsBanner heading={false} admin={admin} />
       </div>
     </Modal>
   );

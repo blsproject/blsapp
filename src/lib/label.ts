@@ -2,7 +2,7 @@ import qrcode from "qrcode-generator";
 import { bbox, type Shape, type V2 } from "./geometry";
 import { PART_MAP, getDrawing, getCatalogArtwork } from "./artwork-catalog";
 import { barcodeBits } from "./barcode";
-import { getCustomArt, isCustomId } from "./custom-artwork";
+import { getCustomArt, getCustomArtForPart, isCustomId } from "./custom-artwork";
 import { pluralizeType, typeNoun } from "./plural";
 import { BRAND_MARK } from "./brand-mark";
 
@@ -589,8 +589,9 @@ export function drawingPrims(
   tint = false,
 ): Prim[] {
   const sharedArt = getCatalogArtwork(partId);
-  if (isCustomId(partId) || sharedArt) {
-    const art = sharedArt ?? getCustomArt(partId);
+  const personalArt = getCustomArtForPart(partId);
+  if (personalArt || isCustomId(partId) || sharedArt) {
+    const art = personalArt ?? sharedArt ?? getCustomArt(partId);
     if (!art) return [];
     const k = Math.min(box.w / art.w, box.h / art.h);
     const w = art.w * k;
@@ -945,7 +946,7 @@ export function labelLength(r: Resolved, s: Settings): number {
   return clamp(Math.ceil(g.padX * 2 + Math.max(img + tw + qr + 0.5, barcodeWidth)), 14, 160);
 }
 
-export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy = 0): Prim[] {
+export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy = 0, placeholderDrawing = false): Prim[] {
   const g = geom(s);
   const prims: Prim[] = [];
   const top = g.y0 + g.pad;
@@ -1032,10 +1033,24 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     const imgW = s.centerArtwork ? Math.min(g.ih * d.w, centerW) : drawingWidth(s, g.ih, length - qrSpace, g.padX);
     const imgX = s.centerArtwork ? (length - imgW) / 2 : contentX;
     const imgH = g.ih * d.h;
-    const thermal = isThermalOutput(s.output);
-    const style = thermal && s.style === "color" ? "line" : s.style;
-    const color = style === "line" ? s.lineColor ?? "#000000" : style === "shaded" ? s.shadeColor ?? DEFAULT_PART_COLOR : s.drawingColor;
-    prims.push(...drawingPrims(r.partId, { x: imgX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, color, !thermal));
+    if (placeholderDrawing) {
+      const boxW = imgW * 0.78;
+      const boxH = imgH * 0.62;
+      prims.push({
+        t: "path",
+        pts: roundRect(imgX + (imgW - boxW) / 2, top + (g.ih - boxH) / 2, boxW, boxH, Math.min(boxH * 0.12, 0.8)),
+        closed: true,
+        fill: null,
+        stroke: 0.55,
+        sw: Math.max(0.12, g.lineW * 0.7),
+        dash: [Math.max(0.3, g.lineW * 2), Math.max(0.25, g.lineW * 1.5)],
+      });
+    } else {
+      const thermal = isThermalOutput(s.output);
+      const style = thermal && s.style === "color" ? "line" : s.style;
+      const color = style === "line" ? s.lineColor ?? "#000000" : style === "shaded" ? s.shadeColor ?? DEFAULT_PART_COLOR : s.drawingColor;
+      prims.push(...drawingPrims(r.partId, { x: imgX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, color, !thermal));
+    }
     textX = contentX + imgW + Math.min(g.ih * 0.2, (contentEnd - contentX) * 0.1);
   }
   if (showQr) {

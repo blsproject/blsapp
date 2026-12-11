@@ -19,6 +19,8 @@ export interface ExportStats {
   exports: number;
   members: number;
   popularParts: PopularPart[];
+  /** True when admins have set display-only values for this range. */
+  edited?: boolean;
   available?: boolean;
 }
 

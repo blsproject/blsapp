@@ -53,12 +53,15 @@ def main():
         page.get_by_role('radiogroup',name='QR Code Placement').get_by_role('radio',name='Center',exact=True).click()
         page.get_by_role('switch',name='Add A Border',exact=True).click()
         page.get_by_role('radiogroup',name='Border Style').get_by_role('radio',name='Double',exact=True).click()
-        page.get_by_role('group',name='Border Color Presets').get_by_role('button',name='Bright Red #c91a09',exact=True).click()
+        page.get_by_role('button',name='Border Color Colour Menu').first.click()
+        page.get_by_role('group',name='Border Color Presets').get_by_role('button',name=re.compile(r'#c91a09$')).first.click()
         page.get_by_role('radio',name='Line Art',exact=True).click()
-        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name='Bright Blue #0055bf',exact=True).click()
+        page.get_by_role('button',name='Artwork Color Colour Menu').first.click()
+        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name=re.compile(r'#0055bf$')).first.click()
         expect(page.get_by_label('Artwork Color Hex',exact=True)).to_have_value('#0055bf')
         page.get_by_role('radio',name='Shaded',exact=True).click()
-        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name='Dark Green #184632',exact=True).click()
+        page.get_by_role('button',name='Artwork Color Colour Menu').first.click()
+        page.get_by_role('group',name='Artwork Color Presets').get_by_role('button',name=re.compile(r'#184632$')).first.click()
         page.get_by_role('radio',name='Line Art',exact=True).click()
         expect(page.get_by_label('Artwork Color Hex',exact=True)).to_have_value('#0055bf')
         with page.expect_download() as result:
@@ -84,6 +87,7 @@ def main():
         card_top=preview_heading.locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]').bounding_box()['y']
         assert 88 <= card_top < 180, card_top
         assert preview_heading.bounding_box()['y'] < 844*0.4
+        page.get_by_role('button',name='Border Color Colour Menu').first.click()
         expect(page.get_by_role('group',name='Border Color Presets').get_by_text('Light Bluish Gray',exact=True)).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert not errors, errors

@@ -164,6 +164,7 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
           </EditableText>
         </p>
         <Bullets
+          className="pl-5"
           items={[
             <EditableText key="t1" page="about" k="tuneBullet1" fallback="Change text and background colors">Change text and background colors</EditableText>,
             <EditableText key="t2" page="about" k="tuneBullet2" fallback="Toggle plural part names">Toggle plural part names</EditableText>,
@@ -193,6 +194,7 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
           </EditableText>
         </p>
         <Bullets
+          className="pl-5"
           items={[
             <EditableText key="b1" page="about" k="memberBenefit1" fallback="Saved Label Lists: Save your projects and come back to them anytime.">
               <Lead>Saved Label Lists:</Lead> Save your projects and come back to them anytime.
@@ -201,8 +203,11 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
               <Lead>Extended LDraw Graphics:</Lead> Tap into a much larger library of part graphics (fair warning:
               this feature is still experimental, so a few renders can be a little janky).
             </EditableText>,
-            <EditableText key="b3" page="about" k="memberBenefit3" fallback="Artwork Uploads: Upload an image or SVG vector to create a custom label.">
-              <Lead>Artwork Uploads:</Lead> Upload an image or SVG vector to create a custom label.
+            <EditableText key="b3" page="about" k="memberBenefit3" boldPrefix="Your Own Artwork:" fallback="Your Own Artwork: Upload an image or SVG vector to create a custom label or fill in a label with a missing image.">
+              <strong className="font-bold text-zinc-900">Your Own Artwork:</strong> Upload an image or SVG vector to create a custom label or fill in a label with a missing image.
+            </EditableText>,
+            <EditableText key="b4" page="about" k="memberBenefit4" fallback="Favorite Parts: Create a list of your favorites. Send them all to print at once.">
+              <Lead>Favorite Parts:</Lead> Create a list of your favorites. Send them all to print at once.
             </EditableText>,
           ]}
         />

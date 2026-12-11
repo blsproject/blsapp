@@ -3,7 +3,7 @@ import * as catalog from './parts';
 import { ARTWORK_ALIASES, BLOCK_ARTWORK, buildBlockArtwork } from './curated-artwork';
 import type { Drawing } from './geometry';
 import { Drawing as DrawingModel } from './geometry';
-import { getCustomArt, isCustomId } from './custom-artwork';
+import { getCustomArt, getCustomArtForPart, isCustomId } from './custom-artwork';
 
 export { PARTS, PART_MAP, STARTER_SET } from './parts';
 export type { Part, Category, CatalogResult } from './parts';
@@ -188,6 +188,7 @@ export function loadFullCatalog(): Promise<catalog.CatalogResult> {
 // Uploaded artwork lives on this device only; label.ts renders it as an image prim.
 export function drawingAvailable(id: string): boolean {
   if (isCustomId(id)) return !!getCustomArt(id);
+  if (getCustomArtForPart(id)) return true;
   if (!loaded) return hasCuratedArtwork(id) || catalog.drawingAvailable(id);
   const entry = remote.get(id);
   if (!entry || entry.imageHidden) return false;
@@ -196,6 +197,7 @@ export function drawingAvailable(id: string): boolean {
 
 export function hasDrawing(id: string): boolean {
   if (isCustomId(id)) return !!getCustomArt(id);
+  if (getCustomArtForPart(id)) return true;
   if (!loaded) return hasCuratedArtwork(id) || catalog.hasDrawing(id);
   const entry = remote.get(id);
   if (!entry) return false;
@@ -205,7 +207,7 @@ export function hasDrawing(id: string): boolean {
 }
 
 export async function ensureDrawing(id: string): Promise<void> {
-  if (isCustomId(id)) return;
+  if (isCustomId(id) || getCustomArtForPart(id)) return;
   if (!loaded) {
     if (!hasCuratedArtwork(id)) await catalog.ensureDrawing(id);
     return;

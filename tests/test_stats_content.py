@@ -10,6 +10,7 @@ Run with: ``uv run pytest tests/test_stats_content.py``
 
 from __future__ import annotations
 
+import copy
 import io
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -177,6 +178,89 @@ def test_stats_cache_serves_repeated_reads(client, db):
     fresh = client.get("/api/stats/exports?window=week").json()
     assert fresh["labelsExported"] == 12
 
+
+
+
+def test_admin_can_edit_displayed_stats_and_part_counts(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    _record_export(db, "admin-1", "e1", 12, parts={"3001": 8})
+    before_events = copy.deepcopy(db.exports)
+    before_part_lines = copy.deepcopy(db.part_lines)
+    # Prime the endpoint cache to prove a successful admin write invalidates it.
+    assert client.get("/api/stats/exports?window=week").json()["labelsExported"] == 12
+    body = {
+        "window": "week", "labelsExported": 900, "exports": 40, "members": 12,
+        "popularParts": [{"partId": "3001", "qty": 77, "exports": 15}],
+    }
+    saved = client.put("/api/admin/stats/exports", json=body, headers=_headers())
+    assert saved.status_code == 200, saved.text
+    assert db.exports == before_events
+    assert db.part_lines == before_part_lines
+    result = client.get("/api/stats/exports?window=week").json()
+    assert (result["labelsExported"], result["exports"], result["members"]) == (900, 40, 12)
+    assert result["popularParts"][0]["qty"] == 77
+    assert result["popularParts"][0]["exports"] == 15
+    assert result["edited"] is True
+    assert db.audit[-1]["action"] == "stats.edit"
+
+
+def test_stats_edit_requires_fresh_admin_session(client, db, monkeypatch):
+    payload = {"window": "week", "labelsExported": 1, "exports": 1, "members": 1, "popularParts": []}
+    assert client.put("/api/admin/stats/exports", json=payload, headers={"Origin": ORIGIN}).status_code == 401
+    _sign_in(db, monkeypatch, minutes_old=20)
+    assert client.put("/api/admin/stats/exports", json=payload, headers=_headers()).status_code == 403
+    assert not db.stats_overrides
+
+
+def test_stats_edit_rejects_non_admin_even_with_fresh_session(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    monkeypatch.setattr(admin, "_is_admin", lambda user_id: False)
+    payload = {"window": "week", "labelsExported": 1, "exports": 1, "members": 1, "popularParts": []}
+    assert client.put("/api/admin/stats/exports", json=payload, headers=_headers()).status_code == 403
+    assert not db.stats_overrides
+
+
+
+def test_stats_edit_validates_window_and_unique_part_ids(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    payload = {"window": "decade", "labelsExported": 1, "exports": 1, "members": 1, "popularParts": []}
+    assert client.put("/api/admin/stats/exports", json=payload, headers=_headers()).status_code == 422
+    payload["window"] = "week"
+    payload["popularParts"] = [
+        {"partId": "3001", "qty": 1, "exports": 1},
+        {"partId": "3001", "qty": 2, "exports": 2},
+    ]
+    assert client.put("/api/admin/stats/exports", json=payload, headers=_headers()).status_code == 422
+
+
+def test_admin_reset_clears_all_telemetry_and_overrides(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    _record_export(db, "admin-1", "e1", 12, parts={"3001": 8})
+    db.stats_overrides["month"] = {
+        "labels_exported": 99, "exports": 9, "members": 3, "popular_parts": {},
+    }
+    assert client.get("/api/stats/exports?window=month").json()["labelsExported"] == 99
+    result = client.delete("/api/admin/stats/exports", headers=_headers())
+    assert result.status_code == 200, result.text
+    assert not db.exports and not db.part_lines and not db.stats_overrides
+    _bust_caches()
+    stats = client.get("/api/stats/exports?window=month").json()
+    assert (stats["labelsExported"], stats["exports"], stats["members"], stats["popularParts"]) == (0, 0, 0, [])
+    assert db.audit[-1]["action"] == "stats.reset"
+
+
+def test_admin_can_restore_live_values_for_one_range(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    _record_export(db, "admin-1", "e1", 12)
+    db.stats_overrides["week"] = {
+        "labels_exported": 900, "exports": 40, "members": 12, "popular_parts": {},
+    }
+    response = client.delete("/api/admin/stats/exports/week", headers=_headers())
+    assert response.status_code == 200
+    _bust_caches()
+    stats = client.get("/api/stats/exports?window=week").json()
+    assert stats["labelsExported"] == 12 and stats["edited"] is False
+    assert db.audit[-1]["action"] == "stats.edit.reset"
 
 def test_stats_unavailable_without_accounts_configured(client, db, monkeypatch):
     monkeypatch.setattr(admin, "accounts_configured", lambda: False)

@@ -1,0 +1,125 @@
+/**
+ * Full LEGO colour list for the ink pickers, loaded from `/api/lego/colors`.
+ * Pure logic only (no React, no path aliases) so it can be tested directly.
+ */
+
+export interface PaletteColor {
+  name: string;
+  hex: string;
+}
+
+export interface PaletteGroup {
+  group: string;
+  colors: PaletteColor[];
+}
+
+export interface LegoApiColor {
+  id: number;
+  name: string;
+  hex: string;
+  transparent: boolean;
+}
+
+export const LEGO_COLORS_ENDPOINT = "/api/lego/colors";
+
+/** Same threshold the curated QR palette has always used. */
+export const QR_MAX_LUMINANCE = 0.6;
+
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+
+export function luminance(hex: string): number {
+  const raw = hex.replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(raw)) return 0;
+  const r = parseInt(raw.slice(0, 2), 16);
+  const g = parseInt(raw.slice(2, 4), 16);
+  const b = parseInt(raw.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+export const isQrSafe = (hex: string) => luminance(hex) < QR_MAX_LUMINANCE;
+
+/** Validates the API payload, dropping malformed entries and duplicate ids. Throws if nothing usable remains. */
+export function parseLegoColors(payload: unknown): LegoApiColor[] {
+  const list = payload && typeof payload === "object" ? (payload as { colors?: unknown }).colors : undefined;
+  if (!Array.isArray(list)) throw new Error("Malformed LEGO colour list");
+
+  const byId = new Map<number, LegoApiColor>();
+  for (const raw of list) {
+    if (!raw || typeof raw !== "object") continue;
+    const c = raw as Record<string, unknown>;
+    if (typeof c.id !== "number" || !Number.isFinite(c.id)) continue;
+    if (typeof c.name !== "string" || c.name.trim() === "") continue;
+    if (typeof c.hex !== "string" || !HEX_RE.test(c.hex)) continue;
+    if (byId.has(c.id)) continue;
+    byId.set(c.id, {
+      id: c.id,
+      name: c.name.trim(),
+      hex: c.hex.toLowerCase(),
+      transparent: c.transparent === true,
+    });
+  }
+
+  if (byId.size === 0) throw new Error("No usable LEGO colours in response");
+  return [...byId.values()];
+}
+
+/** Transparent variants keep their API name plus a visible suffix. Sorted by display name. */
+export function toPaletteGroups(colors: LegoApiColor[]): PaletteGroup[] {
+  const items: PaletteColor[] = colors
+    .map((c) => ({ name: c.transparent ? `${c.name} (Transparent)` : c.name, hex: c.hex }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return [{ group: "All Colors", colors: items }];
+}
+
+/** Applies QR darkness rule and a case-insensitive name/hex query. Drops empty groups. */
+export function filterPalette(groups: PaletteGroup[], query: string, qrOnly: boolean): PaletteGroup[] {
+  const q = query.trim().toLowerCase();
+  return groups
+    .map((g) => ({
+      group: g.group,
+      colors: g.colors.filter(
+        (c) =>
+          (!qrOnly || isQrSafe(c.hex)) &&
+          (q === "" || c.name.toLowerCase().includes(q) || c.hex.toLowerCase().includes(q)),
+      ),
+    }))
+    .filter((g) => g.colors.length > 0);
+}
+
+let resolved: PaletteGroup[] | null = null;
+let inflight: Promise<PaletteGroup[] | null> | null = null;
+
+/** Synchronous read of an already-loaded palette, if any. */
+export function getCachedLegoPalette(): PaletteGroup[] | null {
+  return resolved;
+}
+
+/**
+ * Fetches the palette once per page load; concurrent callers share one request.
+ * Resolves to `null` on failure (and clears the in-flight slot so a later call retries).
+ */
+export function fetchLegoPalette(fetchImpl: typeof fetch = fetch): Promise<PaletteGroup[] | null> {
+  if (resolved) return Promise.resolve(resolved);
+  if (!inflight) {
+    inflight = fetchImpl(LEGO_COLORS_ENDPOINT, { headers: { Accept: "application/json" } })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return parseLegoColors(await res.json());
+      })
+      .then((colors) => {
+        resolved = toPaletteGroups(colors);
+        return resolved;
+      })
+      .catch(() => {
+        inflight = null;
+        return null;
+      });
+  }
+  return inflight;
+}
+
+/** Test hook: clears the module cache. */
+export function resetLegoPaletteCache(): void {
+  resolved = null;
+  inflight = null;
+}

@@ -1,11 +1,15 @@
-import { useState } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  fetchLegoPalette,
+  filterPalette,
+  getCachedLegoPalette,
+  type PaletteColor,
+  type PaletteGroup,
+} from "@/lib/lego-colors";
 
-export interface PaletteColor {
-  name: string;
-  hex: string;
-}
+export type { PaletteColor };
 
 /**
  * Standard LEGO colour families (BrickLink names + official RGB values).
@@ -53,29 +57,23 @@ export const NAMED_COLORS = LEGO_COLORS;
 
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
-function luminance(hex: string) {
-  const raw = hex.replace("#", "");
-  if (!/^[0-9a-f]{6}$/i.test(raw)) return 0;
-  const r = parseInt(raw.slice(0, 2), 16);
-  const g = parseInt(raw.slice(2, 4), 16);
-  const b = parseInt(raw.slice(4, 6), 16);
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+/** Curated fallback used until (or unless) the full LEGO list loads. */
+const CURATED_GROUPS: PaletteGroup[] = LEGO_PALETTE;
+
+function Dot({ hex, className }: { hex: string; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("inline-block h-3.5 w-3.5 shrink-0 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.16)]", className)}
+      style={{ background: hex }}
+    />
+  );
 }
 
-const isLight = (hex: string) => luminance(hex) > 0.62;
-
 /**
- * QR codes need dark modules on a light field. Light LEGO colours are removed
- * from that palette rather than offered and silently failing to scan.
- */
-const qrPalette = LEGO_PALETTE.map((g) => ({
-  group: g.group,
-  colors: g.colors.filter((c) => luminance(c.hex) < 0.6),
-})).filter((g) => g.colors.length > 0);
-
-/**
- * Ink colour control: grouped LEGO swatches (names stay visible on small
- * screens), a native custom picker and a hex field. Values are `#rrggbb`.
+ * Ink colour control: a dropdown of LEGO colours (searchable, each row shows a
+ * colour dot before its name; QR mode hides light colours), a native custom
+ * picker and a hex field. Values are `#rrggbb`.
  */
 export function ColorField({
   label,
@@ -100,11 +98,62 @@ export function ColorField({
     setDraft(value);
   }
 
-  const groups = palette === "qr" ? qrPalette : LEGO_PALETTE;
+  const [source, setSource] = useState<PaletteGroup[]>(() => getCachedLegoPalette() ?? CURATED_GROUPS);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchLegoPalette().then((groups) => {
+      if (active && groups) setSource(groups);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Close on outside click or Escape.
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  // Curated common colours first; the live palette follows without repeats.
+  const menuSource = useMemo<PaletteGroup[]>(() => {
+    if (source === CURATED_GROUPS) return source;
+    const common = new Set(LEGO_COLORS.map((c) => c.hex.toLowerCase()));
+    const rest = source
+      .map((g) => ({ ...g, colors: g.colors.filter((c) => !common.has(c.hex.toLowerCase())) }))
+      .filter((g) => g.colors.length > 0);
+    return [{ group: "Common", colors: LEGO_COLORS }, ...rest];
+  }, [source]);
+
+  const groups = useMemo(() => filterPalette(menuSource, query, palette === "qr"), [menuSource, query, palette]);
+  const total = useMemo(() => groups.reduce((n, g) => n + g.colors.length, 0), [groups]);
   const current = value.toLowerCase();
+  const currentColor = useMemo(
+    () => source.flatMap((g) => g.colors).find((c) => c.hex.toLowerCase() === current),
+    [source, current],
+  );
   const commit = (text: string) => {
     setDraft(text);
     if (HEX_RE.test(text)) onChange(text.toLowerCase());
+  };
+  const pick = (hex: string) => {
+    onChange(hex);
+    setOpen(false);
   };
 
   return (
@@ -125,44 +174,85 @@ export function ColorField({
         </div>
       </div>
 
-      <div role="group" aria-label={`${label} Presets`} className="space-y-2">
-        {groups.map((g) => (
-          <div key={g.group}>
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">{g.group}</div>
-            <div className="grid grid-cols-3 gap-1 sm:grid-cols-6">
-              {g.colors.map((c) => {
-                const selected = current === c.hex.toLowerCase();
-                return (
-                  <button
-                    key={c.hex}
-                    type="button"
-                    aria-pressed={selected}
-                    aria-label={`${c.name} ${c.hex}`}
-                    title={`${c.name} ${c.hex}`}
-                    onClick={() => onChange(c.hex)}
-                    className={cn(
-                      "flex flex-col items-center gap-1 rounded-lg px-0.5 py-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
-                      selected ? "bg-primary/10" : "hover:bg-zinc-100",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "flex h-6 w-6 items-center justify-center rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.16)]",
-                        selected && "ring-2 ring-primary ring-offset-1",
-                      )}
-                      style={{ background: c.hex }}
-                    >
-                      {selected && (
-                        <Check className={cn("h-3.5 w-3.5", isLight(c.hex) ? "text-zinc-900" : "text-white")} strokeWidth={3} />
-                      )}
-                    </span>
-                    <span className="text-center text-[9.5px] leading-[1.1] text-zinc-600">{c.name}</span>
-                  </button>
-                );
-              })}
+      <div ref={rootRef} className="relative">
+        <button
+          type="button"
+          aria-haspopup="true"
+          aria-expanded={open}
+          aria-label={`${label} Colour Menu`}
+          onClick={() => setOpen((o) => !o)}
+          className="flex h-8 w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 text-left text-[12px] text-zinc-800 transition hover:border-zinc-300 focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/10"
+        >
+          <Dot hex={value} />
+          <span className="min-w-0 flex-1 truncate">
+            {currentColor ? currentColor.name : "Custom color"}
+          </span>
+          <ChevronDown aria-hidden className={cn("h-3.5 w-3.5 shrink-0 text-zinc-400 transition", open && "rotate-180")} />
+        </button>
+
+        {open && (
+          <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-zinc-200 bg-white p-2 shadow-lg">
+            <div className="relative">
+              <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <input
+                type="search"
+                autoFocus
+                aria-label={`${label} Search Colors`}
+                placeholder={palette === "qr" ? "Search dark colors" : "Search colors"}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                spellCheck={false}
+                className="h-7 w-full rounded-lg border border-zinc-200 bg-white pl-7 pr-2 text-[12px] text-zinc-800 outline-none transition placeholder:text-zinc-400 focus:border-primary/50 focus:ring-2 focus:ring-primary/10"
+              />
+            </div>
+
+            <div
+              role="group"
+              aria-label={`${label} Presets`}
+              className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain pr-1"
+            >
+              {total === 0 && (
+                <p className="px-1 py-3 text-center text-[11px] text-zinc-500">No colors match “{query.trim()}”.</p>
+              )}
+              {groups.map((g) => (
+                <div key={g.group}>
+                  {(groups.length > 1 || g.group !== "All Colors") && (
+                    <div className="mb-1 px-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">{g.group}</div>
+                  )}
+                  <div className="flex flex-col gap-0.5">
+                    {g.colors.map((c) => {
+                      const selected = current === c.hex.toLowerCase();
+                      return (
+                        <button
+                          key={`${c.name}|${c.hex}`}
+                          type="button"
+                          aria-pressed={selected}
+                          aria-label={`${c.name} ${c.hex}`}
+                          title={`${c.name} ${c.hex}`}
+                          onClick={() => pick(c.hex)}
+                          className={cn(
+                            "flex items-center gap-2 rounded-md px-2 py-1 text-left text-[12px] text-zinc-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+                            selected ? "bg-primary/10 font-medium" : "hover:bg-zinc-100",
+                          )}
+                        >
+                          <Dot hex={c.hex} className={cn(selected && "ring-2 ring-primary ring-offset-1")} />
+                          <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                          {selected ? (
+                            <Check aria-hidden className="h-3.5 w-3.5 shrink-0 text-primary" strokeWidth={3} />
+                          ) : (
+                            <span aria-hidden className="font-mono text-[10px] uppercase text-zinc-400">
+                              {c.hex.slice(1)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
-        ))}
+        )}
       </div>
 
       {note && <p className="text-[11px] leading-relaxed text-zinc-500">{note}</p>}

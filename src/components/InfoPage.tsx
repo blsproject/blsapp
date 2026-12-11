@@ -170,9 +170,9 @@ export function H2({ children }: { children: ReactNode }) {
 
 export const P = "mt-4 text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]";
 
-export function Bullets({ items }: { items: ReactNode[] }) {
+export function Bullets({ items, className }: { items: ReactNode[]; className?: string }) {
   return (
-    <ul className="mt-4 space-y-3">
+    <ul className={cn("mt-4 space-y-3", className)}>
       {items.map((item, i) => (
         <li key={i} className="flex gap-3 text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
           <span aria-hidden className="mt-[10px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />

@@ -84,6 +84,7 @@ SCHEMA = (
         PRIMARY KEY (user_id, art_id)
     )
     """,
+    "ALTER TABLE member_artwork ADD COLUMN IF NOT EXISTS target_part_id TEXT",
     """
     CREATE TABLE IF NOT EXISTS app_settings (
         key        TEXT PRIMARY KEY,
@@ -352,7 +353,8 @@ class _Repo:
             rows = conn.execute(
                 text(
                     """
-                    SELECT art_id, name, file_name, width, height, (svg_key IS NOT NULL) AS has_svg, size_bytes
+                    SELECT art_id, name, file_name, width, height, target_part_id,
+                           (svg_key IS NOT NULL) AS has_svg, size_bytes
                     FROM member_artwork WHERE user_id = :u ORDER BY created_at, art_id
                     """
                 ),
@@ -367,6 +369,7 @@ class _Repo:
                 "h": int(r.height),
                 "svg": bool(r.has_svg),
                 "bytes": int(r.size_bytes),
+                **({"targetPartId": r.target_part_id} if r.target_part_id else {}),
             }
             for r in rows
         ]
@@ -382,6 +385,7 @@ class _Repo:
         print_bytes: bytes,
         svg_bytes: bytes | None,
         caps: Limits,
+        target_part_id: str | None = None,
     ) -> tuple[bool, int, int]:
         """Store one piece. Returns (created, pieces, bytes); an existing id is left untouched."""
         print_key = _key(user_id, art_id, "jpg")
@@ -392,21 +396,27 @@ class _Repo:
             with _db().begin() as conn:
                 _lock(conn, user_id)
                 pieces, used = _usage(conn, user_id)
-                if conn.execute(
+                exists = conn.execute(
                     text("SELECT 1 FROM member_artwork WHERE user_id = :u AND art_id = :a"), {"u": user_id, "a": art_id}
-                ).first():
+                ).first()
+                if exists:
+                    if target_part_id:
+                        conn.execute(
+                            text("UPDATE member_artwork SET target_part_id = :p WHERE user_id = :u AND art_id = :a"),
+                            {"p": target_part_id, "u": user_id, "a": art_id},
+                        )
                     return False, pieces, used
                 check_caps(pieces, used, total, caps)
                 conn.execute(
                     text(
                         """
                         INSERT INTO member_artwork
-                            (user_id, art_id, name, file_name, width, height, print_key, svg_key, size_bytes)
-                        VALUES (:u, :a, :n, :f, :w, :h, :pk, :sk, :s)
+                            (user_id, art_id, name, file_name, width, height, print_key, svg_key, size_bytes, target_part_id)
+                        VALUES (:u, :a, :n, :f, :w, :h, :pk, :sk, :s, :target_part_id)
                         """
                     ),
                     {"u": user_id, "a": art_id, "n": name, "f": file_name, "w": size[0], "h": size[1],
-                     "pk": print_key, "sk": svg_key, "s": total},
+                     "pk": print_key, "sk": svg_key, "s": total, "target_part_id": target_part_id},
                 )
                 written.append(print_key)
                 store.put(print_key, print_bytes, "image/jpeg")
@@ -517,6 +527,7 @@ class ArtIn(BaseModel):
     id: str = Field(pattern=ART_ID.pattern)
     name: str = Field(min_length=1, max_length=120)
     fileName: str = Field(default="", max_length=255)
+    targetPartId: str | None = Field(default=None, max_length=80)
     printData: str = Field(max_length=1_250_000)
     svgData: str | None = Field(default=None, max_length=600_000)
 
@@ -553,7 +564,8 @@ def create_artwork(body: ArtIn, request: Request) -> dict[str, Any]:
     caps = limits()
     try:
         created, pieces, used = repo.create(
-            member["id"], body.id, name, _clean(body.fileName, 255), size, print_bytes, svg_bytes, caps
+            member["id"], body.id, name, _clean(body.fileName, 255), size, print_bytes, svg_bytes, caps,
+            _clean(body.targetPartId, 80) if body.targetPartId else None,
         )
     except StorageError:
         raise HTTPException(status_code=502, detail="Artwork storage is unavailable. Try again later.") from None

@@ -279,6 +279,11 @@ test('uploadBody sends the SVG only when it is safe and keeps ids strict', () =>
   assert.equal(uploadBody(art('custom-x', {})), null, 'too short');
 });
 
+test('uploadBody carries the catalog part an upload replaces, and only when set', () => {
+  assert.equal(uploadBody(art('custom-tgt01', { targetPartId: '3001' }))?.targetPartId, '3001');
+  assert.equal(uploadBody(art('custom-tgt02'))?.targetPartId, undefined);
+});
+
 test('artworkSyncText describes every state', () => {
   const base = { enabled: true, pieces: 3, maxPieces: 30, usedBytes: 1_250_000, maxBytes: 5_000_000, notSynced: 0, notDownloaded: 0, removed: [], changed: false };
   assert.equal(artworkSyncText(null), 'Syncing with your account…');

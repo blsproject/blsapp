@@ -1,0 +1,457 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { ensureDrawing, drawingAvailable } from "@/lib/artwork-catalog";
+import { drawingPrims, type Settings } from "@/lib/label";
+import { PrimsSvg } from "@/components/PrimsSvg";
+import {
+  fetchSetParts,
+  normalizeSetNumber,
+  swatchColor,
+  type SetPartsResponse,
+} from "@/lib/set-inventory";
+
+export interface SetPartsReviewCatalogPart {
+  id: string;
+  name: string;
+  drawingId?: string | null;
+}
+
+export interface SetPartsReviewProps {
+  onClose: () => void;
+  onAddItems: (items: { partId: string; quantity: number }[]) => void;
+  partsById: ReadonlyMap<string, SetPartsReviewCatalogPart>;
+  style?: Settings["style"];
+  drawingColor?: string;
+}
+
+interface Selection {
+  checked: boolean;
+  /** Kept as typed text so the field can be edited freely; validated on add. */
+  qty: string;
+}
+
+type LoadState =
+  | { status: "idle" }
+  | { status: "loading"; setNum: string }
+  | { status: "error"; message: string }
+  | { status: "ready"; data: SetPartsResponse };
+
+const parseQty = (value: string): number | null => {
+  if (!/^\d+$/.test(value.trim())) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded", drawingColor = "#333333" }: SetPartsReviewProps) {
+  const [input, setInput] = useState("");
+  const [inputError, setInputError] = useState<string | null>(null);
+  const [state, setState] = useState<LoadState>({ status: "idle" });
+  const [selection, setSelection] = useState<Record<string, Selection>>({});
+  const inputRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // Cancel any in-flight request when the dialog unmounts.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (state.status === "idle") inputRef.current?.focus();
+  }, [state.status]);
+
+  const [thumbVersion, setThumbVersion] = useState(0);
+  const thumbIds = useMemo(
+    () => (state.status === "ready" ? state.data.parts.map((part) => part.partId).filter((id) => partsById.has(id) && drawingAvailable(id)) : []),
+    [state, partsById],
+  );
+  useEffect(() => {
+    let live = true;
+    if (thumbIds.length === 0) return () => { live = false; };
+    Promise.allSettled(thumbIds.map((id) => ensureDrawing(id))).then(() => { if (live) setThumbVersion((version) => version + 1); });
+    return () => { live = false; };
+  }, [thumbIds]);
+
+  const rows = useMemo(() => {
+    if (state.status !== "ready") return [];
+    return state.data.parts.map((part) => {
+      const catalog = partsById.get(part.partId);
+      return {
+        partId: part.partId,
+        name: catalog?.name ?? part.name,
+        matched: !!catalog,
+        quantity: part.quantity,
+        colors: part.colors,
+      };
+    });
+  }, [state, partsById]);
+
+  const matchedRows = rows.filter((r) => r.matched);
+  const unmatchedRows = rows.filter((r) => !r.matched);
+
+  const selectedRows = matchedRows.filter((r) => selection[r.partId]?.checked);
+  const invalidSelected = selectedRows.filter((r) => parseQty(selection[r.partId]?.qty ?? "") === null);
+  const canAdd = selectedRows.length > 0 && invalidSelected.length === 0;
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const setNum = normalizeSetNumber(input);
+    if (!setNum) {
+      setInputError("Enter a Rebrickable set number, such as 31120 or 31120-1.");
+      return;
+    }
+    setInputError(null);
+    setInput(setNum);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setState({ status: "loading", setNum });
+    try {
+      const data = await fetchSetParts(setNum, controller.signal);
+      if (controller.signal.aborted) return;
+      const initial: Record<string, Selection> = {};
+      for (const part of data.parts) {
+        if (partsById.has(part.partId)) {
+          initial[part.partId] = { checked: true, qty: "1" };
+        }
+      }
+      setSelection(initial);
+      setState({ status: "ready", data });
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const message = err instanceof Error ? err.message : "Something went wrong. Try again.";
+      setState({ status: "error", message });
+    }
+  };
+
+  const changeSet = () => {
+    abortRef.current?.abort();
+    setSelection({});
+    setInputError(null);
+    setState({ status: "idle" });
+  };
+
+  const updateRow = (partId: string, patch: Partial<Selection>) => {
+    setSelection((prev) => ({
+      ...prev,
+      [partId]: { ...(prev[partId] ?? { checked: true, qty: "" }), ...patch },
+    }));
+  };
+
+  const setAllChecked = (checked: boolean) => {
+    setSelection((prev) => {
+      const next = { ...prev };
+      for (const r of matchedRows) {
+        next[r.partId] = { ...(prev[r.partId] ?? { qty: "1" }), checked };
+      }
+      return next;
+    });
+  };
+
+  const addSelected = () => {
+    if (!canAdd) return;
+    onAddItems(
+      selectedRows.map((r) => ({
+        partId: r.partId,
+        quantity: parseQty(selection[r.partId].qty) as number,
+      })),
+    );
+  };
+
+  const isLoading = state.status === "loading";
+  const isReady = state.status === "ready";
+  const loadedSet = isReady ? state.data.set : null;
+  const allMatchedChecked = matchedRows.length > 0 && selectedRows.length === matchedRows.length;
+
+  return (
+    <div className="mx-auto w-full max-w-3xl pb-28 pt-6 lg:pb-10">
+      <div className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-black/5">
+        <div className="flex-1 px-6 py-5">
+          {!isReady && (
+            <form onSubmit={submit} noValidate className="space-y-2">
+              <label htmlFor="set-number-input" className="block text-sm font-medium text-foreground">
+                Set number
+              </label>
+              <div className="flex gap-2">
+                <input
+                  ref={inputRef}
+                  id="set-number-input"
+                  type="text"
+                  inputMode="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="31120 or 31120-1"
+                  value={input}
+                  disabled={isLoading}
+                  aria-invalid={inputError ? true : undefined}
+                  aria-describedby="set-number-help"
+                  onChange={(e) => {
+                    setInput(e.target.value);
+                    if (inputError) setInputError(null);
+                  }}
+                  className={cn(
+                    "h-10 min-w-0 flex-1 rounded-lg border bg-white px-3 text-sm tabular-nums text-foreground placeholder:text-zinc-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] disabled:opacity-60",
+                    inputError ? "border-red-400" : "border-black/10",
+                  )}
+                />
+                <button
+                  type="submit"
+                  disabled={isLoading || input.trim() === ""}
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 disabled:opacity-50"
+                >
+                  {isLoading && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+                  {isLoading ? "Loading…" : "Load set parts"}
+                </button>
+              </div>
+              <p id="set-number-help" className={cn("text-xs", inputError ? "text-red-600" : "text-muted-foreground")}>
+                {inputError ?? "Set numbers from rebrickable.com. A missing suffix defaults to -1."}
+              </p>
+              {state.status === "error" && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-700"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{state.message}</span>
+                </div>
+              )}
+              {isLoading && (
+                <p role="status" className="pt-3 text-sm text-muted-foreground">
+                  Fetching the inventory for {state.setNum}…
+                </p>
+              )}
+            </form>
+          )}
+
+          {isReady && loadedSet && (
+            <div className="space-y-5">
+              <section className="flex items-center gap-4 rounded-xl bg-background px-4 py-3.5">
+                {loadedSet.imageUrl && (
+                  <img
+                    src={loadedSet.imageUrl}
+                    alt={`Box image for ${loadedSet.name}`}
+                    referrerPolicy="no-referrer"
+                    onError={(event) => { event.currentTarget.style.display = "none"; }}
+                    className="size-20 shrink-0 rounded-lg border border-black/5 bg-white object-contain p-1"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-foreground">{loadedSet.name}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+                    {loadedSet.setNum}
+                    {loadedSet.year ? ` · ${loadedSet.year}` : ""}
+                    {` · ${loadedSet.numParts.toLocaleString()} pieces`}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-start gap-4">
+                  <button
+                    type="button"
+                    onClick={changeSet}
+                    className="rounded-md text-xs font-medium text-[var(--primary)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+                  >
+                    Different set
+                  </button>
+                </div>
+              </section>
+
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Spare parts are excluded. Labels are not color-specific, so colors below are for review only.
+              </p>
+
+              {unmatchedRows.length > 0 && (
+                <section
+                  aria-labelledby="unmatched-title"
+                  className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900"
+                >
+                  <h3 id="unmatched-title" className="flex items-center gap-2 text-sm font-medium">
+                    <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                    {plural(unmatchedRows.length, "part is", "parts are")} not in the catalog and cannot be added
+                  </h3>
+                  <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Unmatched part IDs">
+                    {unmatchedRows.map((r) => (
+                      <li
+                        key={r.partId}
+                        className="rounded-md bg-white/70 px-2 py-0.5 font-mono text-xs tabular-nums ring-1 ring-amber-200"
+                      >
+                        {r.partId}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              <section aria-labelledby="parts-title">
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <h3 id="parts-title" className="text-sm font-medium text-foreground">
+                    {matchedRows.length} of {rows.length} part types matched
+                  </h3>
+                  {matchedRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAllChecked(!allMatchedChecked)}
+                      className="rounded-md text-xs font-medium text-[var(--primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+                    >
+                      {allMatchedChecked ? "Clear selection" : "Select all"}
+                    </button>
+                  )}
+                </div>
+
+                <ul className="divide-y divide-black/5 overflow-hidden rounded-xl border border-black/5">
+                  {rows.map((r) => {
+                    const sel = selection[r.partId];
+                    const qtyValid = parseQty(sel?.qty ?? "") !== null;
+                    const checkboxId = `part-${r.partId}`;
+                    return (
+                      <li
+                        key={r.partId}
+                        className={cn(
+                          "grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3",
+                          r.matched ? "bg-white" : "bg-zinc-50",
+                        )}
+                      >
+                        <input
+                          id={checkboxId}
+                          type="checkbox"
+                          disabled={!r.matched}
+                          checked={!!r.matched && !!sel?.checked}
+                          onChange={(e) => updateRow(r.partId, { checked: e.target.checked })}
+                          aria-describedby={r.matched ? undefined : `${checkboxId}-status`}
+                          className="size-4 shrink-0 cursor-pointer rounded accent-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                        />
+
+                        <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-black/5 bg-zinc-50" aria-hidden="true">
+                          {r.matched && drawingAvailable(r.partId) ? (
+                            <PrimsSvg
+                              key={`${r.partId}-${thumbVersion}`}
+                              prims={drawingPrims(r.partId, { x: 5, y: 5, w: 90, h: 64 }, 1.15, style, drawingColor, true)}
+                              w={100}
+                              h={74}
+                              className="size-full"
+                            />
+                          ) : null}
+                        </span>
+
+                        <label htmlFor={checkboxId} className={cn("min-w-0", r.matched ? "cursor-pointer" : "cursor-not-allowed")}>
+                          <span
+                            className={cn(
+                              "block truncate text-sm font-medium",
+                              r.matched ? "text-foreground" : "text-zinc-500",
+                            )}
+                          >
+                            {r.name}
+                          </span>
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                            <span className="font-mono tabular-nums">{r.partId}</span>
+                            {r.matched ? (
+                              r.colors.length > 0 && (
+                                <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                                  {r.colors.map((c, i) => {
+                                    const swatch = swatchColor(c.rgb);
+                                    return (
+                                      <span key={`${c.colorId ?? "none"}-${i}`} className="inline-flex items-center gap-1">
+                                        {swatch && (
+                                          <span
+                                            aria-hidden="true"
+                                            className="inline-block size-2.5 rounded-full ring-1 ring-black/10"
+                                            style={{ backgroundColor: swatch }}
+                                          />
+                                        )}
+                                        <span>
+                                          {c.colorName} × {c.quantity}
+                                        </span>
+                                      </span>
+                                    );
+                                  })}
+                                </span>
+                              )
+                            ) : (
+                              <span id={`${checkboxId}-status`} className="inline-flex items-center gap-1 font-medium text-amber-700">
+                                <AlertCircle className="size-3.5" aria-hidden="true" />
+                                Not in catalog
+                              </span>
+                            )}
+                          </span>
+                        </label>
+
+                        {r.matched ? (
+                          <div className="flex flex-col items-end gap-1">
+                            <label htmlFor={`qty-${r.partId}`} className="sr-only">
+                              Quantity for {r.partId}
+                            </label>
+                            <input
+                              id={`qty-${r.partId}`}
+                              type="number"
+                              inputMode="numeric"
+                              min={1}
+                              step={1}
+                              disabled={!sel?.checked}
+                              value={sel?.qty ?? ""}
+                              aria-invalid={sel?.checked && !qtyValid ? true : undefined}
+                              onChange={(e) => updateRow(r.partId, { qty: e.target.value })}
+                              className={cn(
+                                "h-8 w-20 rounded-lg border bg-white px-2 text-right text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] disabled:bg-zinc-50 disabled:text-zinc-400",
+                                sel?.checked && !qtyValid ? "border-red-400" : "border-black/10",
+                              )}
+                            />
+                            {sel?.checked && !qtyValid && (
+                              <span className="text-[11px] text-red-600">Whole number ≥ 1</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="pr-1 text-sm tabular-nums text-zinc-500" aria-label={`Quantity ${r.quantity}`}>
+                            ×{r.quantity}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+
+              <p className="pt-1 text-xs text-muted-foreground">
+                Set and part data from{" "}
+                <a
+                  href="https://rebrickable.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-[var(--primary)] underline-offset-2 hover:underline"
+                >
+                  Rebrickable
+                </a>
+                .
+              </p>
+            </div>
+          )}
+        </div>
+
+        {isReady && (
+          <footer className="flex items-center justify-between gap-3 border-t border-black/5 px-6 py-4">
+            <p className="text-xs text-muted-foreground tabular-nums" role="status">
+              {selectedRows.length} selected
+              {invalidSelected.length > 0 && <span className="text-red-600"> · fix quantities to continue</span>}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 rounded-lg px-4 text-sm font-medium text-foreground transition-colors hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={addSelected}
+                disabled={!canAdd}
+                className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 disabled:opacity-50"
+              >
+                Add {plural(selectedRows.length, "part", "parts")} to queue
+              </button>
+            </div>
+          </footer>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default SetPartsReview;

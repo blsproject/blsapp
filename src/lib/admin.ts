@@ -233,6 +233,28 @@ export function setUserSuspension(id: string, suspended: boolean) {
   });
 }
 
+
+
+export interface StatsOverrideInput {
+  window: "week" | "month" | "year";
+  labelsExported: number;
+  exports: number;
+  members: number;
+  popularParts: { partId: string; qty: number; exports: number }[];
+}
+
+export function saveExportStats(input: StatsOverrideInput) {
+  return mutate<{ ok: boolean }>("/stats/exports", { method: "PUT", json: input });
+}
+
+export function resetExportStats() {
+  return mutate<{ ok: number; eventsDeleted: number; partLinesDeleted: number }>("/stats/exports", { method: "DELETE" });
+}
+
+export function clearStatsOverride(window: StatsOverrideInput["window"]) {
+  return mutate<{ ok: boolean }>(`/stats/exports/${window}`, { method: "DELETE" });
+}
+
 /** Permanent. `confirmEmail` must equal the account's email exactly; the server rejects anything else. */
 export function deleteUser(id: string, confirmEmail: string) {
   return mutate<{ id: string; deleted: boolean }>(`/users/${encodeURIComponent(id)}`, {
@@ -413,7 +435,7 @@ export interface PartSubmission {
   name: string;
   size: string;
   partNumbers: string[];
-  category: string;
+  category: string | null;
   createdAt: string;
   submitterId: string;
   submittedName: string;
@@ -440,29 +462,29 @@ export interface SubmissionLimits {
 
 export function listSubmissions(state: SubmissionFilter) {
   const params = new URLSearchParams({ state });
-  return request<{ items: PartSubmission[] }>(`/admin/submissions?${params}`);
+  return request<{ items: PartSubmission[] }>(`/submissions?${params}`);
 }
 
 export function getSubmissionLimits() {
-  return request<SubmissionLimits>("/admin/submissions/limits");
+  return request<SubmissionLimits>("/submissions/limits");
 }
 
 export function setSubmissionLimits(limits: SubmissionLimits) {
-  return mutate<SubmissionLimits>("/admin/submissions/limits", { method: "PUT", json: limits });
+  return mutate<SubmissionLimits>("/submissions/limits", { method: "PUT", json: limits });
 }
 
 export function editSubmission(id: string, edit: SubmissionEdit) {
-  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/edit`, { method: "PUT", json: edit });
+  return mutate<PartSubmission>(`/submissions/${encodeURIComponent(id)}/edit`, { method: "PUT", json: edit });
 }
 
 export function approveSubmissionNew(id: string) {
-  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/approve-new`, { method: "POST", json: {} });
+  return mutate<PartSubmission>(`/submissions/${encodeURIComponent(id)}/approve-new`, { method: "POST", json: {} });
 }
 
 export function mergeSubmission(id: string, body: { targetPartId: string; replaceArtwork: boolean }) {
-  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/merge`, { method: "POST", json: body });
+  return mutate<PartSubmission>(`/submissions/${encodeURIComponent(id)}/merge`, { method: "POST", json: body });
 }
 
 export function rejectSubmission(id: string, reason: string) {
-  return mutate<PartSubmission>(`/admin/submissions/${encodeURIComponent(id)}/reject`, { method: "POST", json: { reason } });
+  return mutate<PartSubmission>(`/submissions/${encodeURIComponent(id)}/reject`, { method: "POST", json: { reason } });
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   AlertCircle,
   Check,
@@ -88,87 +88,47 @@ export function AccountAvatar({ account, className }: { account: Account; classN
   );
 }
 
-export function AccountDialog(props: {
-  open: boolean;
-  onClose: () => void;
+/**
+ * Full account view, shown in place of the parts catalog (same pattern as About,
+ * Favorites and Admin). Saved-set opening goes through `onOpenSet`, which updates the
+ * app's own settings and queue; those persist to localStorage through the app's effects.
+ */
+export function AccountPage({ account, settings, queue, onOpenSet, notify, onClose, headingRef }: {
   account: Account;
   settings: Settings;
   queue: QueueItem[];
   onOpenSet: (settings: Settings, queue: QueueItem[]) => void;
   notify: (message: string) => void;
+  onClose: () => void;
+  headingRef?: React.Ref<HTMLHeadingElement>;
 }) {
-  return props.open ? <Dialog {...props} /> : null;
-}
-
-function Dialog({
-  onClose,
-  account,
-  settings,
-  queue,
-  onOpenSet,
-  notify,
-}: Parameters<typeof AccountDialog>[0]) {
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div
-        className="absolute inset-0 bg-zinc-950/45 backdrop-blur-sm animate-in fade-in duration-150"
-        onClick={onClose}
-        aria-hidden
-      />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="account-title"
-        className="relative flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl ring-1 ring-black/10 animate-in fade-in slide-in-from-bottom-2 duration-200 sm:max-h-[88dvh] sm:rounded-2xl sm:zoom-in-95"
-      >
-        <div className="flex items-center gap-3 border-b border-zinc-200/80 px-5 py-3.5">
-          <h2 id="account-title" className="flex-1 text-[16px] font-semibold tracking-tight">
-            {account.member ? "Your Account" : "My Account"}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-100 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-800"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {account.member ? (
-            <MemberView
-              account={account}
-              settings={settings}
-              queue={queue}
-              onOpenSet={onOpenSet}
-              notify={notify}
-              onClose={onClose}
-            />
-          ) : (
-            <AuthForm account={account} />
-          )}
-        </div>
+    <section aria-labelledby="account-heading" className="pb-28">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
+        <h2
+          id="account-heading"
+          ref={headingRef}
+          tabIndex={-1}
+          className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          {account.member ? "Your Account" : "My Account"}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex h-9 items-center justify-center rounded-lg px-3 text-base font-normal text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900"
+        >
+          Back to Parts Catalog
+        </button>
       </div>
-    </div>
+      <div className="mx-auto w-full max-w-xl">
+        {account.member ? (
+          <MemberView account={account} settings={settings} queue={queue} onOpenSet={onOpenSet} notify={notify} onClose={onClose} />
+        ) : (
+          <AuthForm account={account} />
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -242,6 +202,7 @@ function AuthForm({ account }: { account: Account }) {
     ["Your own artwork", "Upload an image or SVG to make custom labels."],
     ["Saved automatically", "Your labels and print preferences follow you to any device."],
     ["Saved Sets", "Keep a set of labels for each bin, drawer or project and reopen it anytime."],
+    ["Favorites", "Create a list of your favorites. Send them all to print at once."],
   ];
 
   return (

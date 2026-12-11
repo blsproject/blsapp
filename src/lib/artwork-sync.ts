@@ -28,6 +28,7 @@ export interface RemoteArt {
   h: number;
   svg: boolean;
   bytes: number;
+  targetPartId?: string | null;
 }
 
 export interface RemoteList {
@@ -44,6 +45,7 @@ export interface UploadBody {
   fileName: string;
   printData: string;
   svgData?: string;
+  targetPartId?: string;
 }
 
 export interface ArtworkApi {
@@ -168,6 +170,7 @@ export function uploadBody(art: CustomArt): UploadBody | null {
     fileName: art.fileName.slice(0, 255),
     printData: art.print,
     ...(svg ? { svgData: svg } : {}),
+    ...(art.targetPartId ? { targetPartId: art.targetPartId } : {}),
   };
 }
 
@@ -260,7 +263,8 @@ export async function runArtworkSync(userId: string, api: ArtworkApi = httpApi):
       let src = print;
       if (item.svg) src = await api.file(id, "svg").catch(() => print);
       if (halted) throw new SyncHalted();
-      addCustomArt({ id, name: item.name, fileName: item.fileName, src, print, w: item.w, h: item.h });
+      addCustomArt({ id, name: item.name, fileName: item.fileName, src, print, w: item.w, h: item.h,
+        ...(item.targetPartId ? { targetPartId: item.targetPartId } : {}) });
       synced.add(id);
       result.changed = true;
     } catch (error) {

@@ -111,6 +111,7 @@ export function EditableText({
   k,
   className,
   fallback,
+  boldPrefix,
   children,
 }: {
   page: string;
@@ -118,6 +119,8 @@ export function EditableText({
   className?: string;
   /** Original string used to seed the editor; defaults render when no override exists. */
   fallback?: string;
+  /** Preserve a bold lead-in even when this text has a plain-text admin override. */
+  boldPrefix?: string;
   /** Built-in markup (rich text). Replaced by the plain-text override once one is saved. */
   children?: ReactNode;
 }) {
@@ -126,7 +129,15 @@ export function EditableText({
   const value = values[k];
   return (
     <>
-      {value !== undefined && value !== "" ? <span className={className}>{value}</span> : children}
+      {value !== undefined && value !== "" ? (
+        boldPrefix && value.startsWith(boldPrefix) ? (
+          <span className={className}>
+            <strong className="font-semibold text-zinc-900">{boldPrefix}</strong>{value.slice(boldPrefix.length)}
+          </span>
+        ) : (
+          <span className={className}>{value}</span>
+        )
+      ) : children}
       {admin && (
         <PencilButton label={`Edit ${k} text`} onClick={() => setOpen(true)} className="ml-1.5 inline-flex h-5 w-5 align-middle" />
       )}

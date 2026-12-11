@@ -16,12 +16,14 @@ export interface PartCardProps {
   onAdd: (id: string) => void;
   onEdit: (id: string) => void;
   onToggleStar: (id: string) => void;
+  /** Shown beneath text-only cards; sends the member's own image for review. */
+  onUploadOwn?: (id: string) => void;
 }
 
 /** A catalog card: artwork, name, number and queue count. Shared by the catalog and Favorites. */
-export function PartCard({ id, name, qty, hasDrawing, member, admin, starred, thumb, onAdd, onEdit, onToggleStar }: PartCardProps) {
+export function PartCard({ id, name, qty, hasDrawing, member, admin, starred, thumb, onAdd, onEdit, onToggleStar, onUploadOwn }: PartCardProps) {
   return (
-    <div className="relative min-w-0">
+    <div className="@container relative min-w-0">
       {admin && (
         <button
           type="button"
@@ -75,6 +77,16 @@ export function PartCard({ id, name, qty, hasDrawing, member, admin, starred, th
           </span>
         </div>
       </button>
+      {!hasDrawing && onUploadOwn && (
+        <button
+          type="button"
+          onClick={() => onUploadOwn(id)}
+          style={{ top: "calc(37cqw + 20px)" }}
+          className="absolute left-1/2 z-10 -translate-x-1/2 whitespace-nowrap bg-transparent p-0 text-[10px] font-normal leading-none text-zinc-500 underline decoration-zinc-300 underline-offset-2 transition hover:text-primary hover:decoration-primary focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          <span className="text-[10px] leading-none">Upload Your Own</span>
+        </button>
+      )}
     </div>
   );
 }

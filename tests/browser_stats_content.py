@@ -60,6 +60,7 @@ class FakeApi:
         self.member = member
         self.stats_status = stats_status
         self.stats_windows = []
+        self.overrides = {}
         self.content = {}            # (page, key) -> {'kind': 'text'|'image', 'value'|'image_key'}
         self.content_reads = []
         self.content_mutations = []
@@ -108,7 +109,31 @@ class FakeApi:
             self.stats_windows.append(window)
             if self.stats_status != 200:
                 return self._send(route, self.stats_status, {'detail': 'unavailable'})
-            return self._send(route, 200, STATS.get(window, STATS['week']))
+            result = dict(STATS.get(window, STATS['week']))
+            if window in self.overrides:
+                result.update(self.overrides[window])
+                result['edited'] = True
+            return self._send(route, 200, result)
+        if path == '/api/admin/stats/exports' and req.method == 'PUT':
+            if not self.member or not self.member.get('admin'):
+                return self._send(route, 403, {'detail': 'Admin access required'})
+            self.overrides[body['window']] = {
+                'labelsExported': body['labelsExported'], 'exports': body['exports'],
+                'members': body['members'], 'popularParts': [
+                    {**next((p for p in STATS[body['window']]['popularParts'] if p['partId'] == part['partId']), {}), **part}
+                    for part in body['popularParts']],
+            }
+            return self._send(route, 200, {'ok': True})
+        if path == '/api/admin/stats/exports' and req.method == 'DELETE':
+            if not self.member or not self.member.get('admin'):
+                return self._send(route, 403, {'detail': 'Admin access required'})
+            self.overrides.clear()
+            return self._send(route, 200, {'ok': 1, 'eventsDeleted': 3, 'partLinesDeleted': 4})
+        if path.startswith('/api/admin/stats/exports/') and req.method == 'DELETE':
+            if not self.member or not self.member.get('admin'):
+                return self._send(route, 403, {'detail': 'Admin access required'})
+            self.overrides.pop(path.rsplit('/', 1)[-1], None)
+            return self._send(route, 200, {'ok': True})
         if path == '/api/account/parts' and req.method == 'GET':
             return self._send(route, 200, {'favorites': [], 'recents': []})
         if path == '/api/account/artwork' and req.method == 'GET':
@@ -252,8 +277,32 @@ def run_admin_scenario(browser, errors):
     expect(banner.get_by_text('Plate 1 x 1')).to_be_visible()
     assert 'month' in api.stats_windows, api.stats_windows
 
-    # The stats region lives in the popup only; the About page no longer hosts it.
+    # Editing is tied to a range; changing range discards the draft before another edit can start.
+    group.get_by_role('radio', name='This Week').click()
+    banner.get_by_role('button', name='Edit numbers').click()
+    banner.get_by_label('Labels Exported (week)').fill('9999')
+    group.get_by_role('radio', name='This Month').click()
+    expect(banner.get_by_role('button', name='Edit numbers')).to_be_visible()
+    expect(banner.get_by_role('button', name='Save numbers')).to_have_count(0)
+    group.get_by_role('radio', name='This Week').click()
+    banner.get_by_role('button', name='Edit numbers').click()
+    banner.get_by_label('Labels Exported (week)').fill('4321')
+    banner.get_by_label('Brick 2 x 4 3001 labels').fill('321')
+    banner.get_by_label('Brick 2 x 4 3001 exports').fill('45')
+    banner.get_by_role('button', name='Save numbers').click()
+    expect(banner.get_by_text('Stats updated.')).to_be_visible()
+    expect(banner.get_by_text('4,321')).to_be_visible()
+    expect(banner.get_by_text('321 labels')).to_be_visible()
+    assert api.overrides['week']['popularParts'][0]['exports'] == 45
+    page.once('dialog', lambda confirm: confirm.accept())
+    banner.get_by_role('button', name='Use live values').click()
+    expect(banner.get_by_text('Live stats restored for this range.')).to_be_visible()
+    page.once('dialog', lambda confirm: confirm.accept())
+    banner.get_by_role('button', name='Reset all stats').click()
+    expect(banner.get_by_text('All tracked stats were reset.')).to_be_visible()
     close_stats(page)
+
+    # The stats region lives in the popup only; the About page no longer hosts it.
     page.locator('header').get_by_role('button', name='About', exact=True).click()
     expect(page.locator('#catalog-area').get_by_role('heading', name='About This Project', exact=True)).to_be_visible()
     assert page.get_by_role('region', name='Export statistics').count() == 0, 'stats banner on About page'
@@ -330,6 +379,8 @@ def run_guest_scenario(browser, errors):
     page.locator('header').get_by_role('button', name='About', exact=True).click()
     expect(page.locator('#catalog-area').get_by_role('heading', name='About This Project', exact=True)).to_be_visible()
     assert 'about' in api.content_reads, api.content_reads
+    assert page.get_by_role('button', name=re.compile('^Edit numbers')).count() == 0
+    assert page.get_by_role('button', name='Reset all stats').count() == 0
     # …but no editing controls anywhere, including the header logo.
     assert page.get_by_role('button', name=re.compile('^Edit ')).count() == 0, 'guest sees pencils'
     expect(page.get_by_text('is a free, independent label generator', exact=False)).to_be_visible()

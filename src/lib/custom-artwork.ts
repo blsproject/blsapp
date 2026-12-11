@@ -1,11 +1,13 @@
-// User-uploaded label artwork. Stored on this device only (localStorage);
-// queue items reference it by a `custom-…` part id.
+// User-uploaded label artwork. Stored in the device library and synced to the member account when enabled;
+// queue items can reference it directly or attach it as a personal override to a catalog part.
 
 export interface CustomArt {
   id: string;
   /** Label text shown as the part type; editable per label like any part. */
   name: string;
   fileName: string;
+  /** Catalog part whose artwork this member has replaced. */
+  targetPartId?: string;
   /** Screen artwork: original SVG data URL, or the print JPEG for rasters. */
   src: string;
   /** Print artwork: JPEG composited on white, used by PDF and P-touch export. */
@@ -28,7 +30,8 @@ const isArt = (a: unknown): a is CustomArt => {
   const v = a as CustomArt;
   return !!v && typeof v.id === "string" && v.id.startsWith(CUSTOM_PREFIX) && typeof v.name === "string" &&
     typeof v.src === "string" && v.src.startsWith("data:image/") && typeof v.print === "string" &&
-    v.print.startsWith("data:image/jpeg;base64,") && v.w > 0 && v.h > 0;
+    v.print.startsWith("data:image/jpeg;base64,") && v.w > 0 && v.h > 0 &&
+    (v.targetPartId === undefined || (typeof v.targetPartId === "string" && v.targetPartId.length <= 80));
 };
 
 let readable = true;
@@ -75,7 +78,8 @@ export function restoreCustomArtwork(artwork: CustomArt[]): Map<string, string> 
   for (const art of artwork) {
     const same = [...library.values(), ...restored].find((existing) =>
       existing.name === art.name && existing.fileName === art.fileName && existing.src === art.src &&
-      existing.print === art.print && existing.w === art.w && existing.h === art.h);
+      existing.print === art.print && existing.w === art.w && existing.h === art.h &&
+      existing.targetPartId === art.targetPartId);
     const id = same?.id ?? `${CUSTOM_PREFIX}${crypto.randomUUID()}`;
     ids.set(art.id, id);
     if (!same) restored.push({ ...art, id });
@@ -94,6 +98,12 @@ export function restoreCustomArtwork(artwork: CustomArt[]): Map<string, string> 
 export const isCustomId = (id: string) => id.startsWith(CUSTOM_PREFIX);
 export const getCustomArt = (id: string) => library.get(id);
 export const listCustomArt = () => [...library.values()];
+
+
+/** Latest member-specific replacement attached to a catalog part, if any. */
+export function getCustomArtForPart(partId: string): CustomArt | undefined {
+  return [...library.values()].reverse().find((art) => art.targetPartId === partId);
+}
 
 /** Add artwork to the device library. Throws when browser storage is full. */
 export function addCustomArt(art: CustomArt): void {

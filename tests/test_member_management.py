@@ -71,6 +71,7 @@ class FakeDB:
         self.audit: list[dict[str, Any]] = []
         self.exports: dict[tuple[str, str], dict[str, Any]] = {}
         self.part_lines: dict[tuple[str, str, str], int] = {}
+        self.stats_overrides: dict[str, dict[str, Any]] = {}
         self.saved: dict[str, set[str]] = {t: set() for t in ("member_state", "member_label_sets", "member_export_events")}
         self.stats_cutoff: str | None = None
         self.stats_limit = 10
@@ -106,6 +107,7 @@ class FakeDB:
                 "audit": self.audit,
                 "exports": self.exports,
                 "part_lines": self.part_lines,
+                "stats_overrides": self.stats_overrides,
                 "new_parts": self.new_parts,
                 "page_content": self.page_content,
                 "saved": self.saved,
@@ -116,6 +118,7 @@ class FakeDB:
         self.users, self.admins, self.suspended = snap["users"], snap["admins"], snap["suspended"]
         self.pending, self.audit, self.exports, self.saved = snap["pending"], snap["audit"], snap["exports"], snap["saved"]
         self.part_lines = snap["part_lines"]
+        self.stats_overrides = snap["stats_overrides"]
         self.new_parts = snap["new_parts"]
         self.page_content = snap["page_content"]
 
@@ -176,10 +179,56 @@ class FakeDB:
         if sql.startswith("INSERT INTO admin_audit"):
             self.audit.append({"actor": p["a"], "action": p["act"], "target": p["t"], "detail": json.loads(p["d"])})
             return _Result()
+        if sql.startswith("SELECT labels_exported FROM stats_overrides"):
+            row = self.stats_overrides.get(p["w"])
+            return _Result([_Row(labels_exported=row["labels_exported"])]) if row else _Result()
+        if sql.startswith("SELECT labels_exported, exports, members, popular_parts FROM stats_overrides"):
+            row = self.stats_overrides.get(p["w"])
+            return _Result([_Row(**row)]) if row else _Result()
+        if sql.startswith("INSERT INTO stats_overrides"):
+            self.stats_overrides[p["w"]] = {
+                "labels_exported": p["l"], "exports": p["e"], "members": p["m"],
+                "popular_parts": json.loads(p["p"]),
+            }
+            return _Result()
+        if sql.startswith("DELETE FROM stats_overrides"):
+            if 'WHERE "window" = :w' in sql:
+                removed = self.stats_overrides.pop(p["w"], None)
+                return _Result(rowcount=1 if removed else 0)
+            count = len(self.stats_overrides)
+            self.stats_overrides.clear()
+            return _Result(rowcount=count)
+        if sql.startswith("DELETE FROM member_export_parts"):
+            if "WHERE user_id = :u" in sql:
+                keys = [key for key in self.part_lines if key[0] == p["u"]]
+                for key in keys:
+                    self.part_lines.pop(key, None)
+                return _Result(rowcount=len(keys))
+            count = len(self.part_lines)
+            self.part_lines.clear()
+            return _Result(rowcount=count)
+        if sql.startswith("DELETE FROM member_export_events"):
+            if "WHERE user_id = :u" in sql:
+                keys = [key for key in self.exports if key[0] == p["u"]]
+                for key in keys:
+                    self.exports.pop(key, None)
+                self.saved["member_export_events"].discard(p["u"])
+                self.part_lines = {key: value for key, value in self.part_lines.items() if key[0] != p["u"]}
+                return _Result(rowcount=len(keys))
+            count = len(self.exports)
+            self.exports.clear()
+            return _Result(rowcount=count)
         if sql.startswith("DELETE FROM member_"):
             table = sql.split()[2]
             if table == "member_state" and self.fail_cleanup:
                 raise SQLAlchemyError("simulated database failure")
+            if table == "member_export_events":
+                keys = [key for key in self.exports if key[0] == p["u"]]
+                for key in keys:
+                    self.exports.pop(key, None)
+                self.part_lines = {key: value for key, value in self.part_lines.items() if key[0] != p["u"]}
+            if table == "member_parts":
+                self.part_lines = {key: value for key, value in self.part_lines.items() if key[0] != p["u"]}
             if table == "member_profiles":
                 self.admins.discard(p["u"])
                 self.suspended.discard(p["u"])

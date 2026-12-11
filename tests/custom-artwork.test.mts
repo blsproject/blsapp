@@ -36,6 +36,18 @@ test('custom artwork resolves, renders as an aspect-fitted image and skips the B
   assert.ok(prims.some((p) => p.t === 'text' && p.text.includes('Logo')));
 });
 
+test('a member override on a catalog part shows the uploaded image on that part and keeps its name', () => {
+  const override: CustomArt = { id: 'custom-override1', name: 'My Photo', fileName: 'photo.png', src: JPEG, print: JPEG, w: 300, h: 100, targetPartId: '3001' };
+  registerCustomArt(override);
+  assert.ok(drawingAvailable('3001') && hasDrawing('3001'));
+
+  const r = resolve({ uid: 'u', partId: '3001', qty: 1 });
+  assert.equal(r.partId, '3001');
+  const images = labelPrims(r, settings, labelLength(r, settings)).filter((p) => p.t === 'image');
+  assert.equal(images.length, 1);
+  assert.equal(images[0].t === 'image' && images[0].pw, 300);
+});
+
 test('PDF export embeds each uploaded image once as a JPEG XObject', async () => {
   const pages = buildPages([{ uid: 'a', partId: art.id, qty: 3 }], settings);
   const pdf = await pagesToPdf(pages).text();

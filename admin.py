@@ -195,6 +195,17 @@ ADMIN_SCHEMA = (
         PRIMARY KEY (page, key)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS stats_overrides (
+        "window"      TEXT PRIMARY KEY CHECK ("window" IN ('week', 'month', 'year')),
+        labels_exported BIGINT NOT NULL CHECK (labels_exported >= 0),
+        exports         BIGINT NOT NULL CHECK (exports >= 0),
+        members         BIGINT NOT NULL CHECK (members >= 0),
+        popular_parts   JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_by      TEXT NOT NULL DEFAULT ''
+    )
+    """,
 )
 
 _schema_lock = threading.Lock()
@@ -1083,6 +1094,21 @@ class DeleteIn(_Strict):
     confirmEmail: str = Field(min_length=1, max_length=254)
 
 
+
+class StatsPopularPartIn(_Strict):
+    partId: str = Field(min_length=1, max_length=64)
+    qty: int = Field(ge=0, le=2_147_483_647)
+    exports: int = Field(ge=0, le=2_147_483_647)
+
+
+class StatsOverrideIn(_Strict):
+    window: Literal["week", "month", "year"]
+    labelsExported: int = Field(ge=0, le=2_147_483_647)
+    exports: int = Field(ge=0, le=2_147_483_647)
+    members: int = Field(ge=0, le=2_147_483_647)
+    popularParts: list[StatsPopularPartIn] = Field(default_factory=list, max_length=10)
+
+
 # -- routers -------------------------------------------------------------------------------
 
 router = APIRouter(
@@ -1467,13 +1493,109 @@ def _export_stats(window: str) -> dict[str, Any]:
             ),
             {},
         ).fetchone()
-    return {
+        override = conn.execute(
+            text('SELECT labels_exported, exports, members, popular_parts FROM stats_overrides WHERE "window" = :w'),
+            {"w": window},
+        ).fetchone()
+    parts = _popular_parts(since_sql)
+    result: dict[str, Any] = {
         "window": window,
         "labelsExported": int(totals.labels),
         "exports": int(totals.exports),
         "members": int(totals.members),
-        "popularParts": _popular_parts(since_sql),
+        "popularParts": parts,
+        "edited": False,
     }
+    if override:
+        result.update({
+            "labelsExported": int(override.labels_exported),
+            "exports": int(override.exports),
+            "members": int(override.members),
+            "edited": True,
+        })
+        popular_overrides = override.popular_parts or {}
+        for part in result["popularParts"]:
+            values = popular_overrides.get(part["partId"])
+            if isinstance(values, dict):
+                part["qty"] = int(values.get("qty", part["qty"]))
+                part["exports"] = int(values.get("exports", part["exports"]))
+
+    return result
+
+
+def _validate_popular_stats(rows: list[StatsPopularPartIn]) -> dict[str, dict[str, int]]:
+    result: dict[str, dict[str, int]] = {}
+    for row in rows:
+        if row.partId in result:
+            raise HTTPException(status_code=422, detail="Popular part ids must be unique")
+        result[row.partId] = {"qty": row.qty, "exports": row.exports}
+    return result
+
+
+@router.put("/stats/exports")
+def update_stats_override(body: StatsOverrideIn, request: Request, member: dict[str, Any] = Depends(require_admin_write)) -> dict[str, Any]:
+    """Set the displayed aggregates and popular-part counts for one range."""
+    popular = _validate_popular_stats(body.popularParts)
+    with _db().begin() as conn:
+        previous = conn.execute(
+            text('SELECT labels_exported, exports, members, popular_parts FROM stats_overrides WHERE "window" = :w FOR UPDATE'),
+            {"w": body.window},
+        ).fetchone()
+        before = None if not previous else {
+            "labelsExported": int(previous.labels_exported),
+            "exports": int(previous.exports),
+            "members": int(previous.members),
+            "popularParts": previous.popular_parts or {},
+        }
+        after = {
+            "labelsExported": body.labelsExported,
+            "exports": body.exports,
+            "members": body.members,
+            "popularParts": popular,
+        }
+        conn.execute(
+            text(
+                'INSERT INTO stats_overrides ("window", labels_exported, exports, members, popular_parts, updated_at, updated_by) '
+                "VALUES (:w, :l, :e, :m, CAST(:p AS JSONB), NOW(), :by) "
+                'ON CONFLICT ("window") DO UPDATE SET labels_exported = :l, exports = :e, members = :m, '
+                "popular_parts = CAST(:p AS JSONB), updated_at = NOW(), updated_by = :by"
+            ),
+            {"w": body.window, "l": body.labelsExported, "e": body.exports, "m": body.members,
+             "p": json.dumps(popular, separators=(",", ":")), "by": member["id"]},
+        )
+        _audit(conn, member["id"], "stats.edit", body.window, {"before": before, "after": after})
+    _invalidate_stats()
+    return {"ok": True}
+
+
+@router.delete("/stats/exports")
+def reset_export_stats(request: Request, member: dict[str, Any] = Depends(require_admin_write)) -> dict[str, int]:
+    """Permanently clear recorded export telemetry and display overrides."""
+    with _db().begin() as conn:
+        parts = conn.execute(text("DELETE FROM member_export_parts"), {}).rowcount or 0
+        events = conn.execute(text("DELETE FROM member_export_events"), {}).rowcount or 0
+        conn.execute(text("DELETE FROM stats_overrides"), {})
+        _audit(conn, member["id"], "stats.reset", "all", {"events": events, "partLines": parts})
+    _invalidate_stats()
+    return {"ok": 1, "eventsDeleted": events, "partLinesDeleted": parts}
+
+
+@router.delete("/stats/exports/{window}")
+def clear_stats_override(
+    window: Literal["week", "month", "year"],
+    request: Request,
+    member: dict[str, Any] = Depends(require_admin_write),
+) -> dict[str, bool]:
+    """Discard one range's manual values and return to recorded telemetry."""
+    with _db().begin() as conn:
+        previous = conn.execute(
+            text('SELECT labels_exported FROM stats_overrides WHERE "window" = :w FOR UPDATE'),
+            {"w": window},
+        ).fetchone()
+        conn.execute(text('DELETE FROM stats_overrides WHERE "window" = :w'), {"w": window})
+        _audit(conn, member["id"], "stats.edit.reset", window, {"hadOverride": bool(previous)})
+    _invalidate_stats()
+    return {"ok": True}
 
 
 @public_router.get("/stats/exports")

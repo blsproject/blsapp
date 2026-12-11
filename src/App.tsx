@@ -59,7 +59,7 @@ import { PrimsSvg } from "@/components/PrimsSvg";
 import { PRINT_PROFILES, OTHER_PROFILE_GROUPS, PrintProfileThumb, isTileProfile } from "@/components/PrintProfileThumb";
 import { ColorField } from "@/components/ColorField";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
-import { AccountAvatar, AccountDialog } from "@/components/AccountDialog";
+import { AccountAvatar, AccountPage } from "@/components/AccountDialog";
 import { AdminPanel } from "@/components/AdminPanel";
 import { useAccountSync } from "@/lib/useAccountSync";
 import { useParts } from "@/lib/useParts";
@@ -79,7 +79,9 @@ import { BackupControls } from "@/components/BackupControls";
 import AboutPage from "@/components/AboutPage";
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
 import { DonateDialog, StatsDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
-import { initials, signOut as endSession, recordLabelExport } from "@/lib/account";
+import { SUBMISSION_IMAGE_MAX_BYTES, SUBMISSION_IMAGE_TYPES, createSubmission, initials, signOut as endSession, recordLabelExport } from "@/lib/account";
+import { loadQueue, loadSettings, QUEUE_KEY, SETTINGS_KEY } from "@/lib/workspace-storage";
+import SetPartsReview from "@/components/SetPartsReview";
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
 const HEADER_BTN =
@@ -87,10 +89,6 @@ const HEADER_BTN =
 const MENU_ITEM =
   "flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-base font-normal text-zinc-700 hover:bg-zinc-50";
 
-const SETTINGS_KEY = "brick-label-studio.settings.v1";
-const QUEUE_KEY = "brick-label-studio.queue.v1";
-const COLOR_DEFAULT_MIGRATED_KEY = "brick-label-studio.color-default.v3";
-const BRAND_LABEL_MIGRATED_KEY = "brick-label-studio.brand-label-on.v1";
 // Dev server only: browser tests that count exact labels set this key so a guest's
 // brandLabel:false is honoured. `import.meta.env.DEV` is false in production builds,
 // so the whole expression (and the key) is compiled out of the published app.
@@ -102,62 +100,19 @@ const DEV_NO_BRAND = import.meta.env.DEV && (() => {
   }
 })();
 
-/** The artwork ink default this build replaces (previous light-grey default). */
-const LEGACY_INK_DEFAULT = "#a0a5a9";
-
-function loadSettings(): Settings {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) {
-      const stored = JSON.parse(raw) as Partial<Settings>;
-      // Artwork ink default moved light grey -> white. Convert only the previous
-      // default, once; a colour the user picked is left alone. Line ink stays black.
-      if (!localStorage.getItem(COLOR_DEFAULT_MIGRATED_KEY)) {
-        let changed = false;
-        for (const key of ["drawingColor", "shadeColor"] as const) {
-          const value = stored[key];
-          if (typeof value === "string" && value.toLowerCase() === LEGACY_INK_DEFAULT) {
-            stored[key] = DEFAULT_SETTINGS[key];
-            changed = true;
-          }
-        }
-        if (changed) localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
-        localStorage.setItem(COLOR_DEFAULT_MIGRATED_KEY, "1");
-      }
-      // The brand label toggle was removed; turn it back on once for anyone who
-      // switched it off while the toggle existed.
-      if (!localStorage.getItem(BRAND_LABEL_MIGRATED_KEY)) {
-        if (stored.brandLabel === false) {
-          stored.brandLabel = true;
-          localStorage.setItem(SETTINGS_KEY, JSON.stringify(stored));
-        }
-        localStorage.setItem(BRAND_LABEL_MIGRATED_KEY, "1");
-      }
-      return { ...DEFAULT_SETTINGS, ...stored };
-    }
-    localStorage.setItem(COLOR_DEFAULT_MIGRATED_KEY, "1");
-    localStorage.setItem(BRAND_LABEL_MIGRATED_KEY, "1");
-  } catch {
-    /* ignore */
-  }
-  return DEFAULT_SETTINGS;
-}
-
-function loadQueue(): QueueItem[] {
-  try {
-    const raw = localStorage.getItem(QUEUE_KEY);
-    if (raw) {
-      const q = JSON.parse(raw) as QueueItem[];
-      if (Array.isArray(q)) return q.filter((i) => i && typeof i.partId === "string");
-    }
-  } catch {
-    /* ignore */
-  }
-  return [];
-}
-
 let uidCounter = 0;
 const newUid = () => `${Date.now().toString(36)}-${(uidCounter++).toString(36)}`;
+
+/** Adds set quantities to matching basic queue items, or appends new ones. Pure: never mutates `current`. */
+const mergeSetItems = (current: QueueItem[], incoming: QueueItem[]): QueueItem[] => {
+  const next = [...current];
+  for (const item of incoming) {
+    const index = next.findIndex((q) => q.partId === item.partId && q.name === undefined && q.number === undefined);
+    if (index >= 0) next[index] = { ...next[index], qty: next[index].qty + item.qty };
+    else next.push(item);
+  }
+  return next;
+};
 
 const norm = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/°/g, "");
 
@@ -306,7 +261,7 @@ function ElementRow({
 function Field({ label, children, aside }: { label: string; children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between text-[12px] font-medium text-zinc-500">
+      <div className="flex items-center justify-between text-[14px] font-medium text-zinc-500">
         <span>{label}</span>
         {aside}
       </div>
@@ -461,11 +416,13 @@ function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r
     const size = settings.output === 'a4' || settings.output === 'letter'
       ? { w: labelLength(res, settings), h: settings.tape }
       : effectiveLabelSize(settings, res);
-    return { len: size.w, height: size.h, prims: status === 'ready' || !settings.showDrawing ? labelPrims(res, localSettings, size.w) : [] };
+    const useArtworkPlaceholder = settings.showDrawing && !drawingAvailable(partId);
+    return { len: size.w, height: size.h, prims: status === 'ready' || !settings.showDrawing || useArtworkPlaceholder ? labelPrims(res, localSettings, size.w, 0, 0, useArtworkPlaceholder) : [] };
   }, [partId, name, number, settings, status]);
-  if (nested && settings.showDrawing && !drawingAvailable(partId)) return <span className="flex h-11 items-center justify-center px-2 text-[11px] text-zinc-500">No Artwork · Text-Only Available</span>;
+  if (settings.showDrawing && !drawingAvailable(partId)) return (
+    <PrimsSvg prims={prims} w={len} h={height} className={cn("block", className)} title={`${r.name} ${r.number}`} />
+  );
   if (nested && settings.showDrawing && status !== 'ready') return <span className="flex h-11 items-center justify-center px-2 text-[11px] text-zinc-500">{status === 'error' ? 'Drawing Unavailable · Open to Retry' : 'Loading Artwork…'}</span>;
-  if (settings.showDrawing && !drawingAvailable(partId)) return <p className="p-4 text-center text-xs text-zinc-500">No matching artwork for {number}. Turn off “Artwork” in Customize Your Labels to export a text-only label.</p>;
 
   if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing Unavailable — Retry' : 'Loading Artwork…'}</button>;
   return (
@@ -502,6 +459,7 @@ export default function App() {
     flashTimer.current = window.setTimeout(() => setFlash(null), 1800);
   };
   const [showAccount, setShowAccount] = useState(false);
+  const accountHeadingRef = useRef<HTMLHeadingElement>(null);
   /** Swap in labels and preferences from the member's account or a saved set. */
   const applySaved = (s: Settings, q: QueueItem[]) => {
     setSettings(s);
@@ -554,16 +512,34 @@ export default function App() {
   const [showStats, setShowStats] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [showSets, setShowSets] = useState(false);
+  const setsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const openSets = () => {
+    setShowMenu(false);
+    setShowAbout(false);
+    setShowFavorites(false);
+    setShowAccount(false);
+    setAdminPart(null);
+    setMobileTab("catalog");
+    setShowSets(true);
+    requestAnimationFrame(() => setsHeadingRef.current?.focus());
+  };
+  const closeSets = () => {
+    setShowSets(false);
+    requestAnimationFrame(() => catalogAreaRef.current?.focus());
+  };
   const [showFavorites, setShowFavorites] = useState(false);
   const [favQuery, setFavQuery] = useState("");
   const [adminPart, setAdminPart] = useState<string | null>(null);
-  const openAdmin = (partId = "") => { setShowAbout(false); setShowFavorites(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
+  const openAdmin = (partId = "") => { setShowAbout(false); setShowSets(false); setShowFavorites(false); setShowAccount(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
   const catalogAreaRef = useRef<HTMLDivElement>(null);
   const aboutHeadingRef = useRef<HTMLHeadingElement>(null);
   const favoritesHeadingRef = useRef<HTMLHeadingElement>(null);
   const openAbout = () => {
     setShowMenu(false);
     setShowFavorites(false);
+    setShowSets(false);
+    setShowAccount(false);
     setMobileTab("catalog");
     setShowAbout(true);
     requestAnimationFrame(() => aboutHeadingRef.current?.focus());
@@ -576,6 +552,8 @@ export default function App() {
     setFavQuery("");
     setShowMenu(false);
     setShowAbout(false);
+    setShowSets(false);
+    setShowAccount(false);
     setAdminPart(null);
     setMobileTab("catalog");
     setShowFavorites(true);
@@ -585,11 +563,25 @@ export default function App() {
     setShowFavorites(false);
     requestAnimationFrame(() => catalogAreaRef.current?.focus());
   };
+  const openAccount = () => {
+    setShowMenu(false);
+    setShowAbout(false);
+    setShowSets(false);
+    setShowFavorites(false);
+    setAdminPart(null);
+    setMobileTab("catalog");
+    setShowAccount(true);
+    requestAnimationFrame(() => accountHeadingRef.current?.focus());
+  };
+  const closeAccount = () => {
+    setShowAccount(false);
+    requestAnimationFrame(() => catalogAreaRef.current?.focus());
+  };
   const closeDonate = useCallback(() => setShowDonate(false), []);
   const closeTextSize = useCallback(() => setShowTextSize(false), []);
   const closeStats = useCallback(() => setShowStats(false), []);
   // Uploaded artwork lives in a module-level library; bump to re-read it.
-  const [, setArtVersion] = useState(0);
+  const [artVersion, setArtVersion] = useState(0);
   const customArt = listCustomArt();
   // Account copy of uploaded artwork: null until the first sync for this member finishes.
   const [artSync, setArtSync] = useState<SyncResult | "error" | null>(null);
@@ -621,6 +613,10 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [memberId, syncArtwork]);
   const uploadRef = useRef<HTMLInputElement>(null);
+  const ownUploadRef = useRef<HTMLInputElement>(null);
+  /** Catalog part the next picked image is for, and one waiting on sign-in. */
+  const ownUploadTarget = useRef<string | null>(null);
+  const ownUploadPending = useRef<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const downloadRef = useRef<HTMLAnchorElement>(null);
   const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
@@ -728,6 +724,64 @@ export default function App() {
     notify(`Removed ${name}`);
   };
 
+  /** Upload-your-own on a text-only card: members only; guests sign in first. */
+  const startOwnUpload = (partId: string) => {
+    if (!account.member) {
+      ownUploadPending.current = partId;
+      openAccount();
+      notify("Sign in to upload your own artwork.");
+      return;
+    }
+    ownUploadTarget.current = partId;
+    ownUploadRef.current?.click();
+  };
+
+  // Browsers only open a file picker from a user gesture, so after sign-in we ask the member to click again.
+  useEffect(() => {
+    if (account.member && ownUploadPending.current) {
+      ownUploadPending.current = null;
+      closeAccount();
+      notify("Signed in. Choose Upload Your Own again to add your image.");
+    }
+  }, [account.member]);
+
+  /** Adds the image to the member's labels at once and sends it to admins for review. */
+  const ownUploadPicked = async (file: File | undefined) => {
+    const partId = ownUploadTarget.current;
+    ownUploadTarget.current = null;
+    if (ownUploadRef.current) ownUploadRef.current.value = "";
+    if (!file || !partId || uploading || !account.member) return;
+    if (!(SUBMISSION_IMAGE_TYPES as readonly string[]).includes(file.type)) {
+      notify("Use a PNG, JPEG or WebP image.");
+      return;
+    }
+    if (file.size > SUBMISSION_IMAGE_MAX_BYTES) {
+      notify("Images must be 5 MB or smaller.");
+      return;
+    }
+    setUploading(true);
+    try {
+      const art = await processArtworkFile(file);
+      // Submit first: if review intake refuses (pending or daily limit), nothing is added to the labels.
+      await createSubmission({
+        name: PART_MAP.get(partId)?.name ?? partId,
+        size: "Unknown",
+        partNumber: partId,
+        alternateNumbers: "",
+        image: file,
+      });
+      addCustomArt({ ...art, targetPartId: partId });
+      setArtVersion((v) => v + 1);
+      addPart(partId);
+      syncArtwork();
+      notify("Added to this part's card and your labels; sent to admins for review.");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Could not send that artwork.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
   /** Start over as a first-time visitor: sign out, clear stored data and reload. */
   const resetEverything = async () => {
     if (!window.confirm("Reset Brick Label Studio to its defaults? This signs you out and clears your labels, settings and uploaded artwork on this device. Labels saved to your account stay in your account.")) return;
@@ -744,6 +798,20 @@ export default function App() {
       return [...q, ...ids.filter((id) => !have.has(id)).map((id) => ({ uid: newUid(), partId: id, qty: 1 }))];
     });
     notify(`Added ${ids.length} parts`);
+  };
+
+  const addSetParts = (items: { partId: string; quantity: number }[]) => {
+    if (!items.length) return;
+    const incoming = items.map(({ partId, quantity }) => ({ uid: newUid(), partId, qty: quantity }));
+    setQueue((current) => mergeSetItems(current, incoming));
+    for (const item of incoming) parts.recordRecent(item.partId);
+    const lastIncoming = incoming[incoming.length - 1];
+    const lastExisting = queue.find((q) => q.partId === lastIncoming.partId && q.name === undefined && q.number === undefined);
+    setPreviewUid(lastExisting?.uid ?? lastIncoming.uid);
+    const labelCount = incoming.reduce((sum, item) => sum + item.qty, 0);
+    closeSets();
+    setMobileTab("labels");
+    notify(`Added ${labelCount.toLocaleString()} labels from set`);
   };
 
   const updateItem = (uid: string, patch: Partial<QueueItem>) =>
@@ -918,17 +986,29 @@ export default function App() {
             </button>
           )}
         </div>
-        <div className="mt-3 flex items-center gap-3">
+        <div className="mt-3 flex flex-wrap items-center gap-2.5">
           <select aria-label="Part Category" value={cat} onChange={(e) => { setCat(e.target.value); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
             {account.member && <option value={STARTER_CATEGORY}>Starter Catalog ({starterParts.length})</option>}
             <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
-          <span role="status" className="text-xs text-zinc-500">{!account.member ? 'Starter Catalog' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter Catalog Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
+          <span role="status" className="min-w-0 flex-1 text-xs text-zinc-500">{!account.member ? 'Starter Catalog' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter Catalog Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (!account.member) { openAccount(); return; }
+              if (catalogStatus !== "ready") { notify("Wait for the full catalog to finish loading, then try again."); return; }
+              openSets();
+            }}
+            aria-label={account.member ? "Add labels from a LEGO set" : "Sign in to add labels from a LEGO set"}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/[0.06] px-3 text-[13px] font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          >
+            <Layers className="h-4 w-4" /> <span className="hidden sm:inline">From a Set</span><span className="sm:hidden">Set</span>
+          </button>
         </div>
         {account.probed && !account.member && account.enabled && (
           <p className="mt-2 text-[12px] leading-snug text-zinc-500">
-            <button type="button" onClick={() => setShowAccount(true)} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, create a list of favorite parts, and more.
+            <button type="button" onClick={openAccount} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, create a list of favorite parts, and more.
           </p>
         )}
         {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); }} />Only Show Parts with Artwork</label></div>}
@@ -1036,10 +1116,11 @@ export default function App() {
               member={!!account.member}
               admin={!!account.member?.admin}
               starred={parts.isFavorite(p.id)}
-              thumb={<PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />}
+              thumb={<PartThumb key={`${p.id}-${catalogVersion}-${artVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />}
               onAdd={addPart}
               onEdit={openAdmin}
               onToggleStar={parts.toggleStar}
+              onUploadOwn={startOwnUpload}
             />
           )}
         />
@@ -1468,7 +1549,7 @@ export default function App() {
                     value={qrColor}
                     onChange={(hex) => setInk("qrColor", hex)}
                     defaultValue={BORDER_DEFAULT}
-                    note="Modules keep a white background. Light colours are hidden here because scanners need dark modules; stick to dark inks for reliable scans."
+                    note="Modules keep a white background. Light colors are hidden here because scanners need dark modules; stick to dark inks for reliable scans."
                   />
                 )}
                 <p className="text-[11px] leading-relaxed text-zinc-500">
@@ -1561,7 +1642,7 @@ export default function App() {
                   className="min-w-0 flex-1 overflow-hidden rounded-md border border-zinc-200 shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
                   aria-label={`Preview ${r.name} ${r.partId}`}
                 >
-                  <LabelSvg key={`${r.partId}-${catalogVersion}`} r={r} settings={displaySettings} className="h-11 w-full" nested />
+                  <LabelSvg key={`${r.partId}-${catalogVersion}-${artVersion}`} r={r} settings={displaySettings} className="h-11 w-full" nested />
                 </button>
                 <div className="flex shrink-0 items-center rounded-lg bg-zinc-100">
                   <button
@@ -1651,7 +1732,7 @@ export default function App() {
       <div className="relative overflow-hidden rounded-2xl bg-primary px-4 py-4 lg:px-2.5 lg:py-5">
         <div className="relative mx-auto flex justify-center">
           <div className="w-full max-w-[260px] overflow-hidden rounded-[3px] bg-white shadow-[0_10px_30px_rgba(0,0,0,0.45)] ring-1 ring-white/20 sm:max-w-[340px] lg:max-w-full">
-            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[30dvh] w-full" />
+            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-${artVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[30dvh] w-full" />
           </div>
         </div>
         <p className="relative mt-3 text-center text-[11.5px] text-white/60 lg:mt-3">
@@ -1666,7 +1747,7 @@ export default function App() {
       <div className="relative overflow-hidden rounded-xl">
         <div className="relative flex justify-center">
           <div className="w-full overflow-hidden rounded-[3px] bg-white shadow-[0_6px_18px_rgba(0,0,0,0.45)] ring-1 ring-white/20">
-            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-m`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[24dvh] w-full" />
+            <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-${artVersion}-m`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[24dvh] w-full" />
           </div>
         </div>
       </div>
@@ -1821,7 +1902,7 @@ export default function App() {
                 (account.member ? (
                   <button
                     type="button"
-                    onClick={() => setShowAccount(true)}
+                    onClick={openAccount}
                     aria-label={`Account ${initials(account.member)}: ${account.member.email}`}
                     title={account.member.email}
                     className="rounded-full ring-offset-2 transition hover:ring-2 hover:ring-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -1831,7 +1912,7 @@ export default function App() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setShowAccount(true)}
+                    onClick={openAccount}
                     aria-label="Sign In"
                     className={HEADER_BTN}
                   >
@@ -1863,7 +1944,27 @@ export default function App() {
         )}
 
         <div className="flex">
-          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showFavorites ? "Favorites" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
+          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showSets ? "From a Set" : showFavorites ? "Favorites" : showAccount ? "Account" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
+            {showSets && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
+                  <h2 ref={setsHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">From a Set</h2>
+                  <button type="button" onClick={closeSets} className={HEADER_BTN}>Back to Parts Catalog</button>
+                </div>
+                {account.member ? (
+                  catalogStatus === "ready" ? (
+                    <SetPartsReview onClose={closeSets} onAddItems={addSetParts} partsById={PART_MAP} style={displaySettings.style} drawingColor={artworkColor} />
+                  ) : (
+                    <p role="status" className="py-10 text-sm text-zinc-600">Loading the full catalog…</p>
+                  )
+                ) : (
+                  <div className="py-10">
+                    <p className="text-sm text-zinc-600">Sign in to load a LEGO set's parts list.</p>
+                    <button type="button" onClick={openAccount} className={cn(HEADER_BTN, "mt-4")}>Sign in</button>
+                  </div>
+                )}
+              </>
+            )}
             {showAbout && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
@@ -1930,18 +2031,30 @@ export default function App() {
                         member={!!account.member}
                         admin={!!account.member?.admin}
                         starred={parts.isFavorite(p.id)}
-                        thumb={<PartThumb key={`${p.id}-${catalogVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />}
+                        thumb={<PartThumb key={`${p.id}-${catalogVersion}-${artVersion}`} id={p.id} style={displaySettings.style} color={artworkColor} />}
                         onAdd={addPart}
                         onEdit={openAdmin}
                         onToggleStar={parts.toggleStar}
+                        onUploadOwn={startOwnUpload}
                       />
                     ))}
                   </div>
                 )}
               </section>
             )}
+            {showAccount && (
+              <AccountPage
+                account={account}
+                settings={settings}
+                queue={queue}
+                onOpenSet={applySaved}
+                notify={notify}
+                onClose={closeAccount}
+                headingRef={accountHeadingRef}
+              />
+            )}
             {adminPart !== null && account.member?.admin && <AdminPanel initialPartId={adminPart || undefined} onClose={() => pageReload()} />}
-            <div hidden={showAbout || showFavorites || adminPart !== null}>{catalog}</div>
+            <div hidden={showAbout || showSets || showFavorites || showAccount || adminPart !== null}>{catalog}</div>
           </div>
           <div className={cn("w-full px-4 sm:px-6 lg:w-auto lg:px-0", mobileTab !== "labels" && "hidden lg:block")}>
             {sidePanel}
@@ -1999,15 +2112,16 @@ export default function App() {
       <ThanksDialog open={showThanks} onClose={closeThanks} />
       <DonateDialog open={showDonate} onClose={closeDonate} />
       <TextSizeDialog open={showTextSize} onClose={closeTextSize} value={accessScale} onChange={setAccessScale} ink={uiInk} onInkChange={setUiInk} />
-      <StatsDialog open={showStats} onClose={closeStats} />
-      <AccountDialog
-        open={showAccount}
-        onClose={() => setShowAccount(false)}
-        account={account}
-        settings={settings}
-        queue={queue}
-        onOpenSet={applySaved}
-        notify={notify}
+      <StatsDialog open={showStats} onClose={closeStats} admin={!!account.member?.admin} />
+      <input
+        ref={ownUploadRef}
+        type="file"
+        accept={SUBMISSION_IMAGE_TYPES.join(",")}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => ownUploadPicked(e.target.files?.[0])}
+        data-testid="own-artwork-upload-input"
       />
     </>
   );

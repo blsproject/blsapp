@@ -156,11 +156,18 @@ def test_create_requires_same_origin(state, client):
 def test_create_stores_measured_jpeg_and_svg(state, client):
     res = client.post("/api/account/artwork", json=_body(svgData=_url(SVG, "image/svg+xml")), headers=LOCAL)
     assert res.status_code == 201, res.text
-    user, art_id, name, file_name, size, print_bytes, svg_bytes, caps = state["repo"].created[0]
+    user, art_id, name, file_name, size, print_bytes, svg_bytes, caps, target = state["repo"].created[0]
     assert caps == m.DEFAULT_LIMITS
     assert (user, art_id, name, file_name, size) == ("member-1", "custom-abc123", "My art", "art.png", (40, 30))
     assert print_bytes[:2] == b"\xff\xd8" and svg_bytes == SVG
+    assert target is None
     assert res.json()["created"] is True
+
+
+def test_create_stores_target_part_association(state, client):
+    res = client.post("/api/account/artwork", json=_body(targetPartId="3001"), headers=LOCAL)
+    assert res.status_code == 201, res.text
+    assert state["repo"].created[0][8] == "3001"
 
 
 def test_create_while_off_is_refused(state, client):

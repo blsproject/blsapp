@@ -2945,7 +2945,7 @@ function SubmissionDetail({
   const [name, setName] = useState(item.name);
   const [size, setSize] = useState(item.size);
   const [partNumbersText, setPartNumbersText] = useState(item.partNumbers.join(", "));
-  const [category, setCategory] = useState(item.category);
+  const [category, setCategory] = useState(item.category ?? "");
   const [target, setTarget] = useState(item.collisionMatches[0] ?? "");
   const [replaceArtwork, setReplaceArtwork] = useState(false);
   const [confirmMerge, setConfirmMerge] = useState(false);
@@ -2962,7 +2962,7 @@ function SubmissionDetail({
     edit.name !== item.name ||
     edit.size !== item.size ||
     !sameList(edit.partNumbers, item.partNumbers) ||
-    edit.category !== item.category;
+    edit.category !== (item.category ?? "");
   const valid = edit.name.length > 0 && edit.category.length > 0;
   const targetId = target.trim();
   const reasonText = reason.trim();
@@ -3008,8 +3008,8 @@ function SubmissionDetail({
 
   return (
     <Card labelledBy={`${uid}-title`}>
-      <div className="flex flex-col gap-5 p-4 md:flex-row">
-        <figure className="w-full shrink-0 md:w-56">
+      <div className="flex flex-col gap-5 p-4 xl:flex-row">
+        <figure className="w-full shrink-0 xl:w-56">
           <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-zinc-100 ring-1 ring-zinc-200/70">
             {item.imageUrl ? (
               <img
@@ -3045,13 +3045,13 @@ function SubmissionDetail({
 
           {editable ? (
             <form aria-label="Edit submission" onSubmit={saveEdits} noValidate className="mt-4 grid gap-3 sm:grid-cols-2">
-              <div>
+              <div className="min-w-0 sm:col-span-2 xl:col-span-1">
                 <label htmlFor={`${uid}-name`} className="mb-1 block text-[12px] font-medium text-zinc-600">
                   Name
                 </label>
                 <input id={`${uid}-name`} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} className={fieldClass} />
               </div>
-              <div>
+              <div className="min-w-0 sm:col-span-2 xl:col-span-1">
                 <label htmlFor={`${uid}-size`} className="mb-1 block text-[12px] font-medium text-zinc-600">
                   Size
                 </label>
