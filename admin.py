@@ -48,8 +48,8 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 import features
-import member_artwork
 import ldraw_updates
+import member_artwork
 from accounts import (
     _env,
     accounts_configured,
@@ -2618,7 +2618,7 @@ def _ldraw_run(run_id: str, trigger: str) -> None:
                 config = archive.read("ldraw/LDConfig.ldr").decode("utf-8", "replace")
             finally:
                 archive.close()
-            match = re.search(r"^0\s+!LDRAW_ORG\s+Configuration\s+UPDATE\s+(\S+)", config, re.M)
+            match = re.search(r"^0\s+!LDRAW_ORG\s+Configuration\s+UPDATE\s+(\S+)", config, re.MULTILINE)
             version = match.group(1) if match else "unknown"
             known = set(_ldraw_known_ids() if _ldraw_known_ids else ())
             candidates = ldraw_updates.find_candidates(archive_path, known)
@@ -2631,11 +2631,11 @@ def _ldraw_run(run_id: str, trigger: str) -> None:
                     conn.execute(text("INSERT INTO ldraw_update_candidates (run_id,part_id,name) VALUES (:r,:p,:n)"), {"r": run_id, "p": item["partId"], "n": item["name"]})
                 conn.execute(text("UPDATE ldraw_update_runs SET status='complete', finished_at=NOW(), version=:v, candidate_count=:count, staging_key=:key, etag=:etag, last_modified=:modified WHERE id=:id"), {"v": version, "count": len(candidates), "key": staging_key, "etag": headers.get("etag", ""), "modified": headers.get("last_modified", ""), "id": run_id})
                 conn.execute(text("UPDATE ldraw_update_settings SET last_success=NOW(), etag=:etag, last_modified=:modified WHERE id=1"), {"etag": headers.get("etag", ""), "modified": headers.get("last_modified", "")})
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - background worker must record any failure on the run row
         if staging_key:
             try:
                 _storage.delete(staging_key)
-            except Exception:
+            except Exception:  # noqa: BLE001 - cleanup is best-effort; the run is already marked failed
                 _log.warning("Could not remove failed LDraw scan staging object %s", staging_key)
         with _db().begin() as conn:
             conn.execute(text("UPDATE ldraw_update_runs SET status='failed', finished_at=NOW(), error=:e WHERE id=:id"), {"e": str(error)[:500], "id": run_id})
@@ -2663,7 +2663,7 @@ def _ldraw_scheduler() -> None:
                 row = conn.execute(text("SELECT enabled,next_due FROM ldraw_update_settings WHERE id=1")).mappings().first()
             if row and row["enabled"] and _ldraw_due(row["next_due"]):
                 _queue_ldraw_scan("scheduled")
-        except Exception:
+        except Exception:  # noqa: BLE001 - scheduler thread must survive any failure and keep looping
             _log.exception("LDraw update due check failed")
         time.sleep(900)
 
@@ -2706,7 +2706,7 @@ def restore_ldraw_archive() -> None:
                 archive.close()
                 _ldraw_activate(local_path, ids)
                 _ldraw_loaded_version = active["version"]
-    except Exception:
+    except Exception:  # noqa: BLE001 - startup restore is best-effort; the shipped library remains in use
         _log.exception("Could not restore active LDraw archive; retaining shipped library")
     _start_ldraw_scheduler()
 
@@ -2813,14 +2813,14 @@ def _perform_ldraw_update_pull(body: LDrawPullIn, actor: dict[str, Any]) -> dict
         _ldraw_loaded_version = version
         try:
             _storage.delete(run["staging_key"])
-        except Exception:
+        except Exception:  # noqa: BLE001 - staging cleanup is best-effort; the activation already succeeded
             _log.warning("Could not remove LDraw scan staging object %s", run["staging_key"])
         return {"version": version, "partIds": sorted(requested), "count": len(requested)}
     except Exception:
         if uploaded and not committed:
             try:
                 _storage.delete(object_key)
-            except Exception:
+            except Exception:  # noqa: BLE001 - cleanup is best-effort; the orphan is logged for manual removal
                 _log.warning("Could not clean failed LDraw archive object %s", object_key)
         if not committed:
             local_path.unlink(missing_ok=True)
