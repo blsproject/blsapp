@@ -43,7 +43,10 @@ def main():
             sign_in(page, email=email, password=password)
         else:
             sign_in(page, create=True)
-        page.keyboard.press('Escape')
+        # The account is a full view in place of the catalog; close it to reach the catalog.
+        account = page.get_by_role('region', name='Account', exact=True)
+        account.get_by_role('button', name='Back to Parts Catalog', exact=True).click()
+        expect(account).to_have_count(0)
         select_profile(page, 'a4')
         expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_visible(timeout=60000)
         expect(page.get_by_role('checkbox', name='Only Show Parts with Artwork')).to_be_checked()
@@ -56,7 +59,7 @@ def main():
         expect(page.get_by_text('178 parts in Starter Catalog')).to_be_visible()
         # Continuous grid: only a window of rows is mounted, never the whole list.
         expect(page.get_by_role('navigation', name='Catalog pages')).to_have_count(0)
-        expect(page.get_by_role('button', name='Add First 20')).to_be_visible()
+        expect(page.get_by_role('button', name=re.compile(r'^Add First'))).to_have_count(0)
         mounted = page.locator(CARD_SEL).count()
         assert 1 <= mounted <= 120, f'Starter grid mounted {mounted} cards'
         # A search outside the starter parts offers a one-click widen to every category.
@@ -75,9 +78,11 @@ def main():
         assert 1 <= mounted <= 120, f'Full grid mounted {mounted} cards after scroll'
         # A part deep in the list is reachable and queues like any other.
         deep = page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first
+        deep.wait_for()
         deep_label = deep.get_attribute('aria-label') or ''
         deep_base = re.split(r' \(| to labels', deep_label)[0]  # "Add <name> <id>"
-        deep.click()
+        # Click by the exact name read above: the grid is virtualized, so a lazy locator can resolve to another card.
+        page.get_by_role('button', name=deep_label, exact=True).click()
         expect(page.get_by_role('button', name=re.compile('^' + re.escape(deep_base) + r' 1 queued'))).to_be_visible(timeout=15000)
         page.evaluate('window.scrollTo(0, 0)')
         search = page.get_by_role('textbox', name='Search parts')

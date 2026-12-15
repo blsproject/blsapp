@@ -1082,13 +1082,13 @@ export default function App() {
           <span className="font-semibold text-zinc-800">{filtered.length}</span> part{filtered.length === 1 ? "" : "s"}
           {cat !== "All" && <> in {cat === STARTER_CATEGORY ? "Starter Catalog" : cat}</>}
         </p>
-        {filtered.length > 0 && (
+        {filtered.length > 0 && filtered.length <= ADD_BATCH && (
           <button
             type="button"
             onClick={() => addMany(addBatch.map((p) => p.id))}
             className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium text-primary transition hover:bg-primary/10"
           >
-            <Layers className="h-3.5 w-3.5" /> {filtered.length > ADD_BATCH ? `Add First ${ADD_BATCH}` : `Add All (${filtered.length})`}
+            <Layers className="h-3.5 w-3.5" /> Add All ({filtered.length})
           </button>
         )}
       </div>
