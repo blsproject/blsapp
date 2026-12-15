@@ -10,6 +10,8 @@ import {
   swatchColor,
   type SetPartsResponse,
 } from "@/lib/set-inventory";
+import { parseRebrickableInventoryCsv } from "@/lib/inventory-csv";
+import { importSetFile, SET_FILE_ACCEPT } from "@/lib/set-file-import";
 
 export interface SetPartsReviewCatalogPart {
   id: string;
@@ -50,7 +52,9 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
   const [inputError, setInputError] = useState<string | null>(null);
   const [state, setState] = useState<LoadState>({ status: "idle" });
   const [selection, setSelection] = useState<Record<string, Selection>>({});
+  const [importNote, setImportNote] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Cancel any in-flight request when the dialog unmounts.
@@ -101,6 +105,7 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
       return;
     }
     setInputError(null);
+    setImportNote(null);
     setInput(setNum);
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -128,7 +133,70 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
     abortRef.current?.abort();
     setSelection({});
     setInputError(null);
+    setImportNote(null);
     setState({ status: "idle" });
+  };
+
+  const applyLoaded = (data: SetPartsResponse, note: string | null) => {
+    const initial: Record<string, Selection> = {};
+    for (const part of data.parts) {
+      if (partsById.has(part.partId)) initial[part.partId] = { checked: true, qty: "1" };
+    }
+    setSelection(initial);
+    setImportNote(note);
+    setState({ status: "ready", data });
+  };
+
+  const importFile = async (file: File) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setInputError(null);
+    setImportNote(null);
+
+    if (/\.csv$/i.test(file.name)) {
+      const parsed = parseRebrickableInventoryCsv(await file.text());
+      if (parsed) {
+        const notes = [`${parsed.parts.length.toLocaleString()} unique parts from ${parsed.rowCount.toLocaleString()} rows`];
+        if (parsed.spareRowsSkipped > 0) notes.push(`${parsed.spareRowsSkipped.toLocaleString()} spare rows skipped`);
+        if (parsed.invalidRows.length > 0) notes.push(`${parsed.invalidRows.length.toLocaleString()} unreadable rows skipped`);
+        applyLoaded(
+          {
+            source: "File import",
+            set: {
+              setNum: "File import",
+              name: file.name,
+              year: null,
+              numParts: parsed.parts.reduce((sum, part) => sum + part.quantity, 0),
+              imageUrl: null,
+            },
+            parts: parsed.parts,
+          },
+          notes.join(" · "),
+        );
+        return;
+      }
+    }
+
+    setState({ status: "loading", setNum: file.name });
+    try {
+      const data = await importSetFile(file, controller.signal);
+      if (controller.signal.aborted) return;
+      const { report } = data;
+      const notes = [`${data.parts.length.toLocaleString()} unique parts from ${report.rowCount.toLocaleString()} rows`];
+      if (report.spareRowsSkipped > 0) notes.push(`${report.spareRowsSkipped.toLocaleString()} spare rows skipped`);
+      if (report.nonPartRowsSkipped > 0) notes.push(`${report.nonPartRowsSkipped.toLocaleString()} non-part rows skipped`);
+      if (report.invalidRows > 0) notes.push(`${report.invalidRows.toLocaleString()} unreadable rows skipped`);
+      if (report.unmatchedCount > 0) {
+        const sample = report.unmatchedIds.slice(0, 3).join(", ");
+        notes.push(`${report.unmatchedCount.toLocaleString()} IDs not found in Rebrickable${sample ? ` (e.g. ${sample})` : ""}`);
+      }
+      applyLoaded(data, `${report.format} · ${notes.join(" · ")}`);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const message = err instanceof Error ? err.message : "Something went wrong. Try again.";
+      setState({ status: "error", message });
+    }
   };
 
   const updateRow = (partId: string, patch: Partial<Selection>) => {
@@ -168,14 +236,16 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
       <div className="flex flex-col overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-black/5">
         <div className="flex-1 px-6 py-5">
           {!isReady && (
+            <>
+              <p className="mb-4 text-sm leading-relaxed text-zinc-600">
+                Enter a LEGO set number to view its full inventory and add the pieces you need straight to your label queue.
+              </p>
             <form onSubmit={submit} noValidate className="space-y-2">
-              <label htmlFor="set-number-input" className="block text-sm font-medium text-foreground">
-                Set number
-              </label>
               <div className="flex gap-2">
                 <input
                   ref={inputRef}
                   id="set-number-input"
+                  aria-label="Set number"
                   type="text"
                   inputMode="text"
                   autoComplete="off"
@@ -221,6 +291,35 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
                 </p>
               )}
             </form>
+            </>
+          )}
+
+          {!isReady && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-4">
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Or import a file: Rebrickable inventory CSV, BrickLink XML, BrickStore BSX, or LEGO Pick-a-Brick CSV.
+              </p>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={SET_FILE_ACCEPT}
+                aria-label="Import set or list file"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void importFile(file);
+                }}
+              />
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg border border-black/10 bg-white px-4 text-sm font-medium text-foreground transition-colors hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] disabled:opacity-50"
+              >
+                Import File
+              </button>
+            </div>
           )}
 
           {isReady && loadedSet && (
@@ -257,6 +356,7 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Spare parts are excluded. Labels are not color-specific, so colors below are for review only.
               </p>
+              {importNote && <p className="text-xs text-muted-foreground tabular-nums">{importNote}</p>}
 
               {unmatchedRows.length > 0 && (
                 <section
@@ -408,18 +508,20 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
                 </ul>
               </section>
 
-              <p className="pt-1 text-xs text-muted-foreground">
-                Set and part data from{" "}
-                <a
-                  href="https://rebrickable.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-[var(--primary)] underline-offset-2 hover:underline"
-                >
-                  Rebrickable
-                </a>
-                .
-              </p>
+              {state.status === "ready" && state.data.source === "Rebrickable" && (
+                <p className="pt-1 text-xs text-muted-foreground">
+                  Set and part data from{" "}
+                  <a
+                    href="https://rebrickable.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-[var(--primary)] underline-offset-2 hover:underline"
+                  >
+                    Rebrickable
+                  </a>
+                  .
+                </p>
+              )}
             </div>
           )}
         </div>

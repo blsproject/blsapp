@@ -14,3 +14,5 @@ fetch_data data/complete.zip https://library.ldraw.org/library/updates/complete.
 fetch_data data/rebrickable-parts.csv.gz https://cdn.rebrickable.com/media/downloads/parts.csv.gz
 fetch_data data/rebrickable-categories.csv.gz https://cdn.rebrickable.com/media/downloads/part_categories.csv.gz
 fetch_data data/rebrickable-relationships.csv.gz https://cdn.rebrickable.com/media/downloads/part_relationships.csv.gz
+fetch_data data/rebrickable-elements.csv.gz https://cdn.rebrickable.com/media/downloads/elements.csv.gz
+fetch_data data/rebrickable-part-mappings.csv.gz https://cdn.rebrickable.com/media/downloads/part_mappings.csv.gz

@@ -27,7 +27,7 @@ export interface SetPart {
 }
 
 export interface SetPartsResponse {
-  source: "Rebrickable";
+  source: "Rebrickable" | "File import";
   set: SetInfo;
   parts: SetPart[];
 }

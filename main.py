@@ -62,6 +62,7 @@ import admin as admin_console
 import member_artwork
 import part_submissions
 import rebrickable_sets
+import set_import
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("LEGO_DATA_DIR", BASE_DIR / "data"))
@@ -1464,6 +1465,7 @@ app.include_router(admin_console.public_router)
 app.include_router(member_artwork.router)
 app.include_router(part_submissions.router)
 app.include_router(rebrickable_sets.router)
+app.include_router(set_import.router)
 
 
 @app.on_event("startup")
