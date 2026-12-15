@@ -1855,17 +1855,13 @@ export default function App() {
                 <Info className="h-4 w-4" />
                 <span className="hidden lg:inline">About</span>
               </button>
-              <button type="button" onClick={() => setShowStats(true)} aria-haspopup="dialog" aria-label="Stats" title="Labels Exported" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
-                <BarChart3 className="h-4 w-4" />
-                <span className="hidden lg:inline">Stats</span>
-              </button>
               {account.member && (
                 <button type="button" onClick={openFavorites} aria-label="Favorites" aria-current={showFavorites ? "page" : undefined} title="Favorites" className={cn(HEADER_BTN, "hidden md:inline-flex", showFavorites && "ring-primary")}>
                   <Star className={cn("h-[18px] w-[18px]", showFavorites && "fill-current text-amber-500")} aria-hidden />
                 </button>
               )}
-              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
-                <SettingsIcon className="h-[18px] w-[18px]" />
+              <button type="button" onClick={() => setShowStats(true)} aria-haspopup="dialog" aria-label="Stats" title="Labels Exported" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <BarChart3 className="h-4 w-4" />
               </button>
               <div className="relative md:hidden">
                 <button type="button" onClick={() => setShowMenu((v) => !v)} aria-haspopup="menu" aria-expanded={showMenu} aria-label="Menu" className={HEADER_BTN}>
@@ -1877,8 +1873,8 @@ export default function App() {
                     <div role="menu" aria-label="Menu" className="fixed right-4 top-[76px] z-50 w-52 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-black/10">
                       <a role="menuitem" href={HOME_URL} className={MENU_ITEM}><House className="h-4 w-4" /> Home</a>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAbout(); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
-                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowStats(true); }} className={MENU_ITEM}><BarChart3 className="h-4 w-4" /> Stats</button>
                       {account.member && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openFavorites(); }} className={MENU_ITEM}><Star className="h-4 w-4" /> Favorites</button>}
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowStats(true); }} className={MENU_ITEM}><BarChart3 className="h-4 w-4" /> Stats</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Settings</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowDonate(true); }} className={cn(MENU_ITEM, "text-primary")}><HandCoins className="h-4 w-4" /> Donate</button>
                       {account.member?.admin && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAdmin(); }} className={MENU_ITEM}><Shield className="h-4 w-4" /> Admin</button>}
@@ -1897,7 +1893,9 @@ export default function App() {
                 <HandCoins className="h-4 w-4" />
                 <span className="hidden sm:inline">Donate</span>
               </button>
-              {account.member?.admin && <button type="button" onClick={() => openAdmin()} className={cn(HEADER_BTN, "hidden md:inline-flex")}>Admin</button>}
+              <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <SettingsIcon className="h-[18px] w-[18px]" />
+              </button>
               {account.enabled &&
                 (account.member ? (
                   <button
@@ -1920,6 +1918,11 @@ export default function App() {
                     <span className="hidden sm:inline">Sign In</span>
                   </button>
                 ))}
+              {account.member?.admin && (
+                <button type="button" onClick={() => openAdmin()} aria-label="Admin" title="Admin" className={cn(HEADER_BTN, "hidden md:inline-flex text-red-600 hover:text-red-700")}>
+                  <Shield className="h-4 w-4" aria-hidden />
+                </button>
+              )}
             </div>
           </div>
         </header>
