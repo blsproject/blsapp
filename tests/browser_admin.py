@@ -560,6 +560,100 @@ def run_admin_flow(browser, errors):
     context.close()
 
 
+class FakeLdraw(FakeApi):
+    """Adds the /ldraw-updates routes to FakeApi. Other admin routes fall through to FakeApi."""
+
+    def __init__(self, member):
+        super().__init__(member)
+        self.ldraw_mutations = []
+        self.ldraw_settings = {'enabled': False, 'cadence': 'weekly', 'nextDue': None, 'lastSuccess': None}
+        self.ldraw_run = None
+        self.ldraw_status_reads = 0
+        self.ldraw_pulled = 0
+
+    def _admin(self, route, method, path, query, body):
+        if not path.startswith('/ldraw-updates'):
+            return super()._admin(route, method, path, query, body)
+        if method == 'GET' and path == '/ldraw-updates/status':
+            # The first read after a scan reports it in flight; the next one reports it complete.
+            if self.ldraw_run and self.ldraw_run['status'] == 'running':
+                self.ldraw_status_reads += 1
+                if self.ldraw_status_reads >= 2:
+                    self.ldraw_run.update(status='complete', finishedAt=NOW, candidateCount=2, version='2026.12.01')
+            return self._send(route, 200, {
+                'settings': self.ldraw_settings,
+                'lastRun': self.ldraw_run,
+                'archiveVersion': self.ldraw_run['version'] if self.ldraw_run and self.ldraw_run['status'] == 'complete' else None,
+                'pulledCount': self.ldraw_pulled,
+            })
+        if method == 'GET' and path == '/ldraw-updates/candidates':
+            if not self.ldraw_run or self.ldraw_run['status'] != 'complete':
+                return self._send(route, 409, {'detail': 'Run is not complete'})
+            return self._send(route, 200, {'candidates': [
+                {'partId': '3001', 'name': 'Brick 2 x 4'},
+                {'partId': '3003', 'name': 'Brick 2 x 2'},
+            ]})
+        if method == 'POST' and path == '/ldraw-updates/scan':
+            self.ldraw_mutations.append(('scan', None, None))
+            self.ldraw_status_reads = 0
+            self.ldraw_run = {'id': 'run-1', 'status': 'running', 'trigger': 'manual', 'startedAt': NOW,
+                              'finishedAt': None, 'candidateCount': 0, 'error': None, 'version': None}
+            return self._send(route, 202, {'runId': 'run-1'})
+        if method == 'PUT' and path == '/ldraw-updates/settings':
+            if body is None or set(body) != {'enabled', 'cadence'}:
+                return self._send(route, 422, {'detail': 'invalid body'})
+            self.ldraw_mutations.append(('settings', None, body))
+            self.ldraw_settings.update(enabled=body['enabled'], cadence=body['cadence'])
+            return self._send(route, 200, dict(self.ldraw_settings))
+        if method == 'POST' and path == '/ldraw-updates/pull':
+            if body is None or body.get('runId') != 'run-1' or not body.get('partIds'):
+                return self._send(route, 422, {'detail': 'invalid body'})
+            self.ldraw_mutations.append(('pull', body['runId'], body['partIds']))
+            self.ldraw_pulled += len(body['partIds'])
+            return self._send(route, 200, {'pulled': len(body['partIds'])})
+        self.unexpected.append(f'{method} /api/admin{path}')
+        return self._send(route, 404, {'detail': 'not mocked'})
+
+
+def run_ldraw_flow(browser, errors):
+    api = FakeLdraw(admin_member())
+    context, page = new_page(browser, api, errors)
+    page.goto(BASE)
+    page.get_by_role('button', name='Admin', exact=True).click()
+    page.get_by_role('tab', name='LDraw', exact=True).click()
+    expect(page.get_by_text('No LDraw check has run yet.', exact=True)).to_be_visible()
+
+    # Manual scan: the button shows progress while in flight, then candidates appear.
+    page.get_by_role('button', name='Scan now', exact=True).click()
+    expect(page.get_by_role('checkbox', name='Select all (2)', exact=True)).to_be_visible(timeout=30000)
+    # Candidates are a plain <ul> labelled by the card heading.
+    candidates = page.locator('ul[aria-labelledby$="-candidates"]')
+    expect(candidates.locator('li')).to_have_count(2)
+    expect(candidates.get_by_role('listitem')).to_have_count(2)
+
+    # Pull is gated on at least one selected candidate.
+    pull = page.get_by_role('button', name='Pull selected', exact=True)
+    expect(pull).to_be_disabled()
+    candidates.locator('li').filter(has_text='3001').get_by_role('checkbox').check()
+    pull.click()
+    expect(page.get_by_text('Pulled 1 part from LDraw.', exact=True)).to_be_visible()
+
+    # Cadence and the automatic-checks switch both save through the settings route.
+    page.get_by_label('Check cadence', exact=True).select_option('monthly')
+    expect(page.get_by_text('Check cadence set to monthly.', exact=True)).to_be_visible()
+    page.get_by_role('switch', name='Automatic checks', exact=True).click()
+    expect(page.get_by_text('Automatic LDraw checks are on.', exact=True)).to_be_visible()
+
+    assert api.ldraw_mutations == [
+        ('scan', None, None),
+        ('pull', 'run-1', ['3001']),
+        ('settings', None, {'enabled': False, 'cadence': 'monthly'}),
+        ('settings', None, {'enabled': True, 'cadence': 'monthly'}),
+    ], api.ldraw_mutations
+    assert not api.unexpected, api.unexpected
+    context.close()
+
+
 def run_no_admin_scenario(browser, errors, label, member):
     api = FakeApi(member)
     context, page = new_page(browser, api, errors)
@@ -615,6 +709,7 @@ def main():
         browser = p.chromium.launch(args=['--no-sandbox'], executable_path=os.environ.get('BLS_CHROMIUM_PATH') or None)
         try:
             run_admin_flow(browser, errors)
+            run_ldraw_flow(browser, errors)
             run_no_admin_scenario(browser, errors, 'guest', None)
             run_no_admin_scenario(browser, errors, 'signed-in non-admin', plain_member())
         finally:
