@@ -1003,7 +1003,7 @@ export default function App() {
             aria-label={account.member ? "Add labels from a LEGO set" : "Sign in to add labels from a LEGO set"}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/[0.06] px-3 text-[13px] font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
-            <Layers className="h-4 w-4" /> <span className="hidden sm:inline">From a Set</span><span className="sm:hidden">Set</span>
+            <Layers className="h-4 w-4" /> <span className="hidden sm:inline">Part Out a Set</span><span className="sm:hidden">Set</span>
           </button>
         </div>
         {account.probed && !account.member && account.enabled && (
@@ -1944,11 +1944,11 @@ export default function App() {
         )}
 
         <div className="flex">
-          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showSets ? "From a Set" : showFavorites ? "Favorites" : showAccount ? "Account" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
+          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showSets ? "Part Out a Set" : showFavorites ? "Favorites" : showAccount ? "Account" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
             {showSets && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
-                  <h2 ref={setsHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">From a Set</h2>
+                  <h2 ref={setsHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Part Out a Set</h2>
                   <button type="button" onClick={closeSets} className={HEADER_BTN}>Back to Parts Catalog</button>
                 </div>
                 {account.member ? (
