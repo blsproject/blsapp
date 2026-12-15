@@ -78,20 +78,45 @@ def auto_dismiss_thanks(page):
     page.add_locator_handler(dialog, lambda: dialog.get_by_role('button', name='Close').click())
 
 
+_CREATED_EMAILS: list[str] = []
+
+
+def _remove_created_members() -> None:
+    """Run at process exit: remove only the members this process created. Never raises."""
+    if not _CREATED_EMAILS:
+        return
+    try:
+        from member_cleanup import cleanup_members
+
+        removed = cleanup_members(_CREATED_EMAILS)
+        print(f"test cleanup: removed {removed} member account(s)")
+    except Exception as exc:  # noqa: BLE001 - report, do not hide the test result
+        print(f"test cleanup FAILED ({type(exc).__name__}); remove {len(_CREATED_EMAILS)} bls-test accounts manually")
+
+
 def sign_up(page, password='Brick-test-4521'):
-    """Create a fresh member account (page must be on http://localhost) and close the dialog."""
+    """Create a fresh member account (page must be on http://localhost) and return to the catalog.
+
+    The account is removed from the live database when the test process exits.
+    """
+    import atexit
     import time
     email = f"bls-test-{int(time.time() * 1000)}@example.com"
+    if not _CREATED_EMAILS:
+        atexit.register(_remove_created_members)
+    _CREATED_EMAILS.append(email)
     page.locator('header button[aria-label="Sign In"]').click()
-    dialog = page.get_by_role('dialog')
-    dialog.get_by_role('tab', name='Create Account').click()
-    dialog.get_by_label('Name').fill('Test Builder')
-    dialog.get_by_label('Email').fill(email)
-    dialog.get_by_label('Password').fill(password)
-    dialog.get_by_role('button', name='Create Account', exact=True).last.click()
-    expect(dialog.get_by_text(email, exact=True)).to_be_visible(timeout=15000)
-    page.keyboard.press('Escape')
-    expect(dialog).to_have_count(0)
+    # Sign In opens the in-page account view (a labelled region), not a modal dialog.
+    account = page.get_by_role('region', name='Account', exact=True)
+    account.get_by_role('tab', name='Create Account', exact=True).click()
+    account.get_by_label('Name', exact=True).fill('Test Builder')
+    account.get_by_label('Email', exact=True).fill(email)
+    # The hint "At least 8 characters." is part of the input's accessible name, so match the prefix.
+    account.get_by_label('Password').fill(password)
+    account.get_by_role('button', name='Create Account', exact=True).last.click()
+    expect(account.get_by_text(email, exact=True)).to_be_visible(timeout=15000)
+    account.get_by_role('button', name='Back to Parts Catalog').click()
+    expect(page.get_by_role('region', name='Account', exact=True)).to_have_count(0)
     return email
 
 
