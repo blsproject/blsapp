@@ -510,7 +510,7 @@ def test_non_admin_is_forbidden_from_every_mutation(client, db, upstream):
 
 
 def test_stale_session_is_refused_before_any_upstream_call(client, db, upstream):
-    db.sign_in("stale-tok", "admin-1", minutes_old=16)
+    db.sign_in("stale-tok", "admin-1", minutes_old=61)
     res = client.post("/api/admin/users/member-1/revoke-sessions", json={}, headers=_headers("stale-tok"))
     assert res.status_code == 403
     assert res.json()["detail"] == "Recent sign-in required"

@@ -89,7 +89,7 @@ export interface AdminAuditEvent {
 export const ARTWORK_MAX_BYTES = 5 * 1024 * 1024;
 export const ARTWORK_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
 
-export const SESSION_MESSAGE = "For security, admin changes require a sign-in within the last 15 minutes. Sign out using the account menu, sign back in, then retry your change. Refreshing the page won’t renew this window.";
+export const SESSION_MESSAGE = "For security, admin changes require a sign-in within the last 60 minutes. Sign out using the account menu, sign back in, then retry your change. Refreshing the page won’t renew this window.";
 const READ_SESSION_MESSAGE = "Your admin session isn’t active. Sign out and sign back in to continue.";
 
 export class AdminError extends Error {

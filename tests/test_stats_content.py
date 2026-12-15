@@ -207,7 +207,7 @@ def test_admin_can_edit_displayed_stats_and_part_counts(client, db, monkeypatch)
 def test_stats_edit_requires_fresh_admin_session(client, db, monkeypatch):
     payload = {"window": "week", "labelsExported": 1, "exports": 1, "members": 1, "popularParts": []}
     assert client.put("/api/admin/stats/exports", json=payload, headers={"Origin": ORIGIN}).status_code == 401
-    _sign_in(db, monkeypatch, minutes_old=20)
+    _sign_in(db, monkeypatch, minutes_old=61)
     assert client.put("/api/admin/stats/exports", json=payload, headers=_headers()).status_code == 403
     assert not db.stats_overrides
 
@@ -434,7 +434,7 @@ def test_text_edit_persists_and_audits(client, db, monkeypatch):
 
 
 def test_stale_session_cannot_edit_content(client, db, monkeypatch):
-    _sign_in(db, monkeypatch, minutes_old=16)
+    _sign_in(db, monkeypatch, minutes_old=61)
     res = client.put("/api/admin/content/about/intro", json={"value": "late"}, headers=_headers())
     assert res.status_code == 403
     assert res.json()["detail"] == "Recent sign-in required"

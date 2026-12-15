@@ -2,7 +2,7 @@
 
 Admin routes live under ``/api/admin``. Every route needs an admin role read
 fresh from ``member_profiles``; writes also need a Neon session created within
-the last 15 minutes and a same-origin ``Origin``/``Referer`` header. Admin
+the last 60 minutes and a same-origin ``Origin``/``Referer`` header. Admin
 status is never granted over HTTP: :func:`bootstrap_admin` is the only path
 and it is run manually.
 
@@ -74,7 +74,7 @@ __all__ = [
     "router",
 ]
 
-REAUTH_WINDOW = timedelta(minutes=15)
+REAUTH_WINDOW = timedelta(minutes=60)
 PAGE_SIZE = 40
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_PIXELS = 20_000_000
@@ -1233,10 +1233,6 @@ def _invalidate_content(page: str | None = None) -> None:
 
 class ContentTextIn(_Strict):
     value: str = Field(min_length=1, max_length=CONTENT_TEXT_LIMIT)
-
-
-class ContentImageIn(_Strict):
-    alt: str = Field(default="", max_length=300)
 
 
 @router.get("/content/{page}")

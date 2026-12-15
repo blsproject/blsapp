@@ -260,21 +260,21 @@ def test_signed_out_is_unauthorized(client, monkeypatch):
     assert client.get("/api/admin/audit").status_code == 401
 
 
-def test_writes_need_a_session_from_the_last_fifteen_minutes(monkeypatch, client):
-    _sign_in(monkeypatch, minutes_old=16)
+def test_writes_need_a_session_from_the_last_sixty_minutes(monkeypatch, client):
+    _sign_in(monkeypatch, minutes_old=61)
     res = client.put("/api/admin/parts/3001", json={"hidden": True}, headers=LOCAL)
     assert res.status_code == 403
     assert res.json()["detail"] == "Recent sign-in required"
 
 
 def test_fresh_session_passes_reauth_gate(monkeypatch):
-    _sign_in(monkeypatch, minutes_old=14)
+    _sign_in(monkeypatch, minutes_old=59)
     member = admin.require_admin_write(_request())
     assert member["id"] == "admin-1"
 
 
 def test_naive_session_timestamps_are_read_as_utc(monkeypatch):
-    stale = datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=30)
+    stale = datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=90)
     monkeypatch.setattr(
         admin, "require_member", lambda request: {"id": "admin-1", "sessionCreatedAt": stale}
     )
@@ -738,7 +738,7 @@ def test_bulk_rejects_unknown_action_and_empty_ids(monkeypatch, client, overlay)
 
 def test_bulk_needs_fresh_session(monkeypatch, client, overlay):
     overlay(_snap())
-    _sign_in(monkeypatch, minutes_old=16)
+    _sign_in(monkeypatch, minutes_old=61)
     res = client.put("/api/admin/parts/bulk", json={"ids": ["3001"], "action": "hide"}, headers=LOCAL)
     assert res.status_code == 403
 
@@ -867,7 +867,7 @@ def test_creations_and_unknown_entries_cannot_be_reverted(client, revert_env):
 
 def test_revert_needs_fresh_session(monkeypatch, client, revert_env):
     revert_env.audit_rows[7] = SimpleNamespace(action="part.update", target="3001", detail={"cat": "New", "before": {"cat": "Old"}})
-    _sign_in(monkeypatch, minutes_old=16)
+    _sign_in(monkeypatch, minutes_old=61)
     assert client.post("/api/admin/audit/7/revert", headers=LOCAL).status_code == 403
     assert revert_env.override_writes == []
 

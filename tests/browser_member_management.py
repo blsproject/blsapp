@@ -18,7 +18,7 @@ PORT = os.environ.get('APP_PORT', '3001')
 BASE = f'http://localhost:{PORT}'
 NOW = '2026-12-01T10:00:00.000Z'
 
-SESSION_MESSAGE = 'admin changes require a sign-in within the last 15 minutes'
+SESSION_MESSAGE = 'admin changes require a sign-in within the last 60 minutes'
 NEON_DETAIL = (
     'Neon Auth refused this action. Member administration needs the Neon Auth admin role on your account, '
     'which is separate from the app admin role. Grant it in the Neon console, then sign out and sign back in.'

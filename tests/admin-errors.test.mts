@@ -20,7 +20,7 @@ test('admin errors explain recent sign-in without disguising other refusals', as
         return true;
       });
     }
-    assert.match(SESSION_MESSAGE, /15 minutes/);
+    assert.match(SESSION_MESSAGE, /60 minutes/);
     assert.match(SESSION_MESSAGE, /retry your change/);
     assert.match(SESSION_MESSAGE, /Refreshing the page won’t renew/);
   } finally {
