@@ -365,7 +365,7 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
                 >
                   <h3 id="unmatched-title" className="flex items-center gap-2 text-sm font-medium">
                     <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-                    {plural(unmatchedRows.length, "part is", "parts are")} not in the catalog and cannot be added
+                    {plural(unmatchedRows.length, "part is", "parts are")} not in the catalog and cannot be added. These are usually things like sticker sheets.
                   </h3>
                   <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Unmatched part IDs">
                     {unmatchedRows.map((r) => (
