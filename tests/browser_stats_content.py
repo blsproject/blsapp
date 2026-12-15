@@ -242,7 +242,7 @@ def new_page(browser, api, errors, width=1440):
 def open_stats(page):
     """Open the Stats popup; returns the export-statistics region inside it."""
     page.locator('header').get_by_role('button', name='Stats', exact=True).click()
-    dialog = page.get_by_role('dialog', name='Labels Exported')
+    dialog = page.get_by_role('dialog', name='Stats')
     expect(dialog).to_be_visible()
     banner = dialog.get_by_role('region', name='Export statistics')
     expect(banner).to_be_visible()
@@ -251,8 +251,8 @@ def open_stats(page):
 
 def close_stats(page):
     """Dismiss the popup via its Close button (scoped to the dialog for strictness)."""
-    page.get_by_role('dialog', name='Labels Exported').get_by_role('button', name='Close', exact=True).click()
-    expect(page.get_by_role('dialog', name='Labels Exported')).to_have_count(0)
+    page.get_by_role('dialog', name='Stats').get_by_role('button', name='Close', exact=True).click()
+    expect(page.get_by_role('dialog', name='Stats')).to_have_count(0)
 
 
 def run_admin_scenario(browser, errors):

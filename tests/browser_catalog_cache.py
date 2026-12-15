@@ -36,7 +36,7 @@ def catalog_status(page, text):
 def reload_and_expect(page, seen, text):
     before = len(seen)
     page.reload()
-    expect(catalog_status(page, text)).to_be_visible(timeout=60000)
+    expect(catalog_status(page, text)).to_be_attached(timeout=60000)
     page.wait_for_timeout(300)
     return seen[before:]
 
@@ -62,7 +62,7 @@ def main():
 
         # Member: the guest copy must not satisfy the member request.
         sign_up(page)
-        expect(catalog_status(page, 'Rebrickable + LDraw')).to_be_visible(timeout=60000)
+        expect(catalog_status(page, 'Rebrickable + LDraw')).to_be_attached(timeout=60000)
         page.wait_for_timeout(300)
         member = seen[-1]
         assert member['status'] == 200 and member['etag'].startswith('W/"member-'), member

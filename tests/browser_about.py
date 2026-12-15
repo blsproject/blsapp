@@ -186,7 +186,7 @@ def main():
         # Stats lives in the menu right after About and opens the popup.
         page.locator('header').get_by_role('button', name='Menu', exact=True).click()
         page.get_by_role('menuitem', name='Stats', exact=True).click()
-        stats_dialog = page.get_by_role('dialog', name='Labels Exported')
+        stats_dialog = page.get_by_role('dialog', name='Stats')
         expect(stats_dialog).to_be_visible()
         expect(stats_dialog.get_by_role('region', name='Export statistics')).to_be_visible()
         expect(stats_dialog.get_by_role('radiogroup', name='Stats time range')).to_be_visible()

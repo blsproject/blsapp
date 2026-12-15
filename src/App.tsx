@@ -10,6 +10,7 @@ import {
   CircleUserRound,
   HandCoins,
   Shield,
+  ShieldUser,
   House,
   Menu,
   Info,
@@ -28,6 +29,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PartCard } from "@/components/PartCard";
 import { BUILT_IN_PART_IDS, STARTER_CATEGORY, resolveStarterIds } from "@/lib/starter";
+import { expandSearchToken } from "@/lib/search-synonyms";
 import type { Part } from "@/lib/artwork-catalog";
 import { PARTS, PART_MAP, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
 import {
@@ -669,7 +671,7 @@ export default function App() {
       if (vectorOnly && !drawingAvailable(p.id)) return false;
       if (!tokens.length) return true;
       const hay = norm(`${p.name} ${p.id} ${p.cat}`);
-      return tokens.every((t) => hay.includes(t));
+      return tokens.every((t) => expandSearchToken(t).some((alt) => hay.includes(norm(alt))));
     });
   }, [query, cat, catalogVersion, vectorOnly, starterIds]);
   const addBatch = filtered.slice(0, ADD_BATCH);
@@ -992,7 +994,7 @@ export default function App() {
             <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
-          <span role="status" className="min-w-0 flex-1 text-xs text-zinc-500">{!account.member ? 'Starter Catalog' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? 'Rebrickable + LDraw' : 'Starter Catalog Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
+          <span role="status" className="min-w-0 flex-1 text-xs text-zinc-500">{!account.member ? 'Starter Catalog' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? <span className="sr-only">Rebrickable + LDraw</span> : 'Starter Catalog Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
           <button
             type="button"
             onClick={() => {
@@ -1000,10 +1002,10 @@ export default function App() {
               if (catalogStatus !== "ready") { notify("Wait for the full catalog to finish loading, then try again."); return; }
               openSets();
             }}
-            aria-label={account.member ? "Add labels from a LEGO set" : "Sign in to add labels from a LEGO set"}
+            aria-label={account.member ? "Import a set or list" : "Sign in to import a set or list"}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/[0.06] px-3 text-[13px] font-semibold text-primary transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
           >
-            <Layers className="h-4 w-4" /> <span className="hidden sm:inline">Part Out a Set</span><span className="sm:hidden">Set</span>
+            <Layers className="h-4 w-4" /> <span className="hidden sm:inline">Import a Set or List</span><span className="sm:hidden">Import</span>
           </button>
         </div>
         {account.probed && !account.member && account.enabled && (
@@ -1606,6 +1608,13 @@ export default function App() {
         <p className="mt-1.5 text-center text-[11px] leading-relaxed text-zinc-500">
           Starts fresh like a first visit: signs out and clears labels, settings and uploads on this device.
         </p>
+        <button
+          type="button"
+          onClick={() => setShowDonate(true)}
+          className="mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-[14px] font-semibold text-primary-foreground shadow-sm transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2"
+        >
+          <HandCoins className="h-4 w-4" /> Support Brick Label Studio
+        </button>
         </div>
       </div>
     </div>
@@ -1860,7 +1869,7 @@ export default function App() {
                   <Star className={cn("h-[18px] w-[18px]", showFavorites && "fill-current text-amber-500")} aria-hidden />
                 </button>
               )}
-              <button type="button" onClick={() => setShowStats(true)} aria-haspopup="dialog" aria-label="Stats" title="Labels Exported" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+              <button type="button" onClick={() => setShowStats(true)} aria-haspopup="dialog" aria-label="Stats" title="Stats" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <BarChart3 className="h-4 w-4" />
               </button>
               <div className="relative md:hidden">
@@ -1896,6 +1905,11 @@ export default function App() {
               <button type="button" onClick={() => setShowTextSize(true)} aria-haspopup="dialog" aria-label="Interface & Accessibility Settings" title="Interface & Accessibility Settings" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <SettingsIcon className="h-[18px] w-[18px]" />
               </button>
+              {account.member?.admin && (
+                <button type="button" onClick={() => openAdmin()} aria-label="Admin" title="Admin" className={cn(HEADER_BTN, "hidden md:inline-flex bg-red-600 text-white ring-red-600 shadow-sm hover:bg-red-700 hover:text-white")}>
+                  <ShieldUser className="h-4 w-4" aria-hidden />
+                </button>
+              )}
               {account.enabled &&
                 (account.member ? (
                   <button
@@ -1918,11 +1932,6 @@ export default function App() {
                     <span className="hidden sm:inline">Sign In</span>
                   </button>
                 ))}
-              {account.member?.admin && (
-                <button type="button" onClick={() => openAdmin()} aria-label="Admin" title="Admin" className={cn(HEADER_BTN, "hidden md:inline-flex text-red-600 hover:text-red-700")}>
-                  <Shield className="h-4 w-4" aria-hidden />
-                </button>
-              )}
             </div>
           </div>
         </header>
@@ -1947,11 +1956,11 @@ export default function App() {
         )}
 
         <div className="flex">
-          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showSets ? "Part Out a Set" : showFavorites ? "Favorites" : showAccount ? "Account" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
+          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showSets ? "Import a Set or List" : showFavorites ? "Favorites" : showAccount ? "Account" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
             {showSets && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
-                  <h2 ref={setsHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Part Out a Set</h2>
+                  <h2 ref={setsHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Import a Set or List</h2>
                   <button type="button" onClick={closeSets} className={HEADER_BTN}>Back to Parts Catalog</button>
                 </div>
                 {account.member ? (

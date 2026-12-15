@@ -48,7 +48,8 @@ def main():
         account.get_by_role('button', name='Back to Parts Catalog', exact=True).click()
         expect(account).to_have_count(0)
         select_profile(page, 'a4')
-        expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_visible(timeout=60000)
+        expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_attached(timeout=60000)
+        expect(page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first).to_be_visible(timeout=60000)
         expect(page.get_by_role('checkbox', name='Only Show Parts with Artwork')).to_be_checked()
         # Members start on the starter parts, then widen to every category.
         # The value flips to the starter option only once the member catalog has loaded.

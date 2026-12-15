@@ -284,7 +284,7 @@ export function StatsDialog({ open, onClose, admin = false }: { open: boolean; o
       id="stats"
       widthClass="max-w-2xl"
       icon={<BarChart3 className="h-6 w-6" />}
-      title="Labels Exported"
+      title="Stats"
     >
       <p id="stats-body" className="mt-2 text-[14px] leading-relaxed text-zinc-600">
         How much the community has printed, updated as members export label sheets.

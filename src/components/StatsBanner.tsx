@@ -207,8 +207,9 @@ export default function StatsBanner({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-[18px] font-semibold tracking-tight text-zinc-900 sm:text-[20px]">
             <BarChart3 aria-hidden className="h-5 w-5 text-primary" />
-            Labels Exported
+            Stats
           </h2>
+
           <RangePicker window={statsWindow} setWindow={chooseWindow} />
         </div>
       )}
