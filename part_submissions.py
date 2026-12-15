@@ -28,7 +28,6 @@ log = logging.getLogger(__name__)
 DEFAULT_CAPS = {"pendingPerMember": 5, "dailyPerMember": 10, "imageBytes": 5 * 1024 * 1024}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_PIXELS = 20_000_000
-RETENTION_DAYS = 30
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS part_submissions (
@@ -67,22 +66,6 @@ _engine_provider: Callable[[], Engine] = get_engine
 _schema_lock = threading.Lock()
 _schema_ready_for: set[int] = set()
 _store: Any = None
-_caps_provider: Callable[[], dict[str, int]] | None = None
-
-
-def configure(*, engine: Callable[[], Engine] | Engine | None = None, storage: Any = None,
-              caps_provider: Callable[[], dict[str, int]] | None = None) -> None:
-    """Optional dependency hooks for app startup and isolated acceptance tests.
-
-    Storage must implement private ``put(key, bytes, content_type)``, ``read(key)``
-    and ``delete(key)`` methods. Engine may be an Engine or zero-argument provider.
-    """
-    global _engine_provider, _store, _caps_provider
-    if engine is not None:
-        _engine_provider = engine if callable(engine) else lambda: engine
-    if storage is not None:
-        _store = storage
-    _caps_provider = caps_provider
 
 
 def _db() -> Engine:
@@ -112,8 +95,6 @@ def _storage() -> Any:
 
 
 def _setting_caps() -> dict[str, int]:
-    if _caps_provider:
-        return validate_caps(_caps_provider())
     with _db().connect() as conn:
         row = conn.execute(text("SELECT value FROM app_settings WHERE key = 'part_submission_limits'")).fetchone()
     value = row.value if row and isinstance(row.value, dict) else {}

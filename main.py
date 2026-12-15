@@ -72,11 +72,6 @@ DIST_DIR = BASE_DIR / "dist"
 
 # Rebrickable public daily bulk downloads (no API key required).
 REBRICKABLE_DOWNLOADS_URL = "https://rebrickable.com/downloads/"
-REBRICKABLE_PARTS_URL = "https://cdn.rebrickable.com/media/downloads/parts.csv.gz"
-REBRICKABLE_CATEGORIES_URL = "https://cdn.rebrickable.com/media/downloads/part_categories.csv.gz"
-REBRICKABLE_RELATIONSHIPS_URL = (
-    "https://cdn.rebrickable.com/media/downloads/part_relationships.csv.gz"
-)
 REBRICKABLE_CSV_DIR = Path(os.environ.get("REBRICKABLE_DIR", DATA_DIR))
 REBRICKABLE_PARTS = REBRICKABLE_CSV_DIR / "rebrickable-parts.csv.gz"
 REBRICKABLE_CATEGORIES = REBRICKABLE_CSV_DIR / "rebrickable-categories.csv.gz"
@@ -119,9 +114,6 @@ ATTRIBUTION = (
     "retain the source notices and attribute LDraw.org. See "
     "https://www.ldraw.org/ and https://creativecommons.org/licenses/by/4.0/."
 )
-
-# Backwards compatible single-source label (geometry only).
-SOURCE = GEOMETRY_SOURCE
 
 
 # ---------------------------------------------------------------------------
@@ -357,10 +349,8 @@ class LDrawSource:
         self._archive()
         return self._top_level
 
-    def redirects(self) -> dict[str, str]:
-        """``{stub id: target id}`` for ``~Moved to`` redirect files."""
-        self.parts()
-        return dict(self._redirects)
+    def zip_member(self, part_id: str) -> str | None:
+        return self.top_level().get(part_id)
 
     def _redirect_for(self, part_num: str) -> str | None:
         """Redirect target of one part file, reading its header only once."""
@@ -377,12 +367,6 @@ class LDrawSource:
         if target is not None:
             self._redirects[part_num] = target
         return target
-
-    def zip_member(self, part_id: str) -> str | None:
-        return self.top_level().get(part_id)
-
-    def has_drawing(self, part_id: str) -> bool:
-        return part_id in self.top_level()
 
     # -- LDraw part list --------------------------------------------------
     def parts(self) -> tuple[PartEntry, ...]:
@@ -438,10 +422,6 @@ class LDrawSource:
             # returned drawingId is a canonical part file.
             return target
         return part_num
-
-    def source_label(self) -> str:
-        version = self.library_version()
-        return f"{GEOMETRY_SOURCE} — {version}" if version else GEOMETRY_SOURCE
 
     def library_version(self) -> str:
         if not self._version and self.available:
@@ -1171,14 +1151,6 @@ class Catalog:
         self._starter_ids: frozenset[str] | None = None
         self._starter_memo: tuple[bytes, bytes] | None = None
         self.selected_ids: Callable[[], frozenset[str]] = lambda: frozenset()
-
-    def invalidate(self) -> None:
-        with self._lock:
-            self._entries = ()
-            self._payload = b""
-            self._by_id.clear()
-            self._starter_ids = None
-            self._starter_memo = None
 
     # -- build -----------------------------------------------------------
     def _stamp(self) -> str:
