@@ -1735,7 +1735,7 @@ export default function App() {
             <LabelSvg key={`${previewResolved.partId}-${catalogVersion}-${artVersion}`} r={previewResolved} settings={displaySettings} className="h-auto max-h-[30dvh] w-full" />
           </div>
         </div>
-        <p className="relative mt-3 text-center text-[11.5px] text-white/60 lg:mt-3">
+        <p className="relative mt-3 text-center text-[11.5px] text-white/90 lg:mt-3">
           {queue.length ? previewResolved.name : "Sample Label · Add Parts to Begin"} · {stock ? stock.name : `${settings.tape} mm Tape`}
         </p>
       </div>
@@ -1757,7 +1757,7 @@ export default function App() {
           {previewSize.h} × {Number(previewLen.toFixed(3))} mm
         </span>
       </div>
-      <p className="mt-0.5 truncate px-0.5 text-[11.5px] leading-snug text-white/60">
+      <p className="mt-0.5 truncate px-0.5 text-[11.5px] leading-snug text-white/90">
         {queue.length ? previewResolved.name : "Sample Label · Add Parts to Begin"} · {stock ? stock.name : `${settings.tape} mm Tape`}
       </p>
     </div>
