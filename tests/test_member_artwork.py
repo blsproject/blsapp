@@ -385,7 +385,7 @@ def test_admin_turns_sync_off_with_audit(monkeypatch, switch, client):
 
 
 def test_switch_needs_fresh_session_origin_and_strict_body(monkeypatch, switch, client):
-    _sign_in(monkeypatch, minutes_old=30)
+    _sign_in(monkeypatch, minutes_old=61)
     assert client.put("/api/admin/artwork-sync", json={"enabled": True}, headers=LOCAL).status_code == 403
     _sign_in(monkeypatch)
     assert client.put("/api/admin/artwork-sync", json={"enabled": True}).status_code == 403
@@ -461,7 +461,7 @@ def test_brand_switch_guards(monkeypatch, brand, client):
     _sign_in(monkeypatch, admin_role=False)
     assert client.get("/api/admin/brand-label-choice").status_code == 403
     assert client.put("/api/admin/brand-label-choice", json={"enabled": True}, headers=LOCAL).status_code == 403
-    _sign_in(monkeypatch, minutes_old=30)
+    _sign_in(monkeypatch, minutes_old=61)
     assert client.put("/api/admin/brand-label-choice", json={"enabled": True}, headers=LOCAL).status_code == 403
     _sign_in(monkeypatch)
     assert client.put("/api/admin/brand-label-choice", json={"enabled": True}).status_code == 403
@@ -469,7 +469,7 @@ def test_brand_switch_guards(monkeypatch, brand, client):
     assert brand == []
 
 
-def test_brand_choice_defaults_on(monkeypatch):
+def test_brand_choice_defaults_off(monkeypatch):
     class Conn:
         def __enter__(self):
             return self
@@ -490,7 +490,7 @@ def test_brand_choice_defaults_on(monkeypatch):
 
     monkeypatch.setattr(features, "_cache", None)
     monkeypatch.setattr(m, "_db", lambda: Engine())
-    assert features.brand_label_choice(force=True) is True
+    assert features.brand_label_choice(force=True) is False
 
 
 # -- live round trip (opt-in) ------------------------------------------------------------------

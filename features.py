@@ -1,11 +1,12 @@
 """Admin feature switches stored in ``app_settings`` (shared with member artwork sync).
 
-``brand_label_choice``: when on (the default), signed-in members may hide the
-small "Printed at BrickLabelStudio.com" label on their exports via a toggle in
-Additional Options. Turning the switch off prints the brand label again for
-everyone; members' saved choices are kept for when it is re-enabled. Guests
-never get the toggle (their stored preference keeps applying). Read failures
-fail open to the default so a settings hiccup never forces the label back on.
+``brand_label_choice``: when on, signed-in members may hide the small
+"Printed at BrickLabelStudio.com" label on their exports via a toggle in
+Additional Options. Off is the default: a missing setting row or a failed read
+leaves the switch off, so members cannot hide the label. Turning the switch off
+prints the brand label again for everyone; members' saved choices are kept for
+when it is re-enabled. Guests never get the toggle (their stored preference keeps
+applying).
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ _cache: tuple[float, bool] | None = None
 
 
 def brand_label_choice(force: bool = False) -> bool:
-    """Whether members may hide the brand label. Missing setting means on. Cached briefly."""
+    """Whether members may hide the brand label. Missing setting or read failure means off. Cached briefly."""
     global _cache
     now = time.monotonic()
     with _lock:
@@ -39,11 +40,11 @@ def brand_label_choice(force: bool = False) -> bool:
     try:
         with member_artwork._db().connect() as conn:
             row = conn.execute(text("SELECT value FROM app_settings WHERE key = :k"), {"k": BRAND_KEY}).fetchone()
-    except Exception:  # noqa: BLE001 - fail open to the default: the choice stays available
+    except Exception:  # noqa: BLE001 - fail closed: members keep the brand label
         _log.warning("could not read %s", BRAND_KEY, exc_info=True)
-        return True
+        return False
     value = row.value if row is not None else None
-    enabled = bool(value.get("enabled", True)) if isinstance(value, dict) else True
+    enabled = bool(value.get("enabled", False)) if isinstance(value, dict) else False
     with _lock:
         _cache = (now, enabled)
     return enabled

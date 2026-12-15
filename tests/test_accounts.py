@@ -83,10 +83,10 @@ def test_me_reports_email_verification_without_session_time(monkeypatch):
     assert client.get("/api/account/me").json()["brandLabelChoice"] is True
 
 
-def test_brand_label_choice_fails_open(monkeypatch):
+def test_brand_label_choice_fails_closed(monkeypatch):
     def boom():
         raise RuntimeError("db down")
 
     monkeypatch.setattr(features, "_cache", None)
     monkeypatch.setattr(features.member_artwork, "_db", boom)
-    assert features.brand_label_choice(force=True) is True
+    assert features.brand_label_choice(force=True) is False
