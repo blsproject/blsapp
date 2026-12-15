@@ -10,14 +10,12 @@ const INK_OPTIONS: { value: UiInk; label: string; swatch: [string, string] }[] =
   { value: "dark", label: "Dark", swatch: ["#000", "#000"] },
 ];
 
-/** Tip jar card shown in the account dialog. */
+/** Tip jar card shown in the account dialog. Same copy and actions as the Donate dialog. */
 export function TipJar() {
   return (
     <section aria-label="Tip Jar" className="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
-      <p className="text-[13px] leading-relaxed text-zinc-700">
-        Brick Label Studio is free to use for the time being—if it helped organize your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!
-      </p>
-      <TipJarButton className="mt-3 w-full" />
+      <SupportCopy paragraphClassName="mt-2 text-[13px] leading-relaxed text-zinc-700 first:mt-0" />
+      <SupportActions className="mt-3" />
     </section>
   );
 }
