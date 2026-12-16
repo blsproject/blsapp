@@ -33,11 +33,18 @@ interface RawCatalogEntry extends Omit<catalog.Part, 'build'> {
   hidden?: boolean;
   deleted?: boolean;
 }
-interface RawCatalogPayload extends catalog.CatalogResult { parts: RawCatalogEntry[] }
+// Wire form of /api/catalog?format=rows: one array per part, in the payload's own column order.
+type CatalogRow = [string, string, string, string | null | undefined, CatalogArtwork | undefined, boolean, boolean];
+interface RawCatalogPayload extends catalog.CatalogResult { columns: string[]; rows: CatalogRow[]; tier?: string; categories?: { name: string; count: number }[] }
+type CatalogScope = 'full' | 'starter';
 
 let loaded = false;
+let fullLoaded = false;
 let epoch = 0;
 let loading: Promise<catalog.CatalogResult> | undefined;
+let loadingStarter: Promise<catalog.CatalogResult> | undefined;
+let lastResult: catalog.CatalogResult = { count: 0, source: '', drawingCount: 0, catalogCount: 0 };
+let catalogCategoryList: { name: string; count: number }[] | null = null;
 let remote = new Map<string, RemotePart>();
 const remoteGeometry = new Map<string, Drawing>();
 const imageCache = new Map<string, { src: string; print: string; w: number; h: number }>();
@@ -132,14 +139,36 @@ export function hasCuratedArtwork(id: string): boolean {
   return !!entry && builders.has(id) && !entry.adminOverride && !entry.artwork && !entry.imageHidden;
 }
 
-async function fetchCatalogPayload(): Promise<RawCatalogPayload> {
+// Rebuilds catalog entries from the row form, mapping by the payload's own column names.
+function decodeCatalogRows(data: RawCatalogPayload): RawCatalogEntry[] {
+  const index = new Map(data.columns.map((name, i) => [name, i]));
+  const entries: RawCatalogEntry[] = [];
+  for (const row of data.rows) {
+    if (!Array.isArray(row)) continue;
+    const values: unknown[] = row;
+    const at = (name: string) => values[index.get(name) ?? -1];
+    entries.push({
+      id: at('id') as string,
+      name: at('name') as string,
+      cat: at('cat') as string,
+      drawingId: at('drawingId') as string | null | undefined,
+      artwork: (at('artwork') ?? undefined) as CatalogArtwork | undefined,
+      imageHidden: !!at('imageHidden'),
+      adminOverride: !!at('adminOverride'),
+    } as RawCatalogEntry);
+  }
+  return entries;
+}
+
+async function fetchCatalogPayload(scope: CatalogScope): Promise<RawCatalogPayload> {
   let lastError: unknown;
+  const url = scope === 'starter' ? '/api/catalog?format=rows&scope=starter' : '/api/catalog?format=rows';
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const response = await fetch('/api/catalog', { cache: attempt ? 'reload' : 'default' });
+      const response = await fetch(url, { cache: attempt ? 'reload' : 'default' });
       if (response.ok) {
         const data = await response.json() as RawCatalogPayload;
-        if (!Array.isArray(data.parts)) throw new Error('The catalog response is malformed.');
+        if (!Array.isArray(data.columns) || !Array.isArray(data.rows)) throw new Error('The catalog response is malformed.');
         return data;
       }
       lastError = new Error(`Catalog request failed (HTTP ${response.status}).`);
@@ -151,11 +180,13 @@ async function fetchCatalogPayload(): Promise<RawCatalogPayload> {
   throw lastError instanceof Error ? lastError : new Error('The full catalog is unavailable.');
 }
 
-async function applyCatalog(): Promise<catalog.CatalogResult> {
-  const data = await fetchCatalogPayload();
+async function applyCatalog(scope: CatalogScope): Promise<catalog.CatalogResult> {
+  const data = await fetchCatalogPayload(scope);
+  // A starter response never replaces a full catalog that arrived first.
+  if (scope === 'starter' && fullLoaded) return lastResult;
   // Empty (or fully hidden) catalogs are valid; the library simply shows nothing.
   const nextRemote = new Map<string, RemotePart>();
-  for (const entry of data.parts) {
+  for (const entry of decodeCatalogRows(data)) {
     if (!entry || typeof entry.id !== 'string' || entry.hidden || entry.deleted) continue;
     const part = { ...entry, build: () => new DrawingModel() } as catalog.Part;
     nextRemote.set(entry.id, {
@@ -174,16 +205,33 @@ async function applyCatalog(): Promise<catalog.CatalogResult> {
   for (const part of parts) catalog.PART_MAP.set(part.id, part);
   epoch++;
   loaded = true;
+  // A guest's "full" payload is the starter set (tier 'starter'); only a member's full payload counts as the full catalog.
+  if (scope === 'full' && data.tier !== 'starter') fullLoaded = true;
+  catalogCategoryList = Array.isArray(data.categories) ? data.categories : null;
   imageCache.clear();
   remoteGeometry.clear();
   pending.clear();
-  return { count: parts.length, source: data.source, drawingCount: data.drawingCount, catalogCount: data.catalogCount };
+  lastResult = { count: parts.length, source: data.source, drawingCount: data.drawingCount, catalogCount: data.catalogCount };
+  return lastResult;
 }
 
+/** Free-tier parts for a signed-in member; the full catalog follows on demand. */
+export function loadStarterCatalog(): Promise<catalog.CatalogResult> {
+  if (fullLoaded) return Promise.resolve(lastResult);
+  loadingStarter ??= applyCatalog('starter').finally(() => { loadingStarter = undefined; });
+  return loadingStarter;
+}
+
+/** The authoritative catalog for this session: the full set for members, the starter set for guests. */
 export function loadFullCatalog(): Promise<catalog.CatalogResult> {
-  loading ??= applyCatalog().finally(() => { loading = undefined; });
+  loading ??= applyCatalog('full').finally(() => { loading = undefined; });
   return loading;
 }
+
+export function isFullCatalogLoaded(): boolean { return fullLoaded; }
+
+/** Category names with counts for the whole catalog a member can browse; null until the first payload. */
+export function catalogCategories(): { name: string; count: number }[] | null { return catalogCategoryList; }
 
 // Uploaded artwork lives on this device only; label.ts renders it as an image prim.
 export function drawingAvailable(id: string): boolean {

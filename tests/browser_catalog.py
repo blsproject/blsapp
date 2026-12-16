@@ -30,7 +30,7 @@ def main():
         page.goto(f"http://localhost:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
-        expect(page.get_by_role('status').filter(has_text='Starter Catalog')).to_be_visible()
+        expect(page.get_by_role('status').filter(has_text='Essential Parts')).to_be_visible()
         expect(page.get_by_text('Sign in for a larger catalog of over 20,000 parts')).to_be_visible()
         # Guests only have starter parts, so the extra option would just repeat "All Categories".
         expect(page.get_by_label('Part category').locator('option[value="__starter__"]')).to_have_count(0)
@@ -48,7 +48,8 @@ def main():
         account.get_by_role('button', name='Back to Parts Catalog', exact=True).click()
         expect(account).to_have_count(0)
         select_profile(page, 'a4')
-        expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_attached(timeout=60000)
+        # Members open on the starter set; the full catalog loads lazily on search or a non-starter category.
+        expect(page.get_by_role('status').filter(has_text='Essential Parts')).to_be_attached(timeout=60000)
         expect(page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first).to_be_visible(timeout=60000)
         expect(page.get_by_role('checkbox', name='Only Show Parts with Artwork')).to_be_checked()
         # Members start on the starter parts, then widen to every category.
@@ -56,8 +57,8 @@ def main():
         category = page.get_by_label('Part category')
         expect(category).to_have_value('__starter__', timeout=60000)
         assert category.locator('option').count() > 60
-        expect(category.locator('option:checked')).to_have_text('Starter Catalog (178)')
-        expect(page.get_by_text('178 parts in Starter Catalog')).to_be_visible()
+        expect(category.locator('option:checked')).to_have_text('Essential Parts (178)')
+        expect(page.get_by_text('178 parts in Essential Parts')).to_be_visible()
         # Continuous grid: only a window of rows is mounted, never the whole list.
         expect(page.get_by_role('navigation', name='Catalog pages')).to_have_count(0)
         expect(page.get_by_role('button', name=re.compile(r'^Add First'))).to_have_count(0)
@@ -68,6 +69,7 @@ def main():
         page.get_by_role('button', name='Search All Categories').click()
         expect(category).to_have_value('All')
         expect(page.get_by_role('button', name=re.compile(r'0901 to labels$')).first).to_be_visible(timeout=30000)
+        expect(page.get_by_role('status').filter(has_text='Rebrickable + LDraw')).to_be_attached(timeout=60000)
         page.get_by_role('button', name='Clear Search').click()
         category.select_option('All')
         # Scroll far down the full catalog: the mounted window moves, the DOM stays bounded.
@@ -118,7 +120,7 @@ def main():
         page.get_by_role('button', name=re.compile(r'^Account .*: ')).click()
         page.get_by_role('dialog').get_by_role('button', name='Sign Out', exact=True).click()
         expect(page.get_by_role('button', name='Sign In', exact=True)).to_be_visible(timeout=15000)
-        expect(page.get_by_role('status').filter(has_text='Starter Catalog')).to_be_visible()
+        expect(page.get_by_role('status').filter(has_text='Essential Parts')).to_be_visible()
         search.fill('003381')
         expect(unmatched).not_to_be_visible()
         assert page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/drawings/0901").status == 401

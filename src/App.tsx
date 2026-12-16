@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -31,7 +31,7 @@ import { PartCard } from "@/components/PartCard";
 import { BUILT_IN_PART_IDS, STARTER_CATEGORY, resolveStarterIds } from "@/lib/starter";
 import { expandSearchToken } from "@/lib/search-synonyms";
 import type { Part } from "@/lib/artwork-catalog";
-import { PARTS, PART_MAP, loadFullCatalog, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
+import { PARTS, PART_MAP, loadFullCatalog, loadStarterCatalog, catalogCategories, ensureDrawing, hasDrawing, drawingAvailable, type Category } from "@/lib/artwork-catalog";
 import {
   DEFAULT_SETTINGS,
   TAPES,
@@ -61,8 +61,9 @@ import { PrimsSvg } from "@/components/PrimsSvg";
 import { PRINT_PROFILES, OTHER_PROFILE_GROUPS, PrintProfileThumb, isTileProfile } from "@/components/PrintProfileThumb";
 import { ColorField } from "@/components/ColorField";
 import { PrintPreviewModal } from "@/components/PrintPreviewModal";
-import { AccountAvatar, AccountPage } from "@/components/AccountDialog";
-import { AdminPanel } from "@/components/AdminPanel";
+import { AccountAvatar } from "@/components/AccountAvatar";
+const AccountPage = lazy(() => import("@/components/AccountDialog").then((m) => ({ default: m.AccountPage })));
+const AdminPanel = lazy(() => import("@/components/AdminPanel").then((m) => ({ default: m.AdminPanel })));
 import { useAccountSync } from "@/lib/useAccountSync";
 import { useParts } from "@/lib/useParts";
 import { HOME_URL, applyAccessScale, applyUiInk, clearLocalData, loadAccessScale, loadUiInk, pageReload, type AccessScale, type UiInk } from "@/lib/support";
@@ -78,12 +79,12 @@ import {
 } from "@/lib/custom-artwork";
 import { artworkSyncText, haltArtworkSync, queueArtworkSync, SyncHalted, type SyncResult } from "@/lib/artwork-sync";
 import { BackupControls } from "@/components/BackupControls";
-import AboutPage from "@/components/AboutPage";
+const AboutPage = lazy(() => import("@/components/AboutPage"));
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
 import { DonateDialog, StatsDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
 import { SUBMISSION_IMAGE_MAX_BYTES, SUBMISSION_IMAGE_TYPES, createSubmission, initials, signOut as endSession, recordLabelExport } from "@/lib/account";
 import { loadQueue, loadSettings, QUEUE_KEY, SETTINGS_KEY } from "@/lib/workspace-storage";
-import SetPartsReview from "@/components/SetPartsReview";
+const SetPartsReview = lazy(() => import("@/components/SetPartsReview"));
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
 const HEADER_BTN =
@@ -474,6 +475,9 @@ export default function App() {
   // Both tiers load the authoritative catalog so admin takedowns apply to guests.
   // The server sends only starter parts to guests and the full catalog to members.
   const memberCatalogQuery = account.probed && account.member ? 1 : 0;
+  const [fullCatalogReady, setFullCatalogReady] = useState(false);
+  // Which membership mode the current catalog status was loaded for; a stale guest 'ready' must not trigger a member full load.
+  const [catalogLoadedFor, setCatalogLoadedFor] = useState<number | null>(null);
   const hadMemberCatalog = useRef(false);
   useEffect(() => {
     if (memberCatalogQuery) hadMemberCatalog.current = true;
@@ -486,13 +490,15 @@ export default function App() {
   useEffect(() => {
     if (!account.probed) return;
     let live = true;
-    loadFullCatalog().then((data) => {
+    // Members start on the free-tier parts; the full catalog loads when a search, a category or a set needs it.
+    const load = memberCatalogQuery ? loadStarterCatalog() : loadFullCatalog();
+    load.then((data) => {
       if (!live) return;
       setCatalogSource(data.source);
       setDrawingCount(data.drawingCount ?? 0);
       setCatalogStatus('ready');
+      setCatalogLoadedFor(memberCatalogQuery);
       setCatalogVersion((v) => v + 1);
-      // Members start on the starter parts; "All Categories" is one pick away.
       setCat(memberCatalogQuery ? STARTER_CATEGORY : 'All');
     }).catch(() => { if (live) setCatalogStatus('error'); });
     return () => { live = false; };
@@ -643,13 +649,37 @@ export default function App() {
   const setSize = (k: keyof ElementSizes, v: ElementSize) =>
     setSettings((s) => ({ ...s, elementSizes: { ...elementSizesOf(s), [k]: v } }));
 
+  // Members browse the starter set until something needs the rest: a search, a non-starter category,
+  // the set importer, or a queued/favourite part the starter set does not include.
+  const missingPartIds = useMemo(() => {
+    void catalogVersion;
+    return queue.some((item) => !isCustomId(item.partId) && !PART_MAP.has(item.partId))
+      || parts.favorites.some((id) => !isCustomId(id) && !PART_MAP.has(id));
+  }, [queue, parts.favorites, catalogVersion]);
+  const needsFullCatalog = memberCatalogQuery === 1 && catalogStatus === 'ready' && catalogLoadedFor === 1 && !fullCatalogReady
+    && (query.trim() !== '' || cat !== STARTER_CATEGORY || showSets || missingPartIds);
+  useEffect(() => {
+    if (!needsFullCatalog) return;
+    let live = true;
+    loadFullCatalog().then(() => {
+      if (!live) return;
+      setFullCatalogReady(true);
+      setCatalogVersion((v) => v + 1);
+    }).catch(() => { if (live) setCatalogStatus('error'); });
+    return () => { live = false; };
+  }, [needsFullCatalog]);
+
   const counts = useMemo(() => {
     // The mutable catalog has just been replaced when this revision changes.
     void catalogVersion;
+    // The server lists every category a member can browse, even before the full catalog is loaded.
+    const server = catalogCategories();
+    if (server) return new Map(server.map((c) => [c.name, c.count] as const));
     const m = new Map<string, number>();
     for (const p of PARTS) m.set(p.cat, (m.get(p.cat) ?? 0) + 1);
     return m;
   }, [catalogVersion]);
+  const catalogTotal = useMemo(() => [...counts.values()].reduce((a, b) => a + b, 0), [counts]);
 
   const starterIds = useMemo(() => {
     void catalogVersion;
@@ -661,19 +691,27 @@ export default function App() {
     [starterIds],
   );
 
-  const filtered = useMemo(() => {
+  // Normalized haystacks are built once per catalog load, not per keystroke.
+  const searchIndex = useMemo(() => {
     void catalogVersion;
-    const tokens = norm(query).split(/\s+/).filter(Boolean);
-    return PARTS.filter((p) => {
+    return PARTS.map((p) => ({ part: p, hay: norm(`${p.name} ${p.id} ${p.cat}`) }));
+  }, [catalogVersion]);
+  const deferredQuery = useDeferredValue(query);
+
+  const filtered = useMemo(() => {
+    const tokens = norm(deferredQuery).split(/\s+/).filter(Boolean);
+    const alternatives = tokens.map((t) => expandSearchToken(t).map((alt) => norm(alt)));
+    const out: Part[] = [];
+    for (const { part: p, hay } of searchIndex) {
       if (cat === STARTER_CATEGORY) {
-        if (!starterIds.has(p.id)) return false;
-      } else if (cat !== "All" && p.cat !== cat) return false;
-      if (vectorOnly && !drawingAvailable(p.id)) return false;
-      if (!tokens.length) return true;
-      const hay = norm(`${p.name} ${p.id} ${p.cat}`);
-      return tokens.every((t) => expandSearchToken(t).some((alt) => hay.includes(norm(alt))));
-    });
-  }, [query, cat, catalogVersion, vectorOnly, starterIds]);
+        if (!starterIds.has(p.id)) continue;
+      } else if (cat !== "All" && p.cat !== cat) continue;
+      if (vectorOnly && !drawingAvailable(p.id)) continue;
+      if (alternatives.length && !alternatives.every((alts) => alts.some((alt) => hay.includes(alt)))) continue;
+      out.push(p);
+    }
+    return out;
+  }, [deferredQuery, cat, vectorOnly, starterIds, searchIndex]);
   const addBatch = filtered.slice(0, ADD_BATCH);
   const categories = [...counts.keys()].sort();
 
@@ -990,11 +1028,11 @@ export default function App() {
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2.5">
           <select aria-label="Part Category" value={cat} onChange={(e) => { setCat(e.target.value); }} className="min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-700">
-            {account.member && <option value={STARTER_CATEGORY}>Starter Catalog ({starterParts.length})</option>}
-            <option value="All">All Categories ({PARTS.length.toLocaleString()})</option>
+            {account.member && <option value={STARTER_CATEGORY}>Essential Parts ({starterParts.length})</option>}
+            <option value="All">All Categories ({catalogTotal.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
-          <span role="status" className="min-w-0 flex-1 text-xs text-zinc-500">{!account.member ? 'Starter Catalog' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? <span className="sr-only">Rebrickable + LDraw</span> : 'Starter Catalog Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
+          <span role="status" className="min-w-0 flex-1 text-xs text-zinc-500">{!account.probed || (account.member && catalogLoadedFor !== 1) ? 'Loading Catalog…' : !account.member ? 'Essential Parts' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? (fullCatalogReady ? <span className="sr-only">Rebrickable + LDraw</span> : needsFullCatalog ? 'Loading Full Catalog…' : 'Essential Parts') : 'Essential Parts Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
           <button
             type="button"
             onClick={() => {
@@ -1082,7 +1120,7 @@ export default function App() {
       <div className="mb-3 mt-1 flex items-center justify-between gap-3">
         <p className="text-[13px] text-zinc-500">
           <span className="font-semibold text-zinc-800">{filtered.length}</span> part{filtered.length === 1 ? "" : "s"}
-          {cat !== "All" && <> in {cat === STARTER_CATEGORY ? "Starter Catalog" : cat}</>}
+          {cat !== "All" && <> in {cat === STARTER_CATEGORY ? "Essential Parts" : cat}</>}
         </p>
         {filtered.length > 0 && filtered.length <= ADD_BATCH && (
           <button
@@ -1965,7 +2003,9 @@ export default function App() {
                 </div>
                 {account.member ? (
                   catalogStatus === "ready" ? (
-                    <SetPartsReview onClose={closeSets} onAddItems={addSetParts} partsById={PART_MAP} style={displaySettings.style} drawingColor={artworkColor} />
+                    <Suspense fallback={<p role="status" className="py-10 text-sm text-zinc-600">Loading…</p>}>
+                      <SetPartsReview onClose={closeSets} onAddItems={addSetParts} partsById={PART_MAP} style={displaySettings.style} drawingColor={artworkColor} />
+                    </Suspense>
                   ) : (
                     <p role="status" className="py-10 text-sm text-zinc-600">Loading the full catalog…</p>
                   )
@@ -1983,7 +2023,9 @@ export default function App() {
                   <h2 ref={aboutHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">About This Project</h2>
                   <button type="button" onClick={closeAbout} className={HEADER_BTN}>Back to Parts Catalog</button>
                 </div>
-                <AboutPage embedded admin={!!account.member?.admin} />
+                <Suspense fallback={<p role="status" className="py-10 text-sm text-zinc-600">Loading…</p>}>
+                  <AboutPage embedded admin={!!account.member?.admin} />
+                </Suspense>
               </>
             )}
             {showFavorites && account.member && (
@@ -2055,17 +2097,23 @@ export default function App() {
               </section>
             )}
             {showAccount && (
-              <AccountPage
-                account={account}
-                settings={settings}
-                queue={queue}
-                onOpenSet={applySaved}
-                notify={notify}
-                onClose={closeAccount}
-                headingRef={accountHeadingRef}
-              />
+              <Suspense fallback={<p role="status" className="py-10 text-sm text-zinc-600">Loading…</p>}>
+                <AccountPage
+                  account={account}
+                  settings={settings}
+                  queue={queue}
+                  onOpenSet={applySaved}
+                  notify={notify}
+                  onClose={closeAccount}
+                  headingRef={accountHeadingRef}
+                />
+              </Suspense>
             )}
-            {adminPart !== null && account.member?.admin && <AdminPanel initialPartId={adminPart || undefined} onClose={() => pageReload()} />}
+            {adminPart !== null && account.member?.admin && (
+              <Suspense fallback={null}>
+                <AdminPanel initialPartId={adminPart || undefined} onClose={() => pageReload()} />
+              </Suspense>
+            )}
             <div hidden={showAbout || showSets || showFavorites || showAccount || adminPart !== null}>{catalog}</div>
           </div>
           <div className={cn("w-full px-4 sm:px-6 lg:w-auto lg:px-0", mobileTab !== "labels" && "hidden lg:block")}>

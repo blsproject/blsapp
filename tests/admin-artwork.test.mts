@@ -8,15 +8,25 @@ import {
 const shapes = [{ pts: [[0, 0], [1, 0], [1, 1]], closed: true, fill: 0.5, stroke: 0, w: 1 }];
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+// The rows form the server sends for ?format=rows: hidden and deleted parts are dropped server-side.
+const ROW_COLUMNS = ['id', 'name', 'cat', 'drawingId', 'artwork', 'imageHidden', 'adminOverride'];
+function rowsPayload(parts: any[]) {
+  const visible = parts.filter(p => !p.hidden && !p.deleted);
+  return {
+    count: visible.length, source: 'test', columns: ROW_COLUMNS,
+    rows: visible.map(p => [p.id, p.name, p.cat, p.drawingId, p.artwork, !!p.imageHidden, !!p.adminOverride]),
+  };
+}
+
 // Routes the catalog endpoints through a mock; every requested URL is recorded.
 function mockFetch(parts: unknown[] | (() => Response), calls: string[]) {
   const original = globalThis.fetch;
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = String(input);
     calls.push(url);
-    if (url === '/api/catalog') {
+    if (url === '/api/catalog?format=rows') {
       if (typeof parts === 'function') return parts();
-      return Response.json({ count: parts.length, source: 'test', parts });
+      return Response.json(rowsPayload(parts as any[]));
     }
     if (url.startsWith('/api/drawings/')) return Response.json({ shapes });
     if (url.startsWith('/api/catalog-artwork/')) return new Response(png, { headers: { 'content-type': 'image/png' } });
@@ -184,7 +194,7 @@ test('transient catalog failures are retried before succeeding', async () => {
     attempts++;
     return attempts === 1
       ? new Response('busy', { status: 503 })
-      : Response.json({ count: 1, source: 'test', parts: [{ id: 'retry-a', name: 'Retry', cat: 'Other', drawingId: null }] });
+      : Response.json(rowsPayload([{ id: 'retry-a', name: 'Retry', cat: 'Other', drawingId: null }]));
   }, calls);
   try {
     await loadFullCatalog();

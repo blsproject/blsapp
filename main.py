@@ -44,7 +44,7 @@ import re
 import threading
 import time
 import zipfile
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -1520,44 +1520,102 @@ CATALOG_VARY = "Accept-Encoding, Cookie"
 
 
 class _BuiltCatalog:
-    """One tier's serialised catalog plus lazily compressed encodings."""
+    """One tier's serialised catalog in two shapes, each with lazily compressed encodings.
 
-    def __init__(self, base: bytes, digest: str, raw: bytes, tier: str) -> None:
+    ``raw`` is the object form (``parts`` as objects): the default, used by the API tests and
+    any other reader. ``rows_raw`` is the frontend form: each part is one array in
+    ``CATALOG_ROW_COLUMNS`` order, which the browser decodes into far fewer objects.
+    """
+
+    def __init__(
+        self, base: bytes, digest: str, raw: bytes, rows_raw: bytes, tier: str, categories: list[dict] | None = None
+    ) -> None:
         self.base = base
         self.digest = digest
+        self.categories = categories or []
         self.raw = raw
+        self.rows_raw = rows_raw
         # Weak validator: one ETag for every Content-Encoding of the same JSON.
-        # The tier prefix keeps a guest copy from ever matching a member copy.
-        self.etag = f'W/"{tier}-{hashlib.sha256(raw).hexdigest()[:24]}"'
-        self._encoded: dict[str, bytes] = {}
+        # The tier prefix keeps a guest copy from ever matching a member copy, and the
+        # rows variant gets its own prefix so the two shapes never share a validator.
+        self.etag = _weak_etag(tier, raw)
+        self.rows_etag = _weak_etag(f"{tier}-rows", rows_raw)
+        self._encoded: dict[tuple[bool, str], bytes] = {}
         self._lock = threading.Lock()
 
-    def encoded(self, encoding: str) -> bytes:
+    def variant(self, rows: bool) -> tuple[bytes, str]:
+        return (self.rows_raw, self.rows_etag) if rows else (self.raw, self.etag)
+
+    def encoded(self, encoding: str, rows: bool = False) -> bytes:
+        raw = self.rows_raw if rows else self.raw
         if encoding == "identity":
-            return self.raw
+            return raw
+        key = (rows, encoding)
         with self._lock:
-            body = self._encoded.get(encoding)
+            body = self._encoded.get(key)
             if body is None:
                 if encoding == "br":
-                    body = brotli.compress(self.raw, quality=BROTLI_QUALITY)
+                    body = brotli.compress(raw, quality=BROTLI_QUALITY)
                 else:
-                    body = gzip.compress(self.raw, compresslevel=6, mtime=0)
-                self._encoded[encoding] = body
+                    body = gzip.compress(raw, compresslevel=6, mtime=0)
+                self._encoded[key] = body
             return body
 
 
+def _weak_etag(tier: str, raw: bytes) -> str:
+    return f'W/"{tier}-{hashlib.sha256(raw).hexdigest()[:24]}"'
+
+
+# Column order of each row in the ``format=rows`` catalog.
+CATALOG_ROW_COLUMNS = ["id", "name", "cat", "drawingId", "artwork", "imageHidden", "adminOverride"]
+
+
+def _rows_json(document: dict) -> bytes:
+    """The rows form of a catalog document. Hidden and deleted parts are dropped here, which
+    is what the frontend does with them, so both forms show the same library."""
+    rows = [
+        [
+            part["id"],
+            part.get("name"),
+            part.get("cat"),
+            part.get("drawingId"),
+            part.get("artwork"),
+            bool(part.get("imageHidden")),
+            bool(part.get("adminOverride")),
+        ]
+        for part in document["parts"]
+        if not (part.get("hidden") or part.get("deleted"))
+    ]
+    envelope = {key: value for key, value in document.items() if key != "parts"}
+    envelope["columns"] = CATALOG_ROW_COLUMNS
+    envelope["rows"] = rows
+    return json.dumps(envelope, separators=(",", ":")).encode()
+
+
 _catalog_built: dict[str, _BuiltCatalog] = {}
-_catalog_build_locks = {"member": threading.Lock(), "guest": threading.Lock()}
+_catalog_build_locks = {"member": threading.Lock(), "guest": threading.Lock(), "member-starter": threading.Lock()}
 
 
-def _build_catalog_snapshot(member: bool) -> _BuiltCatalog:
-    tier = "member" if member else "guest"
-    base = catalog.payload() if member else catalog.starter_payload()
+def _category_counts(parts: list[dict]) -> list[dict]:
+    """Visible category names with part counts, the same parts the library would list."""
+    counts = Counter(
+        part["cat"] for part in parts if part.get("cat") and not (part.get("hidden") or part.get("deleted"))
+    )
+    return [{"name": name, "count": counts[name]} for name in sorted(counts)]
+
+
+def _build_catalog_snapshot(member: bool, starter: bool = False) -> _BuiltCatalog:
+    """Build one catalog variant. ``starter`` gives a member the free-tier parts, with the full catalog's categories."""
+    starter = bool(member and starter)
+    tier = "member-starter" if starter else ("member" if member else "guest")
+    base = catalog.payload() if (member and not starter) else catalog.starter_payload()
     snap = admin_console.overlay_snapshot()
     digest = admin_console.overlay_digest(snap)
     hit = _catalog_built.get(tier)
     if hit is not None and hit.base is base and hit.digest == digest:
         return hit
+    # The full member variant is built first (its own lock), so a starter build can read its categories.
+    full_categories = _build_catalog_snapshot(True).categories if starter else None
     with _catalog_build_locks[tier]:
         hit = _catalog_built.get(tier)
         if hit is not None and hit.base is base and hit.digest == digest:
@@ -1571,15 +1629,16 @@ def _build_catalog_snapshot(member: bool) -> _BuiltCatalog:
                     part["drawingId"] = None
         document["count"] = len(document["parts"])
         document["drawingCount"] = sum(bool(p.get("artwork") or p.get("drawingId")) for p in document["parts"])
+        document["categories"] = full_categories if starter else _category_counts(document["parts"])
         raw = json.dumps(document, separators=(",", ":")).encode()
-        built = _BuiltCatalog(base, digest, raw, tier)
+        built = _BuiltCatalog(base, digest, raw, _rows_json(document), tier, categories=document["categories"])
         _catalog_built[tier] = built
         return built
 
 
-def _built_catalog(member: bool) -> _BuiltCatalog:
+def _built_catalog(member: bool, starter: bool = False) -> _BuiltCatalog:
     with _catalog_state_lock:
-        return _build_catalog_snapshot(member)
+        return _build_catalog_snapshot(member, starter)
 
 
 def _accepted_encodings(header: str) -> set[str]:
@@ -1623,9 +1682,11 @@ def _warm_catalog() -> None:
     """Build both tiers in the background so the first sign-in after a restart is fast."""
     if not rebrickable.available and not source.available:
         return
-    for member in (True, False):
+    for member, starter in ((True, False), (False, False), (True, True)):
         try:
-            _built_catalog(member).encoded("br")
+            built = _built_catalog(member, starter=starter)
+            built.encoded("br")
+            built.encoded("br", rows=True)
         except Exception as error:  # noqa: BLE001 - warming is best effort
             print(f"[catalog] warm-up skipped: {error}")
             return
@@ -1634,6 +1695,7 @@ def _warm_catalog() -> None:
 @app.on_event("startup")
 def _start_catalog_warmup() -> None:
     threading.Thread(target=_warm_catalog, name="catalog-warmup", daemon=True).start()
+    threading.Thread(target=set_import.warm_import_maps, name="import-warmup", daemon=True).start()
 
 
 @app.get("/api/catalog")
@@ -1641,18 +1703,22 @@ def get_catalog(request: Request) -> Response:
     if not rebrickable.available and not source.available:
         raise HTTPException(status_code=503, detail="Part catalog data is not available")
     member = optional_member(request)
-    built = _built_catalog(bool(member))
+    # Members can ask for the free-tier parts only; the response still carries the full category list.
+    starter_scope = request.query_params.get("scope") == "starter"
+    built = _built_catalog(bool(member), starter=starter_scope)
+    rows = request.query_params.get("format") == "rows"
+    _, etag = built.variant(rows)
     headers = {
         "Cache-Control": CATALOG_CACHE_CONTROL,
         "Vary": CATALOG_VARY,
-        "ETag": built.etag,
+        "ETag": etag,
     }
-    if _etag_matches(request.headers.get("if-none-match", ""), built.etag):
+    if _etag_matches(request.headers.get("if-none-match", ""), etag):
         return Response(status_code=304, headers=headers)
     encoding = _pick_encoding(request.headers.get("accept-encoding", ""))
     if encoding != "identity":
         headers["Content-Encoding"] = encoding
-    return Response(content=built.encoded(encoding), media_type="application/json", headers=headers)
+    return Response(content=built.encoded(encoding, rows=rows), media_type="application/json", headers=headers)
 
 
 @app.get("/api/drawings/{part_id:path}")

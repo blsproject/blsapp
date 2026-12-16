@@ -33,7 +33,6 @@ import {
   createSubmission,
   deleteSet,
   getSet,
-  initials,
   listSets,
   listSubmissions,
   renameSet,
@@ -49,6 +48,7 @@ import {
   type SubmissionState,
 } from "@/lib/account";
 import type { useAccountSync } from "@/lib/useAccountSync";
+import { AccountAvatar } from "@/components/AccountAvatar";
 
 type Account = ReturnType<typeof useAccountSync>;
 
@@ -69,24 +69,6 @@ const timeAgo = (d: Date) => {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 };
-
-export function AccountAvatar({ account, className }: { account: Account; className?: string }) {
-  const m = account.member;
-  return (
-    <span
-      className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-white",
-        className,
-      )}
-      aria-hidden
-    >
-      {m ? initials(m) : "?"}
-      {m && account.status === "error" && (
-        <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white" />
-      )}
-    </span>
-  );
-}
 
 /**
  * Full account view, shown in place of the parts catalog (same pattern as About,

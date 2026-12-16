@@ -179,6 +179,15 @@ def _part_names() -> dict[str, str]:
         return {row["part_num"].strip(): (row.get("name") or "").strip() for row in csv.DictReader(handle)}
 
 
+def warm_import_maps() -> None:
+    """Load the three lookup maps ahead of the first import. Missing data is left for the request to report."""
+    for loader in (_bricklink_map, _element_map, _part_names):
+        try:
+            loader()
+        except ImportDataError:
+            return
+
+
 def _resolve_bricklink(item_id: str) -> str | None:
     entries = _bricklink_map().get(item_id, ())
     # Prefer the mapping Rebrickable flags as the import ID. Otherwise accept only an unambiguous single mapping.

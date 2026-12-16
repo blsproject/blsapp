@@ -11,14 +11,16 @@ test('hybrid preserves starter artwork, exact mappings and remote fallback', asy
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     requests.push(String(url));
-    if (String(url) === '/api/catalog') return Response.json({ count: 7, source: 'test', parts: [
-      { id: '3001', name: 'Brick 2 x 4', cat: 'Bricks', drawingId: '3001' },
-      { id: '3069b', name: 'Tile 1 x 2 with Groove', cat: 'Tiles', drawingId: '3069b' },
-      { id: '3811', name: 'Baseplate 32 x 32', cat: 'Baseplates', drawingId: '3811' },
-      { id: '3001pr0001', name: 'Printed brick', cat: 'Bricks', drawingId: '3001pr0001' },
-      { id: '3062b', name: 'Open stud', cat: 'Round', drawingId: '3062b' },
-      { id: 'special', name: 'Specialty', cat: 'Other', drawingId: 'special-geometry' },
-      { id: 'no-art', name: 'Text only', cat: 'Other', drawingId: null },
+    if (String(url) === '/api/catalog?format=rows') return Response.json({ count: 7, source: 'test',
+      columns: ['id', 'name', 'cat', 'drawingId', 'artwork', 'imageHidden', 'adminOverride'],
+      rows: [
+      ['3001', 'Brick 2 x 4', 'Bricks', '3001', undefined, false, false],
+      ['3069b', 'Tile 1 x 2 with Groove', 'Tiles', '3069b', undefined, false, false],
+      ['3811', 'Baseplate 32 x 32', 'Baseplates', '3811', undefined, false, false],
+      ['3001pr0001', 'Printed brick', 'Bricks', '3001pr0001', undefined, false, false],
+      ['3062b', 'Open stud', 'Round', '3062b', undefined, false, false],
+      ['special', 'Specialty', 'Other', 'special-geometry', undefined, false, false],
+      ['no-art', 'Text only', 'Other', null, undefined, false, false],
     ] });
     return Response.json({ shapes: [{ pts: [[0, 0], [1, 0], [1, 1]], closed: true, fill: 0.5, stroke: 0, w: 1 }] });
   };
