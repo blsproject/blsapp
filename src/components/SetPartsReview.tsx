@@ -296,8 +296,14 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
 
           {!isReady && (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-4">
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Or import a file: Rebrickable inventory CSV, BrickLink XML, BrickStore BSX, or LEGO Pick-a-Brick CSV.
+              <p className="text-sm leading-relaxed text-zinc-600">
+                Got a list already? Import your part file from{" "}
+                <a className="font-semibold underline underline-offset-2" href="https://rebrickable.com/" target="_blank" rel="noreferrer">Rebrickable</a>{" "}
+                (CSV), <a className="font-semibold underline underline-offset-2" href="https://www.bricklink.com/" target="_blank" rel="noreferrer">BrickLink</a>{" "}
+                (XML), <a className="font-semibold underline underline-offset-2" href="https://brickstore.dev/" target="_blank" rel="noreferrer">BrickStore</a>{" "}
+                (BSX), or{" "}
+                <a className="font-semibold underline underline-offset-2" href="https://www.lego.com/en-us/pick-and-build/pick-a-brick" target="_blank" rel="noreferrer">LEGO® Pick-a-Brick</a>{" "}
+                (CSV) to generate labels in seconds.
               </p>
               <input
                 ref={fileRef}
