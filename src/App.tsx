@@ -362,11 +362,25 @@ function CatalogVirtualGrid({ items, renderItem }: { items: Part[]; renderItem: 
   // offset is the scroll margin. Re-measure whenever the page's height changes above it.
   useLayoutEffect(() => {
     const measure = () => {
-      if (listRef.current) setScrollMargin(listRef.current.getBoundingClientRect().top + window.scrollY);
+      if (!listRef.current) return;
+      // Scroll margins are pixel offsets. Rounding prevents sub-pixel ResizeObserver
+      // jitter (including body-height changes caused by row measurement) from
+      // repeatedly changing the virtual range and remounting measured rows.
+      const next = Math.round(listRef.current.getBoundingClientRect().top + window.scrollY);
+      setScrollMargin((current) => current === next ? current : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(document.body);
+    // Watch only content before this grid in the layout tree. Observing body also
+    // observes the virtualized grid itself; row measurements then feed back into
+    // scrollMargin and can trigger repeated row remounts.
+    let node: HTMLElement | null = listRef.current;
+    while (node?.parentElement) {
+      for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+        observer.observe(sibling);
+      }
+      node = node.parentElement;
+    }
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
