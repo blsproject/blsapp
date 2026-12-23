@@ -16,3 +16,4 @@ fetch_data data/rebrickable-categories.csv.gz https://cdn.rebrickable.com/media/
 fetch_data data/rebrickable-relationships.csv.gz https://cdn.rebrickable.com/media/downloads/part_relationships.csv.gz
 fetch_data data/rebrickable-elements.csv.gz https://cdn.rebrickable.com/media/downloads/elements.csv.gz
 fetch_data data/rebrickable-part-mappings.csv.gz https://cdn.rebrickable.com/media/downloads/part_mappings.csv.gz
+fetch_data data/rebrickable-colors.csv.gz https://cdn.rebrickable.com/media/downloads/colors.csv.gz

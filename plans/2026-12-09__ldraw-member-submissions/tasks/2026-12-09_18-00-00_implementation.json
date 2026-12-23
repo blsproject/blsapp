@@ -1,0 +1,27 @@
+[
+  {
+    "content": "[1-1] Review LDraw backend routes, archive lifecycle, and validation gaps",
+    "id": "1-1",
+    "status": "completed"
+  },
+  {
+    "content": "[1-2] Integrate member submissions startup, routes, retention cleanup, and account deletion",
+    "id": "1-2",
+    "status": "completed"
+  },
+  {
+    "content": "[2-1] Add Admin LDraw scan, cadence, selected-pull, and Submissions moderation UI",
+    "id": "2-1",
+    "status": "completed"
+  },
+  {
+    "content": "[2-2] Add member submission form and submission status UI",
+    "id": "2-2",
+    "status": "completed"
+  },
+  {
+    "content": "[3-1] Add and run backend/frontend tests plus type, lint, and production checks",
+    "id": "3-1",
+    "status": "in_progress"
+  }
+]

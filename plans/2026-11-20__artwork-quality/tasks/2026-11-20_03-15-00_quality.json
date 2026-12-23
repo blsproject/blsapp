@@ -1,0 +1,17 @@
+[
+  {
+    "id": "1",
+    "content": "[quality-1] self: Default artwork filter on and update browser expectations",
+    "status": "completed"
+  },
+  {
+    "id": "2",
+    "content": "[quality-2] delegate: Improve LDraw curve resolution and remove artificial mesh outlines with regression tests",
+    "status": "completed"
+  },
+  {
+    "id": "3",
+    "content": "[quality-3] self: Run rendering, browser and export checks; commit scoped changes",
+    "status": "completed"
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[build-1] delegate: Add persisted barcode caption size presets and renderer tests.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[build-2] self: Add matching S/M/L selector and rename caption switches.",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[verify-1] self: Update browser coverage, run checks, and commit intended files.",
+    "id": "3",
+    "status": "completed"
+  }
+]

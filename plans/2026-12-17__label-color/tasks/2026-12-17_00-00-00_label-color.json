@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[label-color-1] Trace artwork style/color setting and thermal handling (self)",
+    "id": "[label-color-1]",
+    "status": "completed"
+  },
+  {
+    "content": "[label-color-2] Add saved white/Part Color label-color mode, picker control for non-thermal outputs, and rendering behavior (self)",
+    "id": "[label-color-2]",
+    "status": "completed"
+  },
+  {
+    "content": "[label-color-3] Validate backup/settings compatibility and add rendering/UI regressions (self)",
+    "id": "[label-color-3]",
+    "status": "completed"
+  },
+  {
+    "content": "[label-color-4] Run TypeScript, lint, and focused tests; inspect preview (self)",
+    "id": "[label-color-4]",
+    "status": "completed"
+  }
+]

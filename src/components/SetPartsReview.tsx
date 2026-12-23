@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, ChevronDown, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ensureDrawing, drawingAvailable } from "@/lib/artwork-catalog";
 import { drawingPrims, type Settings } from "@/lib/label";
@@ -8,10 +8,21 @@ import {
   fetchSetParts,
   normalizeSetNumber,
   swatchColor,
+  type SetPart,
   type SetPartsResponse,
 } from "@/lib/set-inventory";
 import { parseRebrickableInventoryCsv } from "@/lib/inventory-csv";
 import { importSetFile, SET_FILE_ACCEPT } from "@/lib/set-file-import";
+import { fetchLegoColors, paletteDisplayName } from "@/lib/lego-colors";
+import {
+  colorEntries,
+  indexPalette,
+  initialSelection,
+  legacyEntries,
+  type PaletteIndex,
+  type SetEntry,
+  type SetPartsSelection,
+} from "@/lib/set-part-colors";
 
 export interface SetPartsReviewCatalogPart {
   id: string;
@@ -21,7 +32,7 @@ export interface SetPartsReviewCatalogPart {
 
 export interface SetPartsReviewProps {
   onClose: () => void;
-  onAddItems: (items: { partId: string; quantity: number }[]) => void;
+  onAddItems: (items: SetPartsSelection[]) => void;
   partsById: ReadonlyMap<string, SetPartsReviewCatalogPart>;
   style?: Settings["style"];
   drawingColor?: string;
@@ -47,12 +58,22 @@ const parseQty = (value: string): number | null => {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** Color mode uses one entry per imported color; otherwise one entry per part (legacy). */
+const buildEntries = (parts: SetPart[], colorMode: boolean, palette: PaletteIndex | null | undefined, isMatched: (id: string) => boolean): SetEntry[] =>
+  colorMode && palette ? colorEntries(parts, palette, isMatched) : legacyEntries(parts, isMatched);
+
 export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded", drawingColor = "#333333" }: SetPartsReviewProps) {
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
   const [state, setState] = useState<LoadState>({ status: "idle" });
   const [selection, setSelection] = useState<Record<string, Selection>>({});
   const [importNote, setImportNote] = useState<string | null>(null);
+  /** One-time per loaded set. Off by default; never persisted. */
+  const [colorMode, setColorMode] = useState(false);
+  /** undefined = loading, null = unavailable, otherwise the palette keyed by Rebrickable color id. */
+  const [palette, setPalette] = useState<PaletteIndex | null | undefined>(undefined);
+  /** Part ids whose color list is collapsed. Multicolor parts start expanded. */
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -63,6 +84,17 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
   useEffect(() => {
     if (state.status === "idle") inputRef.current?.focus();
   }, [state.status]);
+
+  // Palette (with Rebrickable ids) is cached per page load; a failure only disables color mode.
+  useEffect(() => {
+    let live = true;
+    fetchLegoColors().then((colors) => {
+      if (live) setPalette(colors ? indexPalette(colors.map((c) => ({ id: c.id, name: paletteDisplayName(c), hex: c.hex }))) : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const [thumbVersion, setThumbVersion] = useState(0);
   const thumbIds = useMemo(
@@ -75,6 +107,8 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
     Promise.allSettled(thumbIds.map((id) => ensureDrawing(id))).then(() => { if (live) setThumbVersion((version) => version + 1); });
     return () => { live = false; };
   }, [thumbIds]);
+
+  const isMatched = (partId: string) => partsById.has(partId);
 
   const rows = useMemo(() => {
     if (state.status !== "ready") return [];
@@ -93,9 +127,26 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
   const matchedRows = rows.filter((r) => r.matched);
   const unmatchedRows = rows.filter((r) => !r.matched);
 
-  const selectedRows = matchedRows.filter((r) => selection[r.partId]?.checked);
-  const invalidSelected = selectedRows.filter((r) => parseQty(selection[r.partId]?.qty ?? "") === null);
-  const canAdd = selectedRows.length > 0 && invalidSelected.length === 0;
+  const entries = useMemo(
+    () => (state.status === "ready" ? buildEntries(state.data.parts, colorMode, palette, (id) => partsById.has(id)) : []),
+    [state, colorMode, palette, partsById],
+  );
+  const entriesByPart = useMemo(() => {
+    const map = new Map<string, SetEntry[]>();
+    for (const entry of entries) {
+      const list = map.get(entry.partId);
+      if (list) list.push(entry);
+      else map.set(entry.partId, [entry]);
+    }
+    return map;
+  }, [entries]);
+
+  const selectableEntries = entries.filter((e) => !e.unavailable);
+  const selectedEntries = selectableEntries.filter((e) => selection[e.key]?.checked);
+  const invalidSelected = selectedEntries.filter((e) => parseQty(selection[e.key]?.qty ?? "") === null);
+  const canAdd = selectedEntries.length > 0 && invalidSelected.length === 0;
+
+  const seedFor = (parts: SetPart[], mode: boolean) => initialSelection(buildEntries(parts, mode, palette, isMatched));
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -114,13 +165,9 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
     try {
       const data = await fetchSetParts(setNum, controller.signal);
       if (controller.signal.aborted) return;
-      const initial: Record<string, Selection> = {};
-      for (const part of data.parts) {
-        if (partsById.has(part.partId)) {
-          initial[part.partId] = { checked: true, qty: "1" };
-        }
-      }
-      setSelection(initial);
+      setColorMode(false);
+      setCollapsed(new Set());
+      setSelection(seedFor(data.parts, false));
       setState({ status: "ready", data });
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -132,17 +179,16 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
   const changeSet = () => {
     abortRef.current?.abort();
     setSelection({});
+    setColorMode(false);
     setInputError(null);
     setImportNote(null);
     setState({ status: "idle" });
   };
 
   const applyLoaded = (data: SetPartsResponse, note: string | null) => {
-    const initial: Record<string, Selection> = {};
-    for (const part of data.parts) {
-      if (partsById.has(part.partId)) initial[part.partId] = { checked: true, qty: "1" };
-    }
-    setSelection(initial);
+    setColorMode(false);
+    setCollapsed(new Set());
+    setSelection(seedFor(data.parts, false));
     setImportNote(note);
     setState({ status: "ready", data });
   };
@@ -199,18 +245,36 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
     }
   };
 
-  const updateRow = (partId: string, patch: Partial<Selection>) => {
+  const toggleColorMode = (on: boolean) => {
+    if (state.status !== "ready") return;
+    setColorMode(on);
+    setCollapsed(new Set());
+    setSelection(seedFor(state.data.parts, on));
+  };
+
+  const togglePart = (partId: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(partId)) next.delete(partId);
+      else next.add(partId);
+      return next;
+    });
+  };
+
+  const updateRow = (key: string, patch: Partial<Selection>) => {
     setSelection((prev) => ({
       ...prev,
-      [partId]: { ...(prev[partId] ?? { checked: true, qty: "" }), ...patch },
+      [key]: { ...(prev[key] ?? { checked: true, qty: "" }), ...patch },
     }));
   };
+
+  const allSelectableChecked = selectableEntries.length > 0 && selectedEntries.length === selectableEntries.length;
 
   const setAllChecked = (checked: boolean) => {
     setSelection((prev) => {
       const next = { ...prev };
-      for (const r of matchedRows) {
-        next[r.partId] = { ...(prev[r.partId] ?? { qty: "1" }), checked };
+      for (const e of selectableEntries) {
+        next[e.key] = { ...(prev[e.key] ?? { qty: "1" }), checked };
       }
       return next;
     });
@@ -219,9 +283,10 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
   const addSelected = () => {
     if (!canAdd) return;
     onAddItems(
-      selectedRows.map((r) => ({
-        partId: r.partId,
-        quantity: parseQty(selection[r.partId].qty) as number,
+      selectedEntries.map((e) => ({
+        partId: e.partId,
+        quantity: parseQty(selection[e.key].qty) as number,
+        ...(e.partColor ? { partColor: e.partColor } : {}),
       })),
     );
   };
@@ -229,7 +294,74 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
   const isLoading = state.status === "loading";
   const isReady = state.status === "ready";
   const loadedSet = isReady ? state.data.set : null;
-  const allMatchedChecked = matchedRows.length > 0 && selectedRows.length === matchedRows.length;
+
+  const colorModeDisabled = !isReady || palette === undefined || palette === null;
+  const colorModeHint =
+    palette === null
+      ? "Color list unavailable right now."
+      : palette === undefined
+        ? "Loading color list…"
+        : "Matches each imported color to the LEGO palette. Unmatched colors stay unselected.";
+
+  const renderThumb = (partId: string, matched: boolean) => (
+    <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-black/5 bg-zinc-50" aria-hidden="true">
+      {matched && drawingAvailable(partId) ? (
+        <PrimsSvg
+          key={`${partId}-${thumbVersion}`}
+          prims={drawingPrims(partId, { x: 5, y: 5, w: 90, h: 64 }, 1.15, style, drawingColor, true)}
+          w={100}
+          h={74}
+          className="size-full"
+        />
+      ) : null}
+    </span>
+  );
+
+  const renderQty = (key: string, sel: Selection | undefined, disabled: boolean) => {
+    const qtyValid = parseQty(sel?.qty ?? "") !== null;
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <label htmlFor={`qty-${key}`} className="sr-only">
+          Quantity for {key}
+        </label>
+        <input
+          id={`qty-${key}`}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          step={1}
+          disabled={disabled || !sel?.checked}
+          value={sel?.qty ?? ""}
+          aria-invalid={sel?.checked && !qtyValid ? true : undefined}
+          onChange={(e) => updateRow(key, { qty: e.target.value })}
+          className={cn(
+            "h-8 w-20 rounded-lg border bg-white px-2 text-right text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] disabled:bg-zinc-50 disabled:text-zinc-400",
+            sel?.checked && !qtyValid ? "border-red-400" : "border-black/10",
+          )}
+        />
+        {sel?.checked && !qtyValid && <span className="text-[11px] text-red-600">Whole number ≥ 1</span>}
+      </div>
+    );
+  };
+
+  /** Palette color chip (filled) or an unresolved marker (dashed, unfilled). Display only. */
+  const renderColorChip = (entry: SetEntry | undefined) => (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "inline-block size-3 shrink-0 rounded-full ring-1",
+        entry?.partColor ? "ring-black/10" : "border border-dashed border-amber-600 ring-0",
+      )}
+      style={entry?.partColor ? { backgroundColor: entry.partColor.hex } : undefined}
+    />
+  );
+
+  const renderUnresolved = (reason: string) => (
+    <span className="inline-flex items-center gap-1 font-medium text-amber-700">
+      <AlertCircle className="size-3.5" aria-hidden="true" />
+      {reason}
+    </span>
+  );
 
   return (
     <div className="mx-auto w-full max-w-3xl pb-28 pt-6 lg:pb-10">
@@ -297,7 +429,9 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
           {!isReady && (
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-black/5 pt-4">
               <p className="text-sm leading-relaxed text-zinc-600">
-                Got a list already? Import your part file from{" "}
+                Got a list already?
+                <br />
+                Import your part file from{" "}
                 <a className="font-semibold underline underline-offset-2" href="https://rebrickable.com/" target="_blank" rel="noreferrer">Rebrickable</a>{" "}
                 (CSV), <a className="font-semibold underline underline-offset-2" href="https://www.bricklink.com/" target="_blank" rel="noreferrer">BrickLink</a>{" "}
                 (XML), <a className="font-semibold underline underline-offset-2" href="https://brickstore.dev/" target="_blank" rel="noreferrer">BrickStore</a>{" "}
@@ -359,8 +493,31 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
                 </div>
               </section>
 
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-black/5 px-4 py-3">
+                <div className="min-w-0">
+                  <label className={cn("flex items-center gap-2.5 text-sm font-medium text-foreground", colorModeDisabled ? "cursor-not-allowed opacity-60" : "cursor-pointer")}>
+                    <input
+                      type="checkbox"
+                      checked={colorMode}
+                      disabled={colorModeDisabled}
+                      onChange={(e) => toggleColorMode(e.target.checked)}
+                      aria-describedby="color-mode-hint"
+                      className="size-4 shrink-0 cursor-pointer rounded accent-[var(--primary)] disabled:cursor-not-allowed"
+                    />
+                    Include imported part colors
+                  </label>
+                  <p id="color-mode-hint" className="mt-1 pl-6 text-xs leading-relaxed text-muted-foreground">
+                    {colorMode
+                      ? "Each selected color prints as its own label, using its palette color."
+                      : colorModeHint}
+                  </p>
+                </div>
+              </div>
+
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Spare parts are excluded. Labels are not color-specific, so colors below are for review only.
+                {colorMode
+                  ? "Spare parts are excluded. Each selected color prints as its own label."
+                  : "Spare parts are excluded. Labels are not color-specific, so colors below are for review only."}
               </p>
               {importNote && <p className="text-xs text-muted-foreground tabular-nums">{importNote}</p>}
 
@@ -391,64 +548,159 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
                   <h3 id="parts-title" className="text-sm font-medium text-foreground">
                     {matchedRows.length} of {rows.length} part types matched
                   </h3>
-                  {matchedRows.length > 0 && (
+                  {selectableEntries.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setAllChecked(!allMatchedChecked)}
+                      onClick={() => setAllChecked(!allSelectableChecked)}
                       className="rounded-md text-xs font-medium text-[var(--primary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
                     >
-                      {allMatchedChecked ? "Clear selection" : "Select all"}
+                      {allSelectableChecked ? "Clear selection" : "Select all"}
                     </button>
                   )}
                 </div>
 
                 <ul className="divide-y divide-black/5 overflow-hidden rounded-xl border border-black/5">
                   {rows.map((r) => {
-                    const sel = selection[r.partId];
-                    const qtyValid = parseQty(sel?.qty ?? "") !== null;
-                    const checkboxId = `part-${r.partId}`;
+                    const partEntries = entriesByPart.get(r.partId) ?? [];
+                    const multi = colorMode && partEntries.length > 1;
+
+                    if (multi) {
+                      const expanded = !collapsed.has(r.partId);
+                      const selectedCount = partEntries.filter((e) => !e.unavailable && selection[e.key]?.checked).length;
+                      const unresolvedCount = partEntries.filter((e) => e.unavailable).length;
+                      const listId = `colors-${r.partId}`;
+                      return (
+                        <li key={r.partId} className="bg-white">
+                          <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
+                            <span className="size-4 shrink-0" aria-hidden="true" />
+                            {renderThumb(r.partId, r.matched)}
+                            <div className="min-w-0">
+                              <span className="block truncate text-sm font-medium text-foreground">{r.name}</span>
+                              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                                <span className="font-mono tabular-nums">{r.partId}</span>
+                                <span className="tabular-nums">
+                                  {partEntries.length} colors · {selectedCount} selected
+                                </span>
+                                {unresolvedCount > 0 && renderUnresolved(`${unresolvedCount} not in palette`)}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => togglePart(r.partId)}
+                              aria-expanded={expanded}
+                              aria-controls={listId}
+                              aria-label={`${expanded ? "Hide" : "Show"} colors for ${r.name}`}
+                              className="inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-black/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+                            >
+                              <ChevronDown className={cn("size-4 transition-transform duration-200", expanded && "rotate-180")} aria-hidden="true" />
+                            </button>
+                          </div>
+
+                          {expanded && (
+                            <ul id={listId} aria-label={`Colors for ${r.name}`} className="divide-y divide-black/5 border-t border-black/5 bg-zinc-50/60">
+                              {partEntries.map((e) => {
+                                const sel = selection[e.key];
+                                const checkboxId = `part-${e.key}`;
+                                return (
+                                  <li
+                                    key={e.key}
+                                    className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 py-2.5 pl-4 pr-4"
+                                  >
+                                    <input
+                                      id={checkboxId}
+                                      type="checkbox"
+                                      disabled={!!e.unavailable}
+                                      checked={!e.unavailable && !!sel?.checked}
+                                      onChange={(ev) => updateRow(e.key, { checked: ev.target.checked })}
+                                      aria-describedby={e.unavailable ? `${checkboxId}-status` : undefined}
+                                      className="size-4 shrink-0 cursor-pointer rounded accent-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                                    />
+                                    <span className="flex size-10 shrink-0 items-center justify-center" aria-hidden="true">
+                                      {renderColorChip(e)}
+                                    </span>
+                                    <label htmlFor={checkboxId} className={cn("min-w-0", e.unavailable ? "cursor-not-allowed" : "cursor-pointer")}>
+                                      <span className={cn("block truncate text-sm font-medium", e.unavailable ? "text-zinc-500" : "text-foreground")}>
+                                        {e.colorLabel}
+                                      </span>
+                                      <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                                        <span className="tabular-nums">×{e.setQuantity} in set</span>
+                                        {e.unavailable && <span id={`${checkboxId}-status`}>{renderUnresolved(e.unavailable)}</span>}
+                                      </span>
+                                    </label>
+                                    {e.unavailable ? (
+                                      <span className="pr-1 text-sm tabular-nums text-zinc-500" aria-hidden="true">
+                                        —
+                                      </span>
+                                    ) : (
+                                      renderQty(e.key, sel, false)
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </li>
+                      );
+                    }
+
+                    const entry = partEntries[0];
+                    const sel = entry ? selection[entry.key] : undefined;
+                    const key = entry?.key ?? r.partId;
+                    const checkboxId = `part-${key}`;
+                    const unavailable = !r.matched || !!entry?.unavailable;
                     return (
                       <li
                         key={r.partId}
                         className={cn(
                           "grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3",
-                          r.matched ? "bg-white" : "bg-zinc-50",
+                          r.matched && !unavailable ? "bg-white" : "bg-zinc-50",
                         )}
                       >
                         <input
                           id={checkboxId}
                           type="checkbox"
-                          disabled={!r.matched}
-                          checked={!!r.matched && !!sel?.checked}
-                          onChange={(e) => updateRow(r.partId, { checked: e.target.checked })}
-                          aria-describedby={r.matched ? undefined : `${checkboxId}-status`}
+                          disabled={unavailable}
+                          checked={!unavailable && !!sel?.checked}
+                          onChange={(e) => updateRow(key, { checked: e.target.checked })}
+                          aria-describedby={unavailable ? `${checkboxId}-status` : undefined}
                           className="size-4 shrink-0 cursor-pointer rounded accent-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-40"
                         />
 
-                        <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-black/5 bg-zinc-50" aria-hidden="true">
-                          {r.matched && drawingAvailable(r.partId) ? (
-                            <PrimsSvg
-                              key={`${r.partId}-${thumbVersion}`}
-                              prims={drawingPrims(r.partId, { x: 5, y: 5, w: 90, h: 64 }, 1.15, style, drawingColor, true)}
-                              w={100}
-                              h={74}
-                              className="size-full"
-                            />
-                          ) : null}
-                        </span>
+                        {renderThumb(r.partId, r.matched)}
 
-                        <label htmlFor={checkboxId} className={cn("min-w-0", r.matched ? "cursor-pointer" : "cursor-not-allowed")}>
+                        <label htmlFor={checkboxId} className={cn("min-w-0", unavailable ? "cursor-not-allowed" : "cursor-pointer")}>
                           <span
                             className={cn(
                               "block truncate text-sm font-medium",
-                              r.matched ? "text-foreground" : "text-zinc-500",
+                              !unavailable ? "text-foreground" : "text-zinc-500",
                             )}
                           >
                             {r.name}
                           </span>
                           <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                             <span className="font-mono tabular-nums">{r.partId}</span>
-                            {r.matched ? (
+                            {!r.matched ? (
+                              <span id={`${checkboxId}-status`}>{renderUnresolved("Not in catalog")}</span>
+                            ) : colorMode ? (
+                              entry && (
+                                <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                                  {entry.unavailable ? (
+                                    <span id={`${checkboxId}-status`} className="inline-flex items-center gap-1">
+                                      {renderColorChip(entry)}
+                                      <span>{entry.colorLabel}</span>
+                                      {renderUnresolved(entry.unavailable)}
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1">
+                                      {renderColorChip(entry)}
+                                      <span>
+                                        {entry.colorLabel} × {entry.setQuantity}
+                                      </span>
+                                    </span>
+                                  )}
+                                </span>
+                              )
+                            ) : (
                               r.colors.length > 0 && (
                                 <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                                   {r.colors.map((c, i) => {
@@ -470,39 +722,12 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
                                   })}
                                 </span>
                               )
-                            ) : (
-                              <span id={`${checkboxId}-status`} className="inline-flex items-center gap-1 font-medium text-amber-700">
-                                <AlertCircle className="size-3.5" aria-hidden="true" />
-                                Not in catalog
-                              </span>
                             )}
                           </span>
                         </label>
 
-                        {r.matched ? (
-                          <div className="flex flex-col items-end gap-1">
-                            <label htmlFor={`qty-${r.partId}`} className="sr-only">
-                              Quantity for {r.partId}
-                            </label>
-                            <input
-                              id={`qty-${r.partId}`}
-                              type="number"
-                              inputMode="numeric"
-                              min={1}
-                              step={1}
-                              disabled={!sel?.checked}
-                              value={sel?.qty ?? ""}
-                              aria-invalid={sel?.checked && !qtyValid ? true : undefined}
-                              onChange={(e) => updateRow(r.partId, { qty: e.target.value })}
-                              className={cn(
-                                "h-8 w-20 rounded-lg border bg-white px-2 text-right text-sm tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] disabled:bg-zinc-50 disabled:text-zinc-400",
-                                sel?.checked && !qtyValid ? "border-red-400" : "border-black/10",
-                              )}
-                            />
-                            {sel?.checked && !qtyValid && (
-                              <span className="text-[11px] text-red-600">Whole number ≥ 1</span>
-                            )}
-                          </div>
+                        {r.matched && !unavailable ? (
+                          renderQty(key, sel, false)
                         ) : (
                           <span className="pr-1 text-sm tabular-nums text-zinc-500" aria-label={`Quantity ${r.quantity}`}>
                             ×{r.quantity}
@@ -535,7 +760,7 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
         {isReady && (
           <footer className="flex items-center justify-between gap-3 border-t border-black/5 px-6 py-4">
             <p className="text-xs text-muted-foreground tabular-nums" role="status">
-              {selectedRows.length} selected
+              {selectedEntries.length} selected
               {invalidSelected.length > 0 && <span className="text-red-600"> · fix quantities to continue</span>}
             </p>
             <div className="flex items-center gap-2">
@@ -552,7 +777,7 @@ export function SetPartsReview({ onClose, onAddItems, partsById, style = "shaded
                 disabled={!canAdd}
                 className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 disabled:opacity-50"
               >
-                Add {plural(selectedRows.length, "part", "parts")} to queue
+                Add {plural(selectedEntries.length, "part", "parts")} to queue
               </button>
             </div>
           </footer>

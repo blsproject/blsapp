@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[UI-1] self: Disable QR controls and suppress QR rendering in Artwork Only",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[QA-1] delegate: Update artwork-only unit and browser regression tests",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[QA-2] self: Verify rendering and UI changes and commit",
+    "id": "3",
+    "status": "completed"
+  }
+]

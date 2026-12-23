@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[split-1] Inspect existing app routing, publishing config, and split plan constraints (self)",
+    "id": "split-1",
+    "status": "completed"
+  },
+  {
+    "content": "[split-2] Create standalone marketing project with independent build, content API configuration, and minimal backend (self)",
+    "id": "split-2",
+    "status": "completed"
+  },
+  {
+    "content": "[split-3] Prepare app project root routing and publish configuration for app subdomain (self)",
+    "id": "split-3",
+    "status": "completed"
+  },
+  {
+    "content": "[split-4] Verify both builds and focused tests; report required Workshop project creation and DNS steps (self)",
+    "id": "split-4",
+    "status": "completed"
+  }
+]

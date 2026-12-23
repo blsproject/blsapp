@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, STOCKS, resolve, type QueueItem, type Settings } from "./label";
+import { DEFAULT_SETTINGS, STOCKS, resolve, type PartColorSpec, type QueueItem, type Settings } from "./label";
 import { isCustomId, type CustomArt } from "./custom-artwork";
 import { PART_MAP } from "./artwork-catalog";
 
@@ -37,13 +37,15 @@ const finiteRange = (v: unknown, min: number, max: number, label: string): numbe
 };
 const own = (obj: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(obj, key);
 
-const COLOR_KEYS = ["drawingColor", "shadeColor", "lineColor", "borderColor", "textColor", "qrColor"] as const;
-const BOOL_KEYS = ["customTextColor", "showDrawing", "showName", "showSize", "showNumber", "centerArtwork", "numberBold", "numberUnderline", "showNumberPrefix", "border", "pluralType", "showQr", "showBarcode", "barcodeOnly", "barcodeShowTitle", "barcodeShowNumber", "brandLabel"] as const;
+const OPTIONAL_COLOR_KEYS = ["partColor"] as const;
+const COLOR_KEYS = ["drawingColor", "shadeColor", "lineColor", "borderColor", "textColor", "qrColor", "labelBackgroundColor"] as const;
+const BOOL_KEYS = ["customTextColor", "showDrawing", "showName", "showSize", "showNumber", "showPartColor", "partColorSwatch", "partColorBold", "partColorUnderline", "centerArtwork", "numberBold", "numberUnderline", "showNumberPrefix", "border", "pluralType", "showQr", "showBarcode", "barcodeOnly", "barcodeShowTitle", "barcodeShowNumber", "brandLabel"] as const;
 const STRING_ENUMS = {
   lengthMode: ["auto", "fixed"], style: ["shaded", "line", "color"], emphasis: ["name", "size", "number"],
-  typePlacement: ["left", "right"], borderStyle: ["solid", "dotted", "dashed", "double"],
+  typePlacement: ["left", "right"], artworkAlign: ["left", "right"], borderStyle: ["solid", "dotted", "dashed", "double"],
   borderCorners: ["square", "rounded"], borderWidth: ["thin", "regular", "thick"],
   borderPadding: ["tight", "normal", "roomy"], barcodeTextPlacement: ["above", "below"],
+  partColorSwatchShape: ["square", "circle", "rectangle"],
   qrPlacement: ["left", "center", "right"], tapeLayout: ["separate", "continuous"],
   barcodeTextSize: ["small", "medium", "large"],
 } as const;
@@ -56,12 +58,18 @@ function validatedSettings(input: unknown): Settings {
     if (!own(input, key)) continue;
     const value = input[key];
     if (key === "tape") out[key] = enumValue(value, [6, 9, 12, 18, 24, 36], key);
+    else if (key === "labelColor") out[key] = enumValue(value, ["white", "partColor", "transparent"], key);
     else if (key === "output") out[key] = enumValue(value, ["tape", "a4", "letter", ...Object.keys(STOCKS)], key);
     else if (key === "length") out[key] = finiteRange(value, 20, 120, key);
     else if (COLOR_KEYS.includes(key as typeof COLOR_KEYS[number])) {
-      if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value)) return fail(`${key} must be a #rrggbb colour`);
+      if (typeof value !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value)) return fail(`${key} must be a #rrggbb color`);
+      out[key] = value;
+    } else if (OPTIONAL_COLOR_KEYS.includes(key as typeof OPTIONAL_COLOR_KEYS[number])) {
+      if (typeof value !== "string" || (value !== "" && !/^#[0-9a-fA-F]{6}$/.test(value))) return fail(`${key} must be empty or a #rrggbb color`);
       out[key] = value;
     } else if (BOOL_KEYS.includes(key as typeof BOOL_KEYS[number])) out[key] = boolValue(value, key);
+    else if (key === "partColorName") out[key] = str(value, 80, key, true);
+    else if (key === "partColorCustomName") out[key] = str(value, 80, key, true);
     else if (key === "numberPrefix") out[key] = str(value, 80, key, true);
     else if (key === "elementSizes") {
       if (!isRecord(value)) return fail("elementSizes must be an object");
@@ -115,6 +123,28 @@ function validatedArtwork(input: unknown): CustomArt[] {
   });
 }
 
+function validatedPartColor(input: unknown, label: string): PartColorSpec {
+  if (!isRecord(input)) fail(`${label} must be an object`);
+  const color = str(input.color, 7, `${label}.color`);
+  if (!/^#[0-9a-fA-F]{6}$/.test(color)) fail(`${label}.color must be a #rrggbb color`);
+  const shape = input.swatchShape ?? "square";
+  if (shape !== "square" && shape !== "circle" && shape !== "rectangle") fail(`${label}.swatchShape is not recognised`);
+  const flag = (key: "swatch" | "bold" | "underline") => {
+    const v = input[key] ?? false;
+    if (typeof v !== "boolean") fail(`${label}.${key} must be true or false`);
+    return v;
+  };
+  return {
+    color,
+    name: str(input.name ?? "", 80, `${label}.name`, true),
+    customName: str(input.customName ?? "", 80, `${label}.customName`, true),
+    swatch: flag("swatch"),
+    swatchShape: shape,
+    bold: flag("bold"),
+    underline: flag("underline"),
+  };
+}
+
 function validatedQueue(input: unknown, artworks: CustomArt[], snapshot: boolean): QueueItem[] {
   if (!Array.isArray(input) || input.length > MAX_QUEUE_ITEMS) fail(`queue must contain at most ${MAX_QUEUE_ITEMS} items`);
   const artIds = new Set(artworks.map((art) => art.id));
@@ -135,6 +165,7 @@ function validatedQueue(input: unknown, artworks: CustomArt[], snapshot: boolean
     const item: QueueItem = { uid: uniqueUid, partId, qty: raw.qty };
     if (raw.name !== undefined) item.name = str(raw.name, 200, `queue[${i}].name`, true);
     if (raw.number !== undefined) item.number = str(raw.number, 120, `queue[${i}].number`, true);
+    if (raw.partColor !== undefined) item.partColor = validatedPartColor(raw.partColor, `queue[${i}].partColor`);
     if (snapshot && !isCustomId(partId) && PART_MAP.has(partId)) {
       const resolved = resolve(item);
       item.name = resolved.name;

@@ -1,0 +1,27 @@
+[
+  {
+    "content": "[stats-modal-1] StatsBanner: heading prop to hide h2 when embedded in dialog",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-modal-2] StatsDialog in SupportDialogs.tsx; remove StatsBanner from AboutPage",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-modal-3] App.tsx: About label → 'About', Stats button after About (md+) + Menu item, showStats state",
+    "id": "3",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-modal-4] Update tests: browser_about, browser_support_upload, browser_stats_content",
+    "id": "4",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-modal-5] Verify: tsc/eslint/build, node tests, browser tests on 3016, commit",
+    "id": "5",
+    "status": "completed"
+  }
+]

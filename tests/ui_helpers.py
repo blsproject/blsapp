@@ -115,7 +115,7 @@ def sign_up(page, password='Brick-test-4521'):
     account.get_by_label('Password').fill(password)
     account.get_by_role('button', name='Create Account', exact=True).last.click()
     expect(account.get_by_text(email, exact=True)).to_be_visible(timeout=15000)
-    account.get_by_role('button', name='Back to Parts Catalog').click()
+    account.get_by_role('button', name='Back to Label Studio').click()
     expect(page.get_by_role('region', name='Account', exact=True)).to_have_count(0)
     return email
 

@@ -1,0 +1,9 @@
+[project]
+name = "bls-marketing-site"
+version = "1.0.0"
+description = "Brick Label Studio marketing site static server"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.168.4",
+    "uvicorn>=0.58.0",
+]

@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[sweep-1] Add axe dependency and shared WCAG A/AA assertion helper (self)",
+    "id": "a11y-1",
+    "status": "completed"
+  },
+  {
+    "content": "[sweep-2] Add guest browser accessibility sweep for home, queue, dialogs, preview, and About (self)",
+    "id": "a11y-2",
+    "status": "completed"
+  },
+  {
+    "content": "[sweep-3] Fix serious accessible-name and contrast findings uncovered by the sweep (self)",
+    "id": "a11y-3",
+    "status": "completed"
+  },
+  {
+    "content": "[sweep-4] Run tests and review changes; decide which existing browser suites should invoke checks (self)",
+    "id": "a11y-4",
+    "status": "completed"
+  }
+]

@@ -1,0 +1,23 @@
+.shop-splash-page{min-height:100vh;background:#f8f5ef}
+.shop-splash-hero{padding:72px 6vw 64px;background:linear-gradient(115deg,#fffdf9 0%,#f8f5ef 68%,#eaf3fb 100%);border-bottom:1px solid #e5dfd5}
+.shop-splash-hero-inner{width:100%;max-width:1320px;margin:0 auto}
+.shop-splash-hero .eyebrow{display:flex;align-items:center;gap:10px;color:#5f6b79;font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+.shop-splash-hero .eyebrow-dot{width:8px;height:8px;border-radius:50%;background:#186bb0;box-shadow:0 0 0 5px #186bb01a}
+.shop-splash-hero h1{margin:24px 0 0;font-size:clamp(2.8rem,5.5vw,5rem);line-height:1.02;letter-spacing:-.055em}
+.shop-splash-hero h1 em{color:#103e63}
+.shop-splash-lede{max-width:680px;margin:24px 0 27px;color:#5f6b79;font-size:clamp(1rem,1.5vw,1.2rem);line-height:1.7}
+.shop-splash-hero .button-primary{display:inline-flex;align-items:center;gap:10px;color:#fff}
+.shop-splash-content{padding:44px 24px 82px;background:#fffdf9}
+.shop-splash-content article[aria-label]{max-width:1100px!important;padding:0!important}
+.shop-splash-content article[aria-label]>h3:first-child{display:none}
+.shop-splash-content h2{margin-top:42px}
+.shop-splash-content ul{list-style:none;padding-left:0}
+.shop-splash-content li{box-shadow:0 8px 24px #12304e0a;transition:transform .2s,box-shadow .2s}
+.shop-splash-content li:hover{transform:translateY(-3px);box-shadow:0 14px 30px #12304e14}
+.shop-splash-page .splash-footer{padding-top:40px}
+.shop-splash-content a[rel~="sponsored"]{color:#fff!important}
+.shop-splash-content a[rel~="sponsored"] svg{color:inherit}
+
+.shop-splash-page .footer-legal{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;border-top:1px solid #ffffff26;padding:18px 8px 0;color:#a9c0d6;font-size:11px}
+.shop-splash-page .footer-legal p{margin:0;max-width:560px}
+@media(max-width:700px){.shop-splash-hero{padding:55px 22px 45px}.shop-splash-content{padding:32px 18px 58px}.shop-splash-page .footer-grid{grid-template-columns:1fr 1fr;gap:28px 18px}.shop-splash-page .footer-brand-block{grid-column:1/-1}.shop-splash-page .footer-legal{flex-direction:column;gap:8px;padding-right:0;padding-left:0}}

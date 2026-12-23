@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[backup-1] delegate: Implement versioned backup format, strict validation and unit tests",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[backup-2] self: Add download/import controls and safe confirmed restore using existing state",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[backup-3] self: Verify browser round trip, malformed files, type checks and commit scoped files",
+    "id": "3",
+    "status": "completed"
+  }
+]

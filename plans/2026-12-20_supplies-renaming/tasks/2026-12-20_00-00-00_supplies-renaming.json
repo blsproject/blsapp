@@ -1,0 +1,12 @@
+[
+  {
+    "content": "[rename-1] Rename visible Shop navigation/page labels to Supplies, preserving route and behavior — self",
+    "status": "completed",
+    "id": "1"
+  },
+  {
+    "content": "[rename-2] Run frontend build verification — self",
+    "status": "completed",
+    "id": "2"
+  }
+]

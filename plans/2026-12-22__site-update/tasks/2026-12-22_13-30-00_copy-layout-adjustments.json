@@ -1,0 +1,32 @@
+[
+  {
+    "id": "[copy-1]",
+    "content": "[copy-1] Restore the members tag in the homepage stats copy and revise the import sentence",
+    "status": "in_progress"
+  },
+  {
+    "id": "[layout-1]",
+    "content": "[layout-1] Reposition homepage step prompt/counters and align target columns",
+    "status": "pending"
+  },
+  {
+    "id": "[account-1]",
+    "content": "[account-1] Show first three free-account member benefits with expandable remainder; remove duplicate image checkbox",
+    "status": "pending"
+  },
+  {
+    "id": "[about-1]",
+    "content": "[about-1] Update About page Brother affiliate link and support section presentation/copy",
+    "status": "pending"
+  },
+  {
+    "id": "[print-1]",
+    "content": "[print-1] Limit printer-feed tip to Print tab and remove Supporter-tier explainer copy",
+    "status": "pending"
+  },
+  {
+    "id": "[verify-1]",
+    "content": "[verify-1] Build and run relevant checks for the changes",
+    "status": "pending"
+  }
+]

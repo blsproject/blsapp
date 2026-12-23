@@ -1,0 +1,22 @@
+[
+  {
+    "id": "1",
+    "content": "[catalog-1] self: Finish frontend member gating and safe sign-out behavior",
+    "status": "completed"
+  },
+  {
+    "id": "2",
+    "content": "[catalog-2] delegate: Add backend tier tests and update publication checks",
+    "status": "completed"
+  },
+  {
+    "id": "3",
+    "content": "[catalog-3] self: Verify unit, build, and browser guest/member flows",
+    "status": "completed"
+  },
+  {
+    "id": "4",
+    "content": "[catalog-4] self: Review deployment settings, record context, and commit allowed files",
+    "status": "pending"
+  }
+]

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "1",
+    "content": "[server-1] main.py: member ?scope=starter tier with full-catalog categories in envelope",
+    "status": "in_progress"
+  },
+  {
+    "id": "2",
+    "content": "[client-1] artwork-catalog.ts: loadStarterCatalog, full flag, server categories and full count",
+    "status": "pending"
+  },
+  {
+    "id": "3",
+    "content": "[client-2] App.tsx: members start on starter; full load on search, non-starter category, set import, missing queue/favorite ids",
+    "status": "pending"
+  },
+  {
+    "id": "4",
+    "content": "[client-3] App.tsx dropdown: server categories and full count; status text for starter-only",
+    "status": "pending"
+  },
+  {
+    "id": "5",
+    "content": "[verify-1] Backend scope tests; JS tests; tsc/eslint/ruff; full pytest",
+    "status": "pending"
+  },
+  {
+    "id": "6",
+    "content": "[verify-2] Restart backend; browser member search flow; perf trace before/after",
+    "status": "pending"
+  }
+]

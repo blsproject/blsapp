@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[build-1] self: Restore barcode height, center text above it and implement barcode-only layout.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[build-2] self: Add Barcode Only toggle and regression tests.",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[verify-1] delegate: Review layout and mode interactions; self run verification and commit.",
+    "id": "3",
+    "status": "completed"
+  }
+]

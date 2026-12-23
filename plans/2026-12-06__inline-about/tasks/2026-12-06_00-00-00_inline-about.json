@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[build-1] self: Reuse About content in embedded mode and wire catalog-area navigation.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[test-1] self: Update navigation browser coverage and verify state preservation.",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[review-1] delegate: Review inline About behavior for regressions; commit verified changes.",
+    "id": "3",
+    "status": "completed"
+  }
+]

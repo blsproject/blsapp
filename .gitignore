@@ -1,0 +1,24 @@
+.cache/
+data/*.csv.gz
+data/*.download
+data/combined-catalog.json
+data/combined-catalog.tmp
+
+
+# Python environment / generated runtime index
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+data/complete.zip
+data/complete.zip.part
+data/catalog.json
+data/catalog.tmp
+node_modules/
+dist/
+marketing-site/node_modules/
+marketing-site/dist/
+marketing-site/.venv/
+.workshop-arena-install.lock
+src/__probe.tsx
+*.tsbuildinfo

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "1",
+    "content": "[CA-1] Add centerArtwork setting + layout",
+    "status": "completed"
+  },
+  {
+    "id": "2",
+    "content": "[CA-2] Add Center Artwork toggle in Additional Options",
+    "status": "completed"
+  },
+  {
+    "id": "3",
+    "content": "[CA-3] Tests + commit",
+    "status": "completed"
+  }
+]

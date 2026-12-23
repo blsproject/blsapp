@@ -1,0 +1,32 @@
+[
+  {
+    "content": "[build-1] delegate: Build admin authorization, members, durable catalog overrides, uploads, and audited APIs.",
+    "id": "build-1",
+    "status": "completed"
+  },
+  {
+    "content": "[build-2] delegate: Build admin dashboard and API client with member/catalog/category management.",
+    "id": "build-2",
+    "status": "completed"
+  },
+  {
+    "content": "[build-3] self: Integrate overrides into catalog/artwork routes and frontend admin-only entry points.",
+    "id": "build-3",
+    "status": "completed"
+  },
+  {
+    "content": "[verify-1] self: Bootstrap designated account, test permissions and workflows, review and commit.",
+    "id": "verify-1",
+    "status": "completed"
+  },
+  {
+    "content": "[activate-1] self: User verifies bricklabelstudio@gmail.com email, then agent runs bootstrap_admin to grant the admin role.",
+    "id": "activate-1",
+    "status": "pending"
+  },
+  {
+    "content": "[activate-2] self: User republishes the app so the live site serves the admin feature.",
+    "id": "activate-2",
+    "status": "pending"
+  }
+]

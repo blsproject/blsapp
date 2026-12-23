@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[virtual-1] Inspect catalog filtering, grid markup, scroll containers, and tests to select a virtualization strategy",
+    "id": "virtual-1",
+    "status": "completed"
+  },
+  {
+    "content": "[virtual-2] Implement responsive row virtualization for the catalog without changing favorites/admin views",
+    "id": "virtual-2",
+    "status": "in_progress"
+  },
+  {
+    "content": "[virtual-3] Add browser regression coverage for filtering, scrolling, add-to-queue, and responsive columns",
+    "id": "virtual-3",
+    "status": "pending"
+  },
+  {
+    "content": "[virtual-4] Run relevant browser, type, lint, and production checks; commit scoped changes",
+    "id": "virtual-4",
+    "status": "pending"
+  }
+]

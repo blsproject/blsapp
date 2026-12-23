@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[catalog-1] self — Inspect drawing pipeline and confirm official LDraw source availability",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[catalog-2] delegate — Add local LDraw catalog, vector rendering API, and geometry tests",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[catalog-3] self — Integrate catalog loading, pagination, drawings and safe export",
+    "id": "3",
+    "status": "completed"
+  },
+  {
+    "content": "[catalog-4] self — Verify catalog coverage, app build and live API; commit changes",
+    "id": "4",
+    "status": "pending"
+  }
+]

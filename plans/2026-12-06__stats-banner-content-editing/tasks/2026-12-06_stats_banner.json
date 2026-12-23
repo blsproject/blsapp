@@ -1,0 +1,47 @@
+[
+  {
+    "content": "[stats-1] part-level export telemetry (ExportIn partLines + member_export_parts)",
+    "id": "stats-1",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-2] public GET /api/stats/exports with week/month/year windows",
+    "id": "stats-2",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-3] StatsBanner on AboutPage",
+    "id": "stats-3",
+    "status": "completed"
+  },
+  {
+    "content": "[content-1] page_content table + admin/public endpoints",
+    "id": "content-1",
+    "status": "completed"
+  },
+  {
+    "content": "[content-2] EditableText/EditableImage pencils + editor dialog",
+    "id": "content-2",
+    "status": "completed"
+  },
+  {
+    "content": "[tests-1] backend tests for export part lines, stats, content endpoints",
+    "id": "tests-1",
+    "status": "completed"
+  },
+  {
+    "content": "[tests-2] Node unit tests for StatsBanner + pageContent client",
+    "id": "tests-2",
+    "status": "completed"
+  },
+  {
+    "content": "[tests-3] browser test for banner + pencils; restart backend; verify preview",
+    "id": "tests-3",
+    "status": "completed"
+  },
+  {
+    "content": "[commit] full pytest, typecheck, lint, build, git commit",
+    "id": "commit",
+    "status": "completed"
+  }
+]

@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { APP_URL } from "@/lib/siteUrls";
 import {
   DONATE_URL,
   HOME_URL,
@@ -69,7 +70,7 @@ export function InfoPage({
             />
           </a>
           <a
-            href="/"
+            href={APP_URL}
             aria-label="Back to Label Studio"
             title="Back to Label Studio"
             className={cn(HEADER_BTN, "ml-auto shrink-0")}

@@ -389,7 +389,7 @@ function grayHex(gray: number): string {
   return `#${h}${h}${h}`;
 }
 
-/** LBX text ink: the RGB colour when the renderer supplied one, else the gray tone. */
+/** LBX text ink: the RGB color when the renderer supplied one, else the gray tone. */
 function rgbHex(c: readonly [number, number, number]): string {
   const ch = (v: number) => Math.round(Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0)) * 255).toString(16).padStart(2, "0");
   return `#${ch(c[0])}${ch(c[1])}${ch(c[2])}`;
@@ -696,7 +696,7 @@ const grayCss = (g: number) => {
 const rgbCss = (c: readonly [number, number, number]) =>
   `rgb(${Math.round(clamp01(c[0]) * 255)},${Math.round(clamp01(c[1]) * 255)},${Math.round(clamp01(c[2]) * 255)})`;
 
-/** Perceptual luminance of a colour as 0..255, matching `ditherToInk`. */
+/** Perceptual luminance of a color as 0..255, matching `ditherToInk`. */
 export function rgbLuma(c: readonly [number, number, number]): number {
   return (0.299 * clamp01(c[0]) + 0.587 * clamp01(c[1]) + 0.114 * clamp01(c[2])) * 255;
 }

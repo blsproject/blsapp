@@ -58,6 +58,13 @@ SCHEMA = (
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS member_label_defaults (
+        user_id    TEXT PRIMARY KEY,
+        settings   JSONB NOT NULL DEFAULT '{}'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS member_label_sets (
         id         TEXT PRIMARY KEY,
         user_id    TEXT NOT NULL,
@@ -87,6 +94,8 @@ SCHEMA = (
     )
     """,
     "ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS suspended BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS supporter_hide_brand_label BOOLEAN NOT NULL DEFAULT FALSE",
+    "ALTER TABLE member_profiles ADD COLUMN IF NOT EXISTS supporter_hide_thanks BOOLEAN NOT NULL DEFAULT FALSE",
     """
     CREATE TABLE IF NOT EXISTS member_export_events (
         user_id     TEXT NOT NULL,
@@ -176,14 +185,20 @@ def member_flags(user_id: str) -> dict[str, Any]:
     try:
         with get_engine().connect() as conn:
             row = conn.execute(
-                text("SELECT tier, is_admin FROM member_profiles WHERE user_id = :u"),
+                text("SELECT tier, is_admin, supporter_hide_brand_label, supporter_hide_thanks FROM member_profiles WHERE user_id = :u"),
                 {"u": user_id},
             ).fetchone()
     except (HTTPException, SQLAlchemyError, OSError):
-        return {"admin": False, "tier": "free"}
+        return {"admin": False, "tier": "free", "supporterHideBrandLabel": False, "supporterHideThanks": False}
     if not row:
-        return {"admin": False, "tier": "free"}
-    return {"admin": bool(row.is_admin), "tier": row.tier}
+        return {"admin": False, "tier": "free", "supporterHideBrandLabel": False, "supporterHideThanks": False}
+    supporter = row.tier == "supporter"
+    return {
+        "admin": bool(row.is_admin),
+        "tier": row.tier,
+        "supporterHideBrandLabel": supporter and bool(row.supporter_hide_brand_label),
+        "supporterHideThanks": supporter and bool(row.supporter_hide_thanks),
+    }
 
 
 def optional_member(request: Request) -> dict[str, Any] | None:
@@ -285,12 +300,28 @@ def neon_auth_result(resp: httpx.Response, path: str) -> dict[str, Any]:
 # -- validation -----------------------------------------------------------------
 
 
+class PartColorIn(BaseModel):
+    color: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    name: str = Field(default="", max_length=80)
+    customName: str = Field(default="", max_length=80)
+    swatch: bool = False
+    swatchShape: Literal["square", "circle", "rectangle"] = "square"
+    bold: bool = False
+    underline: bool = False
+
+
 class QueueEntry(BaseModel):
     uid: str = Field(max_length=120)
     partId: str = Field(max_length=120)
     qty: int = Field(ge=1, le=9999)
     name: str | None = Field(default=None, max_length=2000)
     number: str | None = Field(default=None, max_length=500)
+    partColor: PartColorIn | None = None
+
+
+class SupporterPreferencesIn(BaseModel):
+    hideBrandLabel: bool = False
+    hideThanks: bool = False
 
 
 class StateIn(BaseModel):
@@ -473,6 +504,26 @@ def put_state(body: StateIn, request: Request) -> dict[str, Any]:
     return {"ok": True, "updatedAt": _iso(row.updated_at)}
 
 
+@router.put("/account/supporter-preferences")
+def put_supporter_preferences(body: SupporterPreferencesIn, request: Request) -> dict[str, bool]:
+    member = require_member(request)
+    with get_engine().begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                UPDATE member_profiles
+                SET supporter_hide_brand_label = :brand, supporter_hide_thanks = :thanks, updated_at = NOW()
+                WHERE user_id = :u AND tier = 'supporter'
+                RETURNING supporter_hide_brand_label, supporter_hide_thanks
+                """
+            ),
+            {"u": member["id"], "brand": body.hideBrandLabel, "thanks": body.hideThanks},
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=403, detail="Supporter membership required")
+    return {"hideBrandLabel": bool(row.supporter_hide_brand_label), "hideThanks": bool(row.supporter_hide_thanks)}
+
+
 def _unique(ids: list[str]) -> list[str]:
     return list(dict.fromkeys(ids))
 
@@ -527,6 +578,52 @@ def _set_summary(row: Any) -> dict[str, Any]:
         "createdAt": _iso(row.created_at),
         "updatedAt": _iso(row.updated_at),
     }
+
+
+@router.get("/account/defaults")
+def get_default(request: Request) -> dict[str, Any]:
+    """The member's saved default label settings, or ``settings: null`` when none is saved."""
+    member = require_member(request)
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            text("SELECT settings, updated_at FROM member_label_defaults WHERE user_id = :u"),
+            {"u": member["id"]},
+        ).fetchone()
+    if not row:
+        return {"settings": None, "updatedAt": None}
+    return {"settings": row.settings, "updatedAt": _iso(row.updated_at)}
+
+
+class DefaultIn(BaseModel):
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.put("/account/defaults")
+def put_default(body: DefaultIn, request: Request) -> dict[str, Any]:
+    """Save (replace) the member's single default. Settings only; the queue is never saved as a default."""
+    member = require_member(request)
+    with get_engine().begin() as conn:
+        row = conn.execute(
+            text(
+                """
+                INSERT INTO member_label_defaults (user_id, settings, updated_at)
+                VALUES (:u, CAST(:s AS JSONB), NOW())
+                ON CONFLICT (user_id) DO UPDATE SET settings = EXCLUDED.settings, updated_at = NOW()
+                RETURNING updated_at
+                """
+            ),
+            {"u": member["id"], "s": _dump(body.settings)},
+        ).fetchone()
+    return {"ok": True, "updatedAt": _iso(row.updated_at)}
+
+
+@router.delete("/account/defaults", status_code=204)
+def delete_default(request: Request) -> Response:
+    """Reset: remove the saved default so the built-in defaults apply again."""
+    member = require_member(request)
+    with get_engine().begin() as conn:
+        conn.execute(text("DELETE FROM member_label_defaults WHERE user_id = :u"), {"u": member["id"]})
+    return Response(status_code=204)
 
 
 @router.get("/account/sets")

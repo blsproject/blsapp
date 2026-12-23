@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[build-1] self: Remove starter-only renderer and artwork-loading restrictions consistently.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[test-1] delegate: Expand unit coverage to alphanumeric full-catalog IDs and exclusions.",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[verify-1] self: Run renderer/browser/type checks and commit intended changes.",
+    "id": "3",
+    "status": "completed"
+  }
+]

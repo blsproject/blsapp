@@ -1,0 +1,27 @@
+[
+  {
+    "id": "1",
+    "content": "[backend-1] admin.py: capture before-state in part.update, category.update, content.text audits",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "content": "[backend-2] admin.py: POST /audit/{id}/revert with restore helpers; revertible flag on GET /audit",
+    "status": "pending"
+  },
+  {
+    "id": "3",
+    "content": "[frontend-1] admin.ts revertAudit + AdminAuditEvent.revertible; AdminPanel ActivityTab Revert button",
+    "status": "pending"
+  },
+  {
+    "id": "4",
+    "content": "[tests-1] pytest revert + before-state tests; tsc/eslint; full suites",
+    "status": "pending"
+  },
+  {
+    "id": "5",
+    "content": "[ship-1] commit changed files only; report",
+    "status": "pending"
+  }
+]

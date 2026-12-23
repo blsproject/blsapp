@@ -27,12 +27,13 @@ export const CATEGORIES = [
   "Axles & Pins",
   "Gears",
 ] as const;
-export type Category = (typeof CATEGORIES)[number];
+export type Category = string;
 
 export interface Part {
   id: string;
   name: string;
   cat: Category;
+  drawingId?: string | null;
   build: () => Drawing;
 }
 
@@ -594,11 +595,52 @@ export const PARTS = parts;
 export const PART_MAP = new Map(parts.map((p) => [p.id, p]));
 
 const cache = new Map<string, Drawing>();
+const remoteIds = new Set<string>();
+const pending = new Map<string, Promise<void>>();
+let activeRequests = 0;
+const waiting: (() => void)[] = [];
+
+export interface CatalogResult { count: number; source: string; drawingCount?: number; catalogCount?: number }
+export function drawingAvailable(id: string): boolean {
+  return PART_MAP.has(id) && PART_MAP.get(id)?.drawingId !== null;
+}
+
+export function hasDrawing(id: string): boolean {
+  return !remoteIds.has(id) || cache.has(id);
+}
+
+export async function ensureDrawing(id: string): Promise<void> {
+  if (!drawingAvailable(id)) throw new Error(`No vector drawing available for ${id}. Turn off drawings to print text-only labels.`);
+  if (hasDrawing(id)) return;
+  const existing = pending.get(id);
+  if (existing) return existing;
+  const request = (async () => {
+    if (activeRequests >= 4) await new Promise<void>((resolve) => waiting.push(resolve));
+    activeRequests++;
+    try {
+      const drawingId = PART_MAP.get(id)?.drawingId ?? id;
+      const response = await fetch(`/api/drawings/${encodeURIComponent(drawingId)}`);
+      if (!response.ok) throw new Error(`Could not load drawing for ${id}`);
+      const data = await response.json() as Drawing;
+      if (!Array.isArray(data.shapes) || !data.shapes.length) throw new Error(`No geometry for ${id}`);
+      const drawing = new Drawing();
+      drawing.shapes = data.shapes;
+      cache.set(id, drawing);
+    } finally {
+      activeRequests--;
+      waiting.shift()?.();
+    }
+  })();
+  pending.set(id, request);
+  try { await request; } finally { pending.delete(id); }
+}
+
 export function getDrawing(id: string): Drawing {
+  if (remoteIds.has(id)) return cache.get(id) ?? new Drawing();
   let d = cache.get(id);
   if (!d) {
     const p = PART_MAP.get(id);
-    d = p ? p.build() : block(2, 2, BR);
+    d = p ? p.build() : new Drawing();
     cache.set(id, d);
   }
   return d;

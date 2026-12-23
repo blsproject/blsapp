@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[splash-1] Find browser tests with stale button labels and defaults",
+    "id": "splash-1",
+    "status": "completed"
+  },
+  {
+    "content": "[splash-2] Remove bottom splash clip art and rename steps 01–03",
+    "id": "splash-2",
+    "status": "completed"
+  },
+  {
+    "content": "[splash-3] Update browser tests and run focused verification",
+    "id": "splash-3",
+    "status": "completed"
+  }
+]

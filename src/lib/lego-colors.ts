@@ -1,5 +1,5 @@
 /**
- * Full LEGO colour list for the ink pickers, loaded from `/api/lego/colors`.
+ * Full LEGO color list for the ink pickers, loaded from `/api/lego/colors`.
  * Pure logic only (no React, no path aliases) so it can be tested directly.
  */
 
@@ -41,7 +41,7 @@ export const isQrSafe = (hex: string) => luminance(hex) < QR_MAX_LUMINANCE;
 /** Validates the API payload, dropping malformed entries and duplicate ids. Throws if nothing usable remains. */
 export function parseLegoColors(payload: unknown): LegoApiColor[] {
   const list = payload && typeof payload === "object" ? (payload as { colors?: unknown }).colors : undefined;
-  if (!Array.isArray(list)) throw new Error("Malformed LEGO colour list");
+  if (!Array.isArray(list)) throw new Error("Malformed LEGO color list");
 
   const byId = new Map<number, LegoApiColor>();
   for (const raw of list) {
@@ -59,14 +59,18 @@ export function parseLegoColors(payload: unknown): LegoApiColor[] {
     });
   }
 
-  if (byId.size === 0) throw new Error("No usable LEGO colours in response");
+  if (byId.size === 0) throw new Error("No usable LEGO colors in response");
   return [...byId.values()];
 }
 
-/** Transparent variants keep their API name plus a visible suffix. Sorted by display name. */
+/** Transparent variants keep their API name plus a visible suffix. */
+export const paletteDisplayName = (c: Pick<LegoApiColor, "name" | "transparent">): string =>
+  c.transparent ? `${c.name} (Transparent)` : c.name;
+
+/** Sorted by display name. */
 export function toPaletteGroups(colors: LegoApiColor[]): PaletteGroup[] {
   const items: PaletteColor[] = colors
-    .map((c) => ({ name: c.transparent ? `${c.name} (Transparent)` : c.name, hex: c.hex }))
+    .map((c) => ({ name: paletteDisplayName(c), hex: c.hex }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return [{ group: "All Colors", colors: items }];
 }
@@ -86,19 +90,36 @@ export function filterPalette(groups: PaletteGroup[], query: string, qrOnly: boo
     .filter((g) => g.colors.length > 0);
 }
 
-let resolved: PaletteGroup[] | null = null;
-let inflight: Promise<PaletteGroup[] | null> | null = null;
+let resolved: LegoApiColor[] | null = null;
+let inflight: Promise<LegoApiColor[] | null> | null = null;
+/** Grouped view of `resolved`, built once so repeat callers share one object. */
+let groupedFrom: LegoApiColor[] | null = null;
+let grouped: PaletteGroup[] | null = null;
 
-/** Synchronous read of an already-loaded palette, if any. */
-export function getCachedLegoPalette(): PaletteGroup[] | null {
+function groupsFor(colors: LegoApiColor[]): PaletteGroup[] {
+  if (colors !== groupedFrom) {
+    groupedFrom = colors;
+    grouped = toPaletteGroups(colors);
+  }
+  return grouped as PaletteGroup[];
+}
+
+/** Synchronous read of the already-loaded LEGO color list (ids included), if any. */
+export function getCachedLegoColors(): LegoApiColor[] | null {
   return resolved;
 }
 
+/** Synchronous read of an already-loaded palette, if any. */
+export function getCachedLegoPalette(): PaletteGroup[] | null {
+  return resolved ? groupsFor(resolved) : null;
+}
+
 /**
- * Fetches the palette once per page load; concurrent callers share one request.
+ * Fetches the LEGO color list once per page load; concurrent callers share one request.
+ * Keeps the Rebrickable color ids so imported parts can be matched canonically.
  * Resolves to `null` on failure (and clears the in-flight slot so a later call retries).
  */
-export function fetchLegoPalette(fetchImpl: typeof fetch = fetch): Promise<PaletteGroup[] | null> {
+export function fetchLegoColors(fetchImpl: typeof fetch = fetch): Promise<LegoApiColor[] | null> {
   if (resolved) return Promise.resolve(resolved);
   if (!inflight) {
     inflight = fetchImpl(LEGO_COLORS_ENDPOINT, { headers: { Accept: "application/json" } })
@@ -107,7 +128,7 @@ export function fetchLegoPalette(fetchImpl: typeof fetch = fetch): Promise<Palet
         return parseLegoColors(await res.json());
       })
       .then((colors) => {
-        resolved = toPaletteGroups(colors);
+        resolved = colors;
         return resolved;
       })
       .catch(() => {
@@ -116,6 +137,11 @@ export function fetchLegoPalette(fetchImpl: typeof fetch = fetch): Promise<Palet
       });
   }
   return inflight;
+}
+
+/** Grouped palette for pickers. Shares the same cache as `fetchLegoColors`. */
+export function fetchLegoPalette(fetchImpl: typeof fetch = fetch): Promise<PaletteGroup[] | null> {
+  return fetchLegoColors(fetchImpl).then((colors) => (colors ? groupsFor(colors) : null));
 }
 
 export const RECENT_COLORS_KEY = "brick-label-studio.recent-colors.v1";

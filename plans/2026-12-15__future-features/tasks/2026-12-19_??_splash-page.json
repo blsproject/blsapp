@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[splash-1] Review newest plan context, route/link behavior, and existing image assets",
+    "id": "splash-1",
+    "status": "completed"
+  },
+  {
+    "content": "[splash-2] Implement splash page at / and preserve editor at /app with responsive navigation and CTA",
+    "id": "splash-2",
+    "status": "completed"
+  },
+  {
+    "content": "[splash-3] Run typecheck, lint, production build, and route/browser smoke checks",
+    "id": "splash-3",
+    "status": "completed"
+  }
+]

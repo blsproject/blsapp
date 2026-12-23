@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { SupportActions, SupportCopy } from "@/components/SupportDialogs";
+import { SupportActions } from "@/components/SupportDialogs";
 import { InfoPage, A, H2, P, Lead, Bullets } from "@/components/InfoPage";
 import { SUPPORT_EMAIL } from "@/lib/support";
 import { currentMember } from "@/lib/account";
@@ -11,19 +11,27 @@ import { EditableImage, EditableText, PageContentProvider } from "@/components/E
 // Local copy of the supplied artwork avoids third-party hotlink failures.
 const ABOUT_IMAGE = "/bls-animated-logo.gif";
 const JOE_IMAGE = "/bls-joe-label-maker.png";
-const BASICS_NOTE =
-  "While this tool takes care of the heavy lifting, every printer feeds paper a little differently—so print a quick test sheet on plain paper first to verify your alignment before loading up your label sheets!";
+const AMAZON_AFFILIATE_TAG = "bricklabelstu-20";
+const amazonSearch = (query: string) => `https://www.amazon.com/s?${new URLSearchParams({ k: query, tag: AMAZON_AFFILIATE_TAG }).toString()}`;
+const P_TOUCH_URL = amazonSearch("Brother P-touch label maker");
+const PARTS_GUIDE_URL = amazonSearch("LEGO parts guide");
+const CREATOR_INTRO =
+  "Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) living in the beautiful Finger Lakes region of upstate New York. Brick Label Studio started because I was tired of juggling formats just to label my own collection. Between a Brother P-touch PT-D600 label maker for small drawers and Avery sheets for big overflow bins, I wanted one tool that could print in bulk and output the same part at any size. I figured I couldn’t be the only builder running into that headache, so I asked around… and here we are!";
+const SORTING_TEXT =
+  "If you’re sorting a collection of your own—whether it’s a few desktop bins, a wall of drawers, or a warehouse full of BrickLink stock—I hope you find it useful and that it saves you some serious time.";
+const FEEDBACK_TEXT =
+  "Feedback, bug reports, and feature ideas are always welcome at bricklabelstudio@gmail.com. Thanks for stopping by and giving it a spin! I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database servers cost money, and as the site grows, I can see those costs adding up very quickly. If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!";
 const DISCLAIMER_BODY =
   'Brick Label Studio is an independent project built by a fan, for fans—it is not affiliated with, authorized, or endorsed by the LEGO Group. LEGO® and the Brick and Knob configurations are trademarks of the LEGO Group. This tool is provided free of charge and "as is," without guarantees or warranties of any kind (so please double-check your print alignment before running a full sheet!).';
 
-export default function AboutPage({ embedded = false, admin = false }: { embedded?: boolean; admin?: boolean }) {
+export default function AboutPage({ embedded = false, admin = false, splashStyled = false }: { embedded?: boolean; admin?: boolean; splashStyled?: boolean }) {
   // Keep the story readable even if the artwork cannot be loaded.
   const [showArt, setShowArt] = useState(true);
   const [showJoe, setShowJoe] = useState(true);
   // Standalone /about route probes the account once; embedded rendering gets `admin` from App.
   const [isAdmin, setIsAdmin] = useState(admin);
   useEffect(() => {
-    if (embedded || admin) return;
+    if (embedded || admin || splashStyled) return;
     let active = true;
     currentMember().then(
       (m) => {
@@ -39,35 +47,37 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
   }, [embedded, admin]);
 
   return (
-    <PageContentProvider page="about" admin={isAdmin}>
-    <InfoPage title="About This Project — Brick Label Studio" h1="About This Project" embedded={embedded}>
-      <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-[minmax(0,1fr)_318px] lg:gap-6")}>
-        <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
-          <EditableText page="about" k="intro" fallback="Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.">
-            <strong className="font-bold text-zinc-900">Brick Label Studio</strong> is a free, independent label generator built for LEGO® builders, collectors, and
-            sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your
-            collection.
-          </EditableText>
-        </p>
-        {showArt && (
-          <figure className="w-[72.25%] max-w-[318px] justify-self-center lg:w-full lg:justify-self-end">
-            <EditableImage
-              page="about"
-              k="art"
-              src={ABOUT_IMAGE}
-              alt="Animated Brick Label Studio logo"
-              width={422}
-              height={355}
-              onError={() => setShowArt(false)}
-              className="h-auto w-full object-contain"
-            />
-          </figure>
-        )}
-      </div>
+    <PageContentProvider page="about" admin={splashStyled ? false : isAdmin}>
+    <InfoPage title="About This Project — Brick Label Studio" h1="About This Project" embedded={embedded || splashStyled}>
+      {!splashStyled && (
+        <div className={cn("grid items-center gap-8", showArt && "lg:grid-cols-[minmax(0,1fr)_318px] lg:gap-6")}>
+          <p className="text-[18px] leading-[1.6] text-pretty text-zinc-700 sm:text-[20px]">
+            <EditableText page="about" k="intro" fallback="Brick Label Studio is a free, independent label generator built for LEGO® builders, collectors, and sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your collection.">
+              <strong className="font-bold text-zinc-900">Brick Label Studio</strong> is a free, independent label generator built for LEGO® builders, collectors, and
+              sorters—making it easy to design, customize, and batch-print clean storage labels for every bin in your
+              collection.
+            </EditableText>
+          </p>
+          {showArt && (
+            <figure className="w-[72.25%] max-w-[318px] justify-self-center lg:w-full lg:justify-self-end">
+              <EditableImage
+                page="about"
+                k="art"
+                src={ABOUT_IMAGE}
+                alt="Animated Brick Label Studio logo"
+                width={422}
+                height={355}
+                onError={() => setShowArt(false)}
+                className="h-auto w-full object-contain"
+              />
+            </figure>
+          )}
+        </div>
+      )}
 
       <article>
         {/* Float the photo so the intro wraps beside it, then uses the full width below. */}
-        <div className="mt-8 flow-root">
+        <div className={cn("mt-8 flow-root", splashStyled && "about-story-intro")}>
           {showJoe && (
             <EditableImage
               page="about"
@@ -82,14 +92,17 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
             />
           )}
           <div className="space-y-4 text-[16px] leading-[1.75] text-zinc-700 sm:text-[17px]">
-            <EditableText page="about" k="creatorIntro" className="block" fallback="Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region of upstate New York. I created Brick Label Studio to organize my own collection using my handy P-touch label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow bins, I needed a single tool that could handle both formats, print in bulk, and output the same part across multiple label sizes for different drawer and bin setups. I wondered if fellow builders and sorters were running into the exact same headache—so I put it all online and here we are!">
+            <EditableText page="about" k="creatorIntro" className="block" fallback={CREATOR_INTRO}>
               <p>
-                Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) based in the beautiful Finger Lakes region
-                of upstate New York. I created Brick Label Studio to organize my own collection using my handy P-touch
-                label maker. Because I also rely on Avery sheet labels of different sizes for larger overflow bins, I
-                needed a single tool that could handle both formats, print in bulk, and output the same part across
-                multiple label sizes for different drawer and bin setups. I wondered if fellow builders and sorters were
-                running into the exact same headache—so I put it all online and here we are!
+                Hi, I’m Joe — a LEGO® builder and collector (okay, hoarder) living in the beautiful Finger Lakes region
+                of upstate New York. Brick Label Studio started because I was tired of juggling formats just to label my
+                own collection. Between{" "}
+                <A href={P_TOUCH_URL} external>
+                  Brother P-touch label maker
+                </A>{" "}
+                for small drawers and Avery sheets for big overflow bins, I wanted one tool that could print in bulk
+                and output the same part at any size. I figured I couldn’t be the only builder running into that headache,
+                so I asked around… and here we are!
               </p>
             </EditableText>
             <p className="clear-left">
@@ -103,15 +116,16 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
                 wrapperClassName="float-right mb-3 ml-4 mt-1 sm:mb-4 sm:ml-6"
                 className="h-auto w-[164.16px] object-contain sm:w-[290.7px]"
               />
-              <EditableText page="about" k="sortingText" fallback="If you’re sorting and labeling a collection of your own—from a few small bins to multiple drawer setups, all the way to a BrickLink store with a warehouse full of parts—I hope you find this useful and that it saves you some time!">
-                If you’re sorting and labeling a collection of your own—from a few small bins to multiple drawer
-                setups, all the way to a BrickLink store with a warehouse full of parts—I hope you find this useful and
-                that it saves you some time!
-              </EditableText>
+              <span className={splashStyled ? "relative top-1" : undefined}>
+                <EditableText page="about" k="sortingText" fallback={SORTING_TEXT}>
+                  If you’re sorting a collection of your own—whether it’s a few desktop bins, a wall of drawers, or a
+                  warehouse full of BrickLink stock—I hope you find it useful and that it saves you some serious time.
+                </EditableText>
+              </span>
             </p>
             <p>
-              <EditableText page="about" k="feedback" fallback={`If you have feedback, a bug report, or a feature idea, drop me a line at ${SUPPORT_EMAIL}. Thanks for stopping by and giving it a spin!`}>
-                If you have feedback, a bug report, or a feature idea, drop me a line at{" "}
+              <EditableText page="about" k="feedback" fallback={FEEDBACK_TEXT}>
+                Feedback, bug reports, and feature ideas are always welcome at{" "}
                 <a
                   href={`mailto:${SUPPORT_EMAIL}`}
                   className="font-medium text-primary underline decoration-primary/30 underline-offset-2 transition hover:decoration-primary focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
@@ -119,11 +133,16 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
                   {SUPPORT_EMAIL}
                 </a>
                 . Thanks for stopping by and giving it a spin!
+                <br />
+                <br />
+                I’d love to keep Brick Label Studio completely free—and for now, it is. That said, web hosting and database servers cost money, and as the site grows, I can see those costs adding up <em className="font-semibold italic text-zinc-900">very quickly</em>. If this tool saves you time organizing your collection, please tell a friend, and consider tossing a few bucks in the tip jar to help keep the servers running, cover hosting costs, fund new features, and continue improving development!
               </EditableText>
             </p>
           </div>
         </div>
 
+        {!splashStyled && (
+          <>
         <H2>The Basics and How it Works</H2>
         <ol className="mt-5 space-y-4">
           {[
@@ -132,7 +151,7 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
             "Select your Print Profile (Brother tape, Avery sheets, or good ol’ plain paper).",
             "Preview and Export the file with your labels.",
             "Print that file using your printer or compatible P-touch label maker.",
-          ].map((step, i, steps) => (
+          ].map((step, i) => (
             <li key={step} className="flex items-start gap-3.5">
               <span
                 aria-hidden
@@ -144,13 +163,6 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
                 <EditableText page="about" k={`basicsStep${i + 1}`} fallback={step}>
                   {step}
                 </EditableText>
-                {i === steps.length - 1 && (
-                  <span className="mt-1.5 block text-[14px] leading-[1.6] text-zinc-500">
-                    <EditableText page="about" k="basicsNote" fallback={BASICS_NOTE}>
-                      {BASICS_NOTE}
-                    </EditableText>
-                  </span>
-                )}
               </span>
             </li>
           ))}
@@ -211,9 +223,11 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
             </EditableText>,
           ]}
         />
+          </>
+        )}
 
-        <section aria-labelledby="looking-ahead" className="mt-12 flow-root sm:mt-14 sm:grid sm:grid-cols-[1fr_180px] sm:items-center sm:gap-8">
-        <span className="block sm:col-start-2 sm:row-start-1 sm:float-none sm:m-0 sm:w-full sm:max-w-[180px] sm:justify-self-center">
+        <section aria-labelledby="looking-ahead" className={cn("mt-12 flow-root sm:mt-14 sm:grid sm:grid-cols-[180px_1fr] sm:items-center sm:gap-8", splashStyled && "about-support-callout")}>
+        <span className="block sm:col-start-1 sm:row-start-1 sm:float-none sm:m-0 sm:w-full sm:max-w-[180px] sm:justify-self-center">
           <EditableImage
             page="about"
             k="supportArt"
@@ -222,19 +236,19 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
             width={448}
             height={600}
             wrapperClassName="block"
-            className="float-right mb-2 ml-4 mt-1 h-auto w-24 object-contain sm:float-none sm:m-0 sm:w-full"
+            className="float-left mb-2 mr-4 mt-1 h-auto w-24 object-contain sm:float-none sm:m-0 sm:w-full"
           />
         </span>
-        <div className="sm:col-start-1 sm:row-start-1">
-        <h2 id="looking-ahead" className="text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]">Help Support Brick Label Studio</h2>
-        <SupportCopy paragraphClassName={P} editable />
-
-        <SupportActions className="mt-6" />
+        <div className="sm:col-start-2 sm:row-start-1">
+        <h2 id="looking-ahead" className={splashStyled ? "about-support-heading" : "text-[20px] font-semibold tracking-tight text-zinc-900 sm:text-[23px]"}>Help Support This Project</h2>
+        <SupportActions className="mt-6" tipJarClassName={splashStyled ? "about-tip-jar-button" : ""} />
         </div>
         </section>
 
-        <H2>Kudos &amp; Acknowledgements</H2>
-        <ul className="mt-4 space-y-4">
+        <h2 className={splashStyled ? "about-kudos-heading" : "mt-12 text-[20px] font-semibold tracking-tight text-zinc-900 sm:mt-14 sm:text-[23px]"}>
+          Kudos &amp; Acknowledgements
+        </h2>
+        <ul className={`mt-4 list-disc space-y-4 pl-5 ${splashStyled ? "about-kudos-list" : ""}`}>
           <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
             <EditableText page="about" k="kudosLego" fallback="The LEGO Group: None of us would be here without them.">
               <Lead>
@@ -254,7 +268,11 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
                 </A>
                 :
               </Lead>{" "}
-              Tom Alphin’s LEGO Parts Guide and the Legacy Edition label project were a huge inspiration! If a label
+              Tom Alphin’s{" "}
+              <A href={PARTS_GUIDE_URL} external>
+                LEGO Parts Guide
+              </A>{" "}
+              and the Legacy Edition label project were a huge inspiration! If a label
               here is missing or looks a little janky, you’ll probably find a great one over there—and be sure to check
               out the legendary{" "}
               <A href="https://brickarchitect.com/guide/" external>
@@ -265,27 +283,27 @@ export default function AboutPage({ embedded = false, admin = false }: { embedde
             </EditableText>
           </li>
           <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
-            <EditableText page="about" k="kudosRebrickable" fallback="Rebrickable LEGO Catalog Database: All of the part names, numbers, and categories came from their database, which saved me a ton of time.">
+            <EditableText page="about" k="kudosRebrickable" fallback="Rebrickable LEGO® Catalog Database: Powers all of the part names, numbers, and categories in the catalog. Huge thanks to their team for maintaining such an essential resource.">
               <Lead>
                 <A href="https://rebrickable.com/downloads/" external>
-                  Rebrickable LEGO Catalog Database
+                  Rebrickable LEGO® Catalog Database
                 </A>
                 :
               </Lead>{" "}
-              All of the part names, numbers, and categories came from their database, which saved me a ton of time.
+              Powers all of the part names, numbers, and categories in the catalog. Huge thanks to their team for
+              maintaining such an essential resource.
             </EditableText>
           </li>
           <li className="text-[16px] leading-[1.65] text-zinc-700 sm:text-[17px]">
-            <EditableText page="about" k="kudosLdraw" fallback="LDraw.org Official Parts Library: Thousands of part drawings that also saved me a ton of time. As mentioned, some of the artwork can look a little janky—if you run into one, try switching the artwork style under Customize from Line Art to Shaded or Color to see if it improves clarity on your prints. This is a work in progress.">
+            <EditableText page="about" k="kudosLdraw" fallback="LDraw.org Official Parts Library: Source of thousands of part drawings. (Tip: If a drawing looks off, switch from Line Art to Shaded or Color under Customize for better clarity. Improving this is an ongoing work in progress!)">
               <Lead>
                 <A href="https://www.ldraw.org/" external>
                   LDraw.org Official Parts Library
                 </A>
                 :
               </Lead>{" "}
-              Thousands of part drawings that also saved me a ton of time. As mentioned, some of the artwork can look a
-              little janky—if you run into one, try switching the artwork style under Customize from Line Art to Shaded
-              or Color to see if it improves clarity on your prints. This is a work in progress.
+              Source of thousands of part drawings. (Tip: If a drawing looks off, switch from Line Art to Shaded or
+              Color under Customize for better clarity. Improving this is an ongoing work in progress!)
             </EditableText>
           </li>
         </ul>

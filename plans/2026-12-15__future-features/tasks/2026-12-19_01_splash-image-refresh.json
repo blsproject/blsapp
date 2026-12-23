@@ -1,0 +1,17 @@
+[
+  {
+    "content": "Audit splash visuals, current assets, and app route; capture real app screenshots for marketing use",
+    "id": "[splash-1]",
+    "status": "completed"
+  },
+  {
+    "content": "Replace or recompose misleading/duplicative splash imagery with real product screenshots and polished captions",
+    "id": "[splash-2]",
+    "status": "completed"
+  },
+  {
+    "content": "Run frontend checks and verify splash/editor visuals in browser; report suggested conversion-focused additions",
+    "id": "[splash-3]",
+    "status": "completed"
+  }
+]

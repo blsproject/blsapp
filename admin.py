@@ -41,7 +41,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Engine, text
@@ -567,10 +567,20 @@ def _origin_guard(request: Request) -> None:
     if seen is None:
         raise forbidden
     domain = os.environ.get("WORKSHOP_CUSTOM_DOMAIN", "").strip().lower()
-    if seen in ADMIN_SITE_ORIGINS:
-        allowed = True
+    configured_origins = os.environ.get("ADMIN_WRITE_ALLOWED_ORIGINS")
+    if configured_origins is not None:
+        write_origins = {
+            parsed
+            for candidate in configured_origins.split(",")
+            if (parsed := _origin_of(candidate))
+        }
+        allowed = seen in write_origins
     elif domain:
+        # A split app deployment must not inherit write access from the canonical
+        # marketing-domain alias. Trust only the exact origin this app is published on.
         allowed = seen == f"https://{domain}"
+    elif seen in ADMIN_SITE_ORIGINS:
+        allowed = True
     else:
         same_origin = fetch_site == "same-origin" and origin is not None and referer_origin is not None
         allowed = same_origin or urlsplit(seen).hostname in LOCAL_HOSTS
@@ -1174,6 +1184,61 @@ CONTENT_PAGES: dict[str, dict[str, dict[str, Any]]] = {
         "supportP1": {"kind": "text", "max": 1000},
         "supportP2": {"kind": "text", "max": 1000},
     },
+    "privacy": {
+        "shortVersionHeading": {"kind": "text", "max": 120},
+        "shortVersionP1": {"kind": "text", "max": 1000},
+        "artworkHeading": {"kind": "text", "max": 160},
+        "artworkLocalProcessing": {"kind": "text", "max": 1000},
+        "artworkSavedPreferences": {"kind": "text", "max": 1000},
+        "donationsHeading": {"kind": "text", "max": 160},
+        "donationsPayment": {"kind": "text", "max": 1000},
+        "donationsWall": {"kind": "text", "max": 1000},
+        "analyticsHeading": {"kind": "text", "max": 160},
+        "analyticsMetrics": {"kind": "text", "max": 1000},
+        "analyticsCookies": {"kind": "text", "max": 500},
+        "thirdPartyHeading": {"kind": "text", "max": 160},
+        "thirdPartySources": {"kind": "text", "max": 1000},
+        "thirdPartyLinks": {"kind": "text", "max": 1000},
+        "contactHeading": {"kind": "text", "max": 160},
+        "contactP1": {"kind": "text", "max": 600},
+        "privacyHeroEyebrow": {"kind": "text", "max": 100},
+        "privacyHeroTitle": {"kind": "text", "max": 160},
+        "privacyHeroAccent": {"kind": "text", "max": 120},
+        "privacyHeroDescription": {"kind": "text", "max": 500},
+    },
+    "shop": {
+        "intro": {"kind": "text", "max": 500},
+        "productCta": {"kind": "text", "max": 120},
+        "categoryLabelingTitle": {"kind": "text", "max": 160},
+        "categoryLabelingDescription": {"kind": "text", "max": 500},
+        "categoryStorageTitle": {"kind": "text", "max": 160},
+        "categoryStorageDescription": {"kind": "text", "max": 500},
+        "categoryPrintingTitle": {"kind": "text", "max": 160},
+        "categoryPrintingDescription": {"kind": "text", "max": 500},
+        "affiliateTitle": {"kind": "text", "max": 160},
+        "affiliateDisclosure": {"kind": "text", "max": 1000},
+        "questions": {"kind": "text", "max": 300},
+        "itemArkoMillsName": {"kind": "text", "max": 160},
+        "itemArkoMillsBlurb": {"kind": "text", "max": 500},
+        "itemBrotherPtouchName": {"kind": "text", "max": 160},
+        "itemBrotherPtouchBlurb": {"kind": "text", "max": 500},
+        "itemPolyBagsName": {"kind": "text", "max": 160},
+        "itemPolyBagsBlurb": {"kind": "text", "max": 500},
+        "itemLabelSleevesName": {"kind": "text", "max": 160},
+        "itemLabelSleevesBlurb": {"kind": "text", "max": 500},
+        "itemCardstockName": {"kind": "text", "max": 160},
+        "itemCardstockBlurb": {"kind": "text", "max": 500},
+        "itemSortingTraysName": {"kind": "text", "max": 160},
+        "itemSortingTraysBlurb": {"kind": "text", "max": 500},
+        "itemDrawerOrganizersName": {"kind": "text", "max": 160},
+        "itemDrawerOrganizersBlurb": {"kind": "text", "max": 500},
+        "itemPickingToolsName": {"kind": "text", "max": 160},
+        "itemPickingToolsBlurb": {"kind": "text", "max": 500},
+        "itemTzeTapeName": {"kind": "text", "max": 160},
+        "itemTzeTapeBlurb": {"kind": "text", "max": 500},
+        "itemAverySheetsName": {"kind": "text", "max": 160},
+        "itemAverySheetsBlurb": {"kind": "text", "max": 500},
+    },
     "header": {
         "logo": {"kind": "image", "alt": "Brick Label Studio"},
     },
@@ -1372,8 +1437,45 @@ def reset_content(
     return {"page": page, "key": key, "reset": True}
 
 
+def _public_content_cors_headers(request: Request) -> dict[str, str]:
+    """Allow read-only content fetches from explicitly trusted frontend origins."""
+    headers = {"Vary": "Origin"}
+    origin_header = request.headers.get("origin", "")
+    origin = _origin_of(origin_header) if origin_header else None
+    if not origin:
+        return headers
+
+    allowed = set(ADMIN_SITE_ORIGINS)
+    allowed.update(
+        parsed
+        for candidate in os.environ.get("PAGE_CONTENT_ALLOWED_ORIGINS", "").split(",")
+        if (parsed := _origin_of(candidate))
+    )
+    custom_domain = os.environ.get("WORKSHOP_CUSTOM_DOMAIN", "").strip().lower()
+    if custom_domain:
+        allowed.add(f"https://{custom_domain}")
+    if origin in allowed:
+        headers["Access-Control-Allow-Origin"] = origin
+    return headers
+
+
+def _public_content_preflight(request: Request) -> Response:
+    headers = _public_content_cors_headers(request)
+    if "Access-Control-Allow-Origin" not in headers:
+        raise HTTPException(status_code=403, detail="Origin is not allowed")
+    headers.update({"Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Accept"})
+    return Response(status_code=204, headers=headers)
+
+
+@public_router.options("/page-content/{page}")
+@public_router.options("/page-content/{page}/{key}")
+def public_content_preflight(request: Request, page: str, key: str | None = None) -> Response:
+    del page, key
+    return _public_content_preflight(request)
+
+
 @public_router.get("/page-content/{page}")
-def get_public_content(page: str) -> dict[str, Any]:
+def get_public_content(request: Request, page: str) -> Response:
     """Current overrides for a page, visible to everyone: edits apply site-wide."""
     if _content_keys(page) is None:
         raise HTTPException(status_code=404, detail="Unknown page")
@@ -1389,11 +1491,11 @@ def get_public_content(page: str) -> dict[str, Any]:
                 items.append({"key": key, "kind": "text", "value": raw})
         elif raw.startswith("image:"):
             items.append({"key": key, "kind": "image", "url": f"/api/page-content/{page}/{key}"})
-    return {"page": page, "items": items}
+    return JSONResponse({"page": page, "items": items}, headers=_public_content_cors_headers(request))
 
 
 @public_router.get("/page-content/{page}/{key}")
-def get_content_image(page: str, key: str) -> Response:
+def get_content_image(request: Request, page: str, key: str) -> Response:
     """Serve an uploaded page image inline. Public: About/header imagery is site chrome."""
     spec = _content_keys(page)
     if spec is None or key not in spec or spec[key]["kind"] != "image":
@@ -1409,11 +1511,9 @@ def get_content_image(page: str, key: str) -> Response:
         raise
     except Exception:  # noqa: BLE001 - missing or unreachable object renders as 404
         raise HTTPException(status_code=404, detail="Image is not available") from None
-    return Response(
-        content=data,
-        media_type="image/png",
-        headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"},
-    )
+    headers = {"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"}
+    headers.update(_public_content_cors_headers(request))
+    return Response(content=data, media_type="image/png", headers=headers)
 
 
 def _stat_since(days: str) -> str:
@@ -1724,6 +1824,7 @@ def set_user_tier(
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DELETE_CLEANUP = (
     "DELETE FROM member_label_sets WHERE user_id = :u",
+    "DELETE FROM member_label_defaults WHERE user_id = :u",
     "DELETE FROM member_state WHERE user_id = :u",
     "DELETE FROM member_parts WHERE user_id = :u",
     "DELETE FROM member_export_events WHERE user_id = :u",

@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[stats-1] Trace current stats UI, telemetry, and admin authorization",
+    "id": "stats-1",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-2] Complete backend override and destructive reset endpoints, with tests",
+    "id": "stats-2",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-3] Wire admin-only edit/reset controls through Stats UI",
+    "id": "stats-3",
+    "status": "completed"
+  },
+  {
+    "content": "[stats-4] Extend UI tests and run full relevant verification",
+    "id": "stats-4",
+    "status": "in_progress"
+  }
+]

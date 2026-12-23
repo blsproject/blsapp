@@ -25,7 +25,8 @@ MAPPINGS = (
     "3020,BL,ambig,False,False\n"
     "3001,BO,555,True,True\n"  # non-BrickLink systems are ignored
 )
-ELEMENTS = "element_id,part_num,color_id,design_id\n6317345,3001,4,\n6210269,3024,5,\n"
+ELEMENTS = "element_id,part_num,color_id,design_id\n6317345,3001,4,\n6210269,3024,5,\n6210270,3024,,\n"
+COLORS = "id,name,rgb,is_trans\n4,Red,C91A09,f\n5,Dark Tan,958A73,f\n"
 
 
 @pytest.fixture
@@ -33,16 +34,20 @@ def client(tmp_path, monkeypatch):
     parts = tmp_path / "parts.csv.gz"
     mappings = tmp_path / "mappings.csv.gz"
     elements = tmp_path / "elements.csv.gz"
+    colors = tmp_path / "colors.csv.gz"
     _gz(parts, PARTS)
     _gz(mappings, MAPPINGS)
     _gz(elements, ELEMENTS)
+    _gz(colors, COLORS)
     monkeypatch.setattr(set_import, "REBRICKABLE_PARTS", parts)
     monkeypatch.setattr(set_import, "REBRICKABLE_PART_MAPPINGS", mappings)
     monkeypatch.setattr(set_import, "REBRICKABLE_ELEMENTS", elements)
+    monkeypatch.setattr(set_import, "REBRICKABLE_COLORS", colors)
     monkeypatch.setattr(set_import, "optional_member", lambda request: {"id": "member-1"})
     set_import._bricklink_map.cache_clear()
     set_import._element_map.cache_clear()
     set_import._part_names.cache_clear()
+    set_import._color_map.cache_clear()
     app = FastAPI()
     app.include_router(set_import.router)
     return TestClient(app)
@@ -88,7 +93,27 @@ def test_bricklink_xml_sums_by_part_skips_spares_and_non_parts(client):
     assert by_id["3001"]["quantity"] == 59
     assert by_id["3001"]["name"] == "Brick 2 x 4"
     assert by_id["3020"]["quantity"] == 2
-    assert by_id["3020"]["colors"] == []
+    assert by_id["3020"]["colors"] == [
+        {"colorId": None, "colorName": "Unmapped BrickLink color 4", "rgb": None, "quantity": 2, "unresolved": True, "externalId": "4"}
+    ]
+    assert report["unresolvedColorRows"] == 3
+    # BrickLink color IDs are never mapped to Rebrickable palette IDs: no resolved variants exist.
+    assert all(c["colorId"] is None and c["unresolved"] for p in body["parts"] for c in p["colors"])
+    assert [(c["externalId"], c["quantity"]) for c in by_id["3001"]["colors"]] == [("1", 40), ("86", 19)]
+
+
+def test_bricklink_color_zero_or_missing_is_no_color(client):
+    response = _upload(
+        client,
+        "nocolor.xml",
+        "<INVENTORY><ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID><COLOR>0</COLOR><MINQTY>2</MINQTY></ITEM>"
+        "<ITEM><ITEMTYPE>P</ITEMTYPE><ITEMID>3001</ITEMID><MINQTY>3</MINQTY></ITEM></INVENTORY>",
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["parts"][0]["quantity"] == 5
+    assert body["parts"][0]["colors"] == []
+    assert body["report"]["unresolvedColorRows"] == 0
 
 
 def test_bricklink_resolution_rules(client):
@@ -112,6 +137,8 @@ def test_bricklink_xml_with_bsx_style_fields(client):
     assert report["format"] == "BrickStore BSX"
     assert report["spareRowsSkipped"] == 1
     assert [(p["partId"], p["quantity"]) for p in response.json()["parts"]] == [("3024", 3)]
+    assert response.json()["parts"][0]["colors"][0]["externalId"] == "5"
+    assert response.json()["parts"][0]["colors"][0]["quantity"] == 3
 
 
 def test_pick_a_brick_csv_resolves_elements(client):
@@ -123,6 +150,21 @@ def test_pick_a_brick_csv_resolves_elements(client):
     assert body["report"]["unmatchedIds"] == ["1234567"]
     assert body["report"]["invalidRows"] == 1
     assert [(p["partId"], p["quantity"]) for p in body["parts"]] == [("3001", 40), ("3024", 7)]
+    by_part = {p["partId"]: p for p in body["parts"]}
+    assert [(c["colorId"], c["colorName"], c["rgb"], c["quantity"]) for c in by_part["3001"]["colors"]] == [
+        (4, "Red", "C91A09", 40)
+    ]
+    assert [(c["colorId"], c["quantity"]) for c in by_part["3024"]["colors"]] == [(5, 7)]
+    assert by_part["3024"]["colors"][0]["colorName"] == "Dark Tan"
+    assert body["report"]["unresolvedColorRows"] == 0
+
+
+def test_pick_a_brick_element_without_color_keeps_total_but_no_variant(client):
+    response = _upload(client, "pab.csv", "elementId,quantity\n6210270,4\n6210269,1\n")
+    assert response.status_code == 200, response.text
+    part = response.json()["parts"][0]
+    assert (part["partId"], part["quantity"]) == ("3024", 5)
+    assert [(c["colorId"], c["quantity"]) for c in part["colors"]] == [(5, 1)]
 
 
 def test_pick_a_brick_csv_header_is_case_insensitive(client):

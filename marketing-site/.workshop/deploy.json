@@ -1,0 +1,13 @@
+{
+  "backend": {
+    "root": ".",
+    "entry": "main:app",
+    "runner": "uvicorn"
+  },
+  "frontend": {
+    "root": ".",
+    "dist": "dist",
+    "install": "npm ci --no-audit --no-fund",
+    "build": "npm run build"
+  }
+}

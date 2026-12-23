@@ -1,0 +1,27 @@
+[
+  {
+    "content": "[split-1] Inspect current plan and trace SplashPage API/catalog/art dependencies — completed",
+    "status": "completed",
+    "id": "split-1"
+  },
+  {
+    "content": "[split-2] Replace marketing sample API dependencies with bundled static artwork — in_progress",
+    "status": "in_progress",
+    "id": "split-2"
+  },
+  {
+    "content": "[split-3] Audit and configure marketing CTA/app-domain links without changing unsplit defaults — pending",
+    "status": "pending",
+    "id": "split-3"
+  },
+  {
+    "content": "[split-4] Run focused backend content security tests and frontend build — pending",
+    "status": "pending",
+    "id": "split-4"
+  },
+  {
+    "content": "[split-5] Report remaining domain deployment/DNS setup and verification checklist — pending",
+    "status": "pending",
+    "id": "split-5"
+  }
+]

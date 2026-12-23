@@ -74,10 +74,16 @@ export function PageContentProvider({
   );
 }
 
+
 function useEditing(): PageEditing {
   const ctx = useContext(EditingContext);
   if (!ctx) throw new Error("Editable components require PageContentProvider");
   return ctx;
+}
+
+/** Read-only access to the current inline editor status, when inside a provider. */
+export function usePageContentAdmin(): boolean {
+  return useContext(EditingContext)?.admin ?? false;
 }
 
 /** Small round pencil button shared by text and image editors. */
@@ -130,13 +136,17 @@ export function EditableText({
   return (
     <>
       {value !== undefined && value !== "" ? (
-        boldPrefix && value.startsWith(boldPrefix) ? (
-          <span className={className}>
-            <strong className="font-semibold text-zinc-900">{boldPrefix}</strong>{value.slice(boldPrefix.length)}
-          </span>
-        ) : (
-          <span className={className}>{value}</span>
-        )
+        <span className={className}>
+          {boldPrefix && value.startsWith(boldPrefix) ? (
+            <>
+              <strong className="font-semibold text-zinc-900">{boldPrefix}</strong>
+              {value.slice(boldPrefix.length)}
+            </>
+          ) : (
+            value
+          )}
+
+        </span>
       ) : children}
       {admin && (
         <PencilButton label={`Edit ${k} text`} onClick={() => setOpen(true)} className="ml-1.5 inline-flex h-5 w-5 align-middle" />
@@ -182,7 +192,7 @@ export function EditableImage({
   return (
     <span className={cn("relative inline-block", wrapperClassName)}>
       <img
-        src={url && url.startsWith("/") ? url : src}
+        src={url || src}
         alt={alt}
         width={width}
         height={height}

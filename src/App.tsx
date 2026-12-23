@@ -15,6 +15,7 @@ import {
   Menu,
   Info,
   Settings as SettingsIcon,
+  ShoppingBag,
   Layers,
   Minus,
   Pencil,
@@ -49,6 +50,7 @@ import {
   type QueueItem,
   type Resolved,
   type Settings,
+  type PartColorSpec,
   type TapeWidth,
   type ElementSize,
   type ElementSizes,
@@ -80,10 +82,12 @@ import {
 import { artworkSyncText, haltArtworkSync, queueArtworkSync, SyncHalted, type SyncResult } from "@/lib/artwork-sync";
 import { BackupControls } from "@/components/BackupControls";
 const AboutPage = lazy(() => import("@/components/AboutPage"));
+const ShopPage = lazy(() => import("@/components/ShopPage"));
 import { EditableImage, PageContentProvider } from "@/components/EditableContent";
 import { DonateDialog, StatsDialog, TextSizeDialog, ThanksDialog } from "@/components/SupportDialogs";
-import { SUBMISSION_IMAGE_MAX_BYTES, SUBMISSION_IMAGE_TYPES, createSubmission, initials, signOut as endSession, recordLabelExport } from "@/lib/account";
+import { SUBMISSION_IMAGE_MAX_BYTES, SUBMISSION_IMAGE_TYPES, createSubmission, initials, signOut as endSession, recordLabelExport, putSupporterPreferences } from "@/lib/account";
 import { loadQueue, loadSettings, QUEUE_KEY, SETTINGS_KEY } from "@/lib/workspace-storage";
+import { matchSetItem, mergeSetItems, toPartColorSpec, type SetPartsSelection } from "@/lib/set-part-colors";
 const SetPartsReview = lazy(() => import("@/components/SetPartsReview"));
 
 /** Shared look for the secondary header buttons (same size and type as Sign In). */
@@ -105,17 +109,6 @@ const DEV_NO_BRAND = import.meta.env.DEV && (() => {
 
 let uidCounter = 0;
 const newUid = () => `${Date.now().toString(36)}-${(uidCounter++).toString(36)}`;
-
-/** Adds set quantities to matching basic queue items, or appends new ones. Pure: never mutates `current`. */
-const mergeSetItems = (current: QueueItem[], incoming: QueueItem[]): QueueItem[] => {
-  const next = [...current];
-  for (const item of incoming) {
-    const index = next.findIndex((q) => q.partId === item.partId && q.name === undefined && q.number === undefined);
-    if (index >= 0) next[index] = { ...next[index], qty: next[index].qty + item.qty };
-    else next.push(item);
-  }
-  return next;
-};
 
 const norm = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/°/g, "");
 
@@ -369,8 +362,16 @@ function CatalogVirtualGrid({ items, renderItem }: { items: Part[]; renderItem: 
       const next = Math.round(listRef.current.getBoundingClientRect().top + window.scrollY);
       setScrollMargin((current) => current === next ? current : next);
     };
+    let frame = 0;
+    const scheduleMeasure = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
     measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(scheduleMeasure);
     // Watch only content before this grid in the layout tree. Observing body also
     // observes the virtualized grid itself; row measurements then feed back into
     // scrollMargin and can trigger repeated row remounts.
@@ -381,10 +382,11 @@ function CatalogVirtualGrid({ items, renderItem }: { items: Part[]; renderItem: 
       }
       node = node.parentElement;
     }
-    window.addEventListener("resize", measure);
+    window.addEventListener("resize", scheduleMeasure);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", measure);
+      window.removeEventListener("resize", scheduleMeasure);
+      if (frame) window.cancelAnimationFrame(frame);
     };
   }, [items.length, cols]);
 
@@ -393,6 +395,10 @@ function CatalogVirtualGrid({ items, renderItem }: { items: Part[]; renderItem: 
     estimateSize: () => 280,
     overscan: 4,
     scrollMargin,
+    // Defer row ResizeObserver measurements outside the observer delivery phase.
+    // This virtualized grid changes row geometry as items mount/unmount; synchronous
+    // measurements can otherwise produce undelivered-notification loop warnings.
+    useAnimationFrameWithResizeObserver: true,
   });
 
   return (
@@ -423,31 +429,34 @@ function CatalogVirtualGrid({ items, renderItem }: { items: Part[]; renderItem: 
  * markup, since <button>/<p> may not appear inside a <button>.
  */
 function LabelSvg({ r, settings: savedSettings, className, nested = false }: { r: Resolved; settings: Settings; className?: string; nested?: boolean }) {
-  const { partId, name, number } = r;
+  const { partId, name, number, partColor } = r;
+  const partColorKey = partColor ? JSON.stringify(partColor) : "";
   const settings = useMemo(() => savedSettings.barcodeOnly && labelBarcode({ partId, name, number }, savedSettings) ? { ...savedSettings, showDrawing: false } : savedSettings, [savedSettings, partId, name, number]);
 
   const { status, retry } = useDrawing(partId);
   const { len, height, prims } = useMemo(() => {
-    const res = { partId, name, number };
+    const res: Resolved = { partId, name, number, partColor: partColorKey ? JSON.parse(partColorKey) as PartColorSpec : undefined };
     const localSettings = settingsForOutput(settings);
     const size = settings.output === 'a4' || settings.output === 'letter'
       ? { w: labelLength(res, settings), h: settings.tape }
       : effectiveLabelSize(settings, res);
     const useArtworkPlaceholder = settings.showDrawing && !drawingAvailable(partId);
     return { len: size.w, height: size.h, prims: status === 'ready' || !settings.showDrawing || useArtworkPlaceholder ? labelPrims(res, localSettings, size.w, 0, 0, useArtworkPlaceholder) : [] };
-  }, [partId, name, number, settings, status]);
+  }, [partId, name, number, partColorKey, settings, status]);
   if (settings.showDrawing && !drawingAvailable(partId)) return (
     <PrimsSvg prims={prims} w={len} h={height} className={cn("block", className)} title={`${r.name} ${r.number}`} />
   );
   if (nested && settings.showDrawing && status !== 'ready') return <span className="flex h-11 items-center justify-center px-2 text-[11px] text-zinc-500">{status === 'error' ? 'Drawing Unavailable · Open to Retry' : 'Loading Artwork…'}</span>;
 
   if (settings.showDrawing && status !== 'ready') return <button type="button" onClick={retry} className="p-4 text-xs text-zinc-500">{status === 'error' ? 'Drawing Unavailable — Retry' : 'Loading Artwork…'}</button>;
+  // Simulate the chosen background in preview, while leaving transparent stock unfilled.
+  const labelSurfaceClass = settings.labelColor === "transparent" ? "bg-transparent" : "bg-white";
   return (
     <PrimsSvg
       prims={prims}
       w={len}
       h={height}
-      className={cn("block", !settings.showDrawing && "bg-white", className)}
+      className={cn("block", !settings.showDrawing && labelSurfaceClass, className)}
       title={`${r.name} ${r.number}`}
     />
   );
@@ -534,11 +543,13 @@ export default function App() {
   const [showStats, setShowStats] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [showShop, setShowShop] = useState(false);
   const [showSets, setShowSets] = useState(false);
   const setsHeadingRef = useRef<HTMLHeadingElement>(null);
   const openSets = () => {
     setShowMenu(false);
     setShowAbout(false);
+    setShowShop(false);
     setShowFavorites(false);
     setShowAccount(false);
     setAdminPart(null);
@@ -553,14 +564,16 @@ export default function App() {
   const [showFavorites, setShowFavorites] = useState(false);
   const [favQuery, setFavQuery] = useState("");
   const [adminPart, setAdminPart] = useState<string | null>(null);
-  const openAdmin = (partId = "") => { setShowAbout(false); setShowSets(false); setShowFavorites(false); setShowAccount(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
+  const openAdmin = (partId = "") => { setShowAbout(false); setShowShop(false); setShowSets(false); setShowFavorites(false); setShowAccount(false); setShowMenu(false); setMobileTab("catalog"); setAdminPart(partId); };
   const catalogAreaRef = useRef<HTMLDivElement>(null);
   const aboutHeadingRef = useRef<HTMLHeadingElement>(null);
+  const shopHeadingRef = useRef<HTMLHeadingElement>(null);
   const favoritesHeadingRef = useRef<HTMLHeadingElement>(null);
   const openAbout = () => {
     setShowMenu(false);
     setShowFavorites(false);
     setShowSets(false);
+    setShowShop(false);
     setShowAccount(false);
     setMobileTab("catalog");
     setShowAbout(true);
@@ -570,10 +583,26 @@ export default function App() {
     setShowAbout(false);
     requestAnimationFrame(() => catalogAreaRef.current?.focus());
   };
+  const openShop = () => {
+    setShowMenu(false);
+    setShowAbout(false);
+    setShowFavorites(false);
+    setShowSets(false);
+    setShowAccount(false);
+    setAdminPart(null);
+    setMobileTab("catalog");
+    setShowShop(true);
+    requestAnimationFrame(() => shopHeadingRef.current?.focus());
+  };
+  const closeShop = () => {
+    setShowShop(false);
+    requestAnimationFrame(() => catalogAreaRef.current?.focus());
+  };
   const openFavorites = () => {
     setFavQuery("");
     setShowMenu(false);
     setShowAbout(false);
+    setShowShop(false);
     setShowSets(false);
     setShowAccount(false);
     setAdminPart(null);
@@ -588,6 +617,7 @@ export default function App() {
   const openAccount = () => {
     setShowMenu(false);
     setShowAbout(false);
+    setShowShop(false);
     setShowSets(false);
     setShowFavorites(false);
     setAdminPart(null);
@@ -656,7 +686,7 @@ export default function App() {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings((s) => ({ ...s, [k]: v }));
   /** Ink fields live on Settings; write them through one narrow helper. */
   const setInk = (
-    k: "drawingColor" | "shadeColor" | "lineColor" | "borderColor" | "textColor" | "qrColor",
+    k: "drawingColor" | "shadeColor" | "lineColor" | "borderColor" | "textColor" | "qrColor" | "partColor",
     v: string,
   ) => setSettings((s) => ({ ...s, [k]: v }) as Settings);
   const sizes = elementSizesOf(settings);
@@ -854,13 +884,18 @@ export default function App() {
     notify(`Added ${ids.length} parts`);
   };
 
-  const addSetParts = (items: { partId: string; quantity: number }[]) => {
+  const addSetParts = (items: SetPartsSelection[]) => {
     if (!items.length) return;
-    const incoming = items.map(({ partId, quantity }) => ({ uid: newUid(), partId, qty: quantity }));
+    const incoming: QueueItem[] = items.map(({ partId, quantity, partColor }) => ({
+      uid: newUid(),
+      partId,
+      qty: quantity,
+      ...(partColor ? { partColor: toPartColorSpec(partColor) } : {}),
+    }));
     setQueue((current) => mergeSetItems(current, incoming));
     for (const item of incoming) parts.recordRecent(item.partId);
     const lastIncoming = incoming[incoming.length - 1];
-    const lastExisting = queue.find((q) => q.partId === lastIncoming.partId && q.name === undefined && q.number === undefined);
+    const lastExisting = matchSetItem(queue, lastIncoming);
     setPreviewUid(lastExisting?.uid ?? lastIncoming.uid);
     const labelCount = incoming.reduce((sum, item) => sum + item.qty, 0);
     closeSets();
@@ -870,6 +905,13 @@ export default function App() {
 
   const updateItem = (uid: string, patch: Partial<QueueItem>) =>
     setQueue((q) => q.map((i) => (i.uid === uid ? { ...i, ...patch } : i)));
+  const DEFAULT_PART_COLOR: PartColorSpec = { color: "#ffffff", name: "", customName: "", swatch: false, swatchShape: "square", bold: false, underline: false };
+  /** Patch the selected label's Part Color; other labels are untouched. */
+  const setLabelPartColor = (uid: string, patch: Partial<PartColorSpec> | null) =>
+    setQueue((q) => q.map((i) => (i.uid === uid ? { ...i, partColor: patch === null ? undefined : { ...(i.partColor ?? DEFAULT_PART_COLOR), ...patch } } : i)));
+  /** Copy the selected label's Part Color to every label in the queue. */
+  const applyPartColorToAll = (pc: PartColorSpec | undefined) =>
+    setQueue((q) => q.map((i) => ({ ...i, partColor: pc ? { ...pc } : undefined })));
   const removeItem = (uid: string) => setQueue((q) => q.filter((i) => i.uid !== uid));
 
   /** Favorites in the order they were starred; ids not in the catalog yet are skipped. */
@@ -900,23 +942,25 @@ export default function App() {
     () => (isThermal && settings.style === "color" ? { ...settings, style: "shaded" } : settings),
     [settings, isThermal],
   );
-  // Only signed-in members, and only while an admin allows it, can hide the brand
-  // label. A member's saved choice is kept either way and simply paused (exports
-  // print the label again while the gate is off). Guests always get the label, even
-  // if a stored/imported preference says otherwise (e.g. after signing out).
-  const brandChoice = !!account.member?.brandLabelChoice;
+  // The supporter tier is granted administratively. Its separate preferences are
+  // read from account state and never trusted from local settings or imports.
+  const supporter = account.member?.tier === "supporter";
+  const supporterHideBrand = supporter && !!account.member?.supporterHideBrandLabel;
+  const hideBrandLabel = supporterHideBrand;
   const exportSettings = useMemo<Settings>(
-    () => (brandChoice || DEV_NO_BRAND || settings.brandLabel !== false ? settings : { ...settings, brandLabel: true }),
-    [settings, brandChoice],
+    () => hideBrandLabel || DEV_NO_BRAND ? { ...settings, brandLabel: false } : { ...settings, brandLabel: true },
+    [settings, hideBrandLabel],
   );
   const setExtra = (patch: Partial<LabelExtras>) => setSettings((s) => ({ ...s, ...patch }) as Settings);
+  const hideThanks = account.member?.tier === "supporter" && !!account.member.supporterHideThanks;
+
   const { borderStyle, borderCorners, showQr, qrPlacement, customTextColor } = settings;
   const barcodeOnlyActive = !!(settings.showBarcode && settings.barcodeOnly && !settings.centerArtwork);
   const borderWidth = settings.borderWidth ?? "regular";
   const borderPadding = settings.borderPadding ?? "normal";
   const pluralType = settings.pluralType ?? false;
 
-  // Ink colours: each artwork style owns its own colour, so switching styles
+  // Ink colors: each artwork style owns its own color, so switching styles
   // never silently discards a choice. Thermal output hides all of them.
   const ink = settings as InkSettings;
   const artworkColorKey: "drawingColor" | "shadeColor" | "lineColor" =
@@ -1008,7 +1052,7 @@ export default function App() {
     }
     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     notify(`${exportFormat} ready · ${totalLabels} label${totalLabels === 1 ? "" : "s"}`);
-    setShowThanks(true);
+    setShowThanks(!hideThanks);
     } catch (error) { notify(error instanceof Error ? error.message : 'Could not export labels. Please retry.'); }
     finally { busyRef.current = false; setBusy(false); }
   };
@@ -1046,7 +1090,7 @@ export default function App() {
             <option value="All">All Categories ({catalogTotal.toLocaleString()})</option>
             {categories.map((category) => <option key={category} value={category}>{category} ({counts.get(category)})</option>)}
           </select>
-          <span role="status" className="min-w-0 flex-1 text-xs text-zinc-500">{!account.probed || (account.member && catalogLoadedFor !== 1) ? 'Loading Catalog…' : !account.member ? 'Essential Parts' : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? (fullCatalogReady ? <span className="sr-only">Rebrickable + LDraw</span> : needsFullCatalog ? 'Loading Full Catalog…' : 'Essential Parts') : 'Essential Parts Only'}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
+          <span role="status" className="min-w-0 flex-1 text-xs text-zinc-500">{!account.probed || (account.member && catalogLoadedFor !== 1) ? 'Loading Catalog…' : !account.member ? null : catalogStatus === 'loading' ? 'Loading Full Catalog…' : catalogStatus === 'ready' ? (fullCatalogReady ? <span className="sr-only">Rebrickable + LDraw</span> : needsFullCatalog ? 'Loading Full Catalog…' : null) : null}{account.member && catalogStatus === 'error' && <button className="ml-2 underline" onClick={() => { setCatalogStatus('loading'); setCatalogAttempt((n) => n + 1); }}>Retry Full Catalog</button>}</span>
           <button
             type="button"
             onClick={() => {
@@ -1062,7 +1106,7 @@ export default function App() {
         </div>
         {account.probed && !account.member && account.enabled && (
           <p className="mt-2 text-[12px] leading-snug text-zinc-500">
-            <button type="button" onClick={openAccount} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 20,000 parts w/ images, the ability to upload your own artwork, create a list of favorite parts, and more.
+            <button type="button" onClick={openAccount} className="font-semibold text-primary underline-offset-2 hover:underline">Sign in</button> for a larger catalog of over 70,000 parts with images, the ability to upload your own artwork, create a list of favorite parts, and more.
           </p>
         )}
         {catalogStatus === 'ready' && <div className="mt-2 space-y-2 text-[11px] text-zinc-500"><p>{catalogSource}. {drawingCount.toLocaleString()} entries have matching artwork; others support text-only labels. <a className="underline" href="https://rebrickable.com/downloads/" target="_blank" rel="noreferrer">Rebrickable Data</a> · <a className="underline" href="https://www.ldraw.org/" target="_blank" rel="noreferrer">LDraw Geometry</a> · <a className="underline" href="/api/license" target="_blank" rel="noreferrer">Attribution &amp; Licenses</a>.</p><label className="inline-flex cursor-pointer items-center gap-2 text-xs text-zinc-600"><input type="checkbox" checked={vectorOnly} onChange={(e) => { setVectorOnly(e.target.checked); }} />Only Show Parts with Artwork</label></div>}
@@ -1337,10 +1381,41 @@ export default function App() {
         </div>
       </Field>
       </>}
+
       {stock && <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600"><b>{stock.name}</b><p className="mt-1">{stock.w} × {stock.h} mm · {settings.output === 'avery4150' ? 'one die-cut label per PDF page' : `${stock.cols! * stock.rows!} labels per US Letter sheet`}</p></div>}
-      {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
+      {stock && <p className="text-xs leading-relaxed text-zinc-500">{settings.output === 'avery4150' ? 'Use a compatible direct-thermal roll printer with Avery 4150 / 1⅛ × 3½ in media selected. Print at Actual size / 100%, without fit-to-page. These are not P-touch TZe tape.' : 'Use US Letter Avery stock. Generic and store-brand label sheets are supported when they match the selected Avery sheet number and layout. Print at Actual size / 100%, disable fit-to-page and headers/footers. Test alignment on plain paper first; no cut guides are printed.'}</p>}
       <h2 className="pt-1 text-[15px] font-semibold">Customize Your Labels</h2>
       <fieldset disabled={barcodeOnlyActive} aria-label="Standard Label Settings" className="m-0 min-w-0 space-y-4 border-0 p-0 disabled:opacity-40">
+      {!isThermal && (
+        <Field label="Label Color">
+          <Seg
+            ariaLabel="Label Color Mode"
+            value={settings.labelColor ?? "white"}
+            onChange={(v) => set("labelColor", v)}
+            options={[
+              { value: "white", label: "White", ariaLabel: "White Label" },
+              { value: "partColor", label: "Part Color", ariaLabel: "Part Color Label" },
+              { value: "transparent", label: "Transparent", ariaLabel: "Transparent Label" },
+            ]}
+          />
+          {settings.labelColor === "transparent" && (
+            <p className="text-[11px] leading-relaxed text-zinc-500">Leaves the label background unprinted for use on colored label stock or paper.</p>
+          )}
+          {settings.labelColor === "white" && (
+            <p className="text-[11px] leading-relaxed text-zinc-500">Default setting for clarity on most label stock.</p>
+          )}
+          {settings.labelColor === "partColor" && (
+            <>
+              <p className="text-[11px] leading-relaxed text-zinc-500">Changes the label background color for use on white stock or paper.</p>
+              <ColorField
+                label="Label Color"
+                value={settings.labelBackgroundColor ?? "#ffffff"}
+                onChange={(hex) => set("labelBackgroundColor", hex)}
+              />
+            </>
+          )}
+        </Field>
+      )}
       <Field label="Artwork">
         <Seg
           value={displaySettings.style}
@@ -1356,6 +1431,17 @@ export default function App() {
             },
           ]}
         />
+        <div className="mt-3 space-y-1.5">
+          <span className="block text-[12px] font-medium text-zinc-600">Align Artwork</span>
+          <Seg
+            value={settings.artworkAlign ?? "left"}
+            onChange={(v) => set("artworkAlign", v)}
+            options={[
+              { value: "left", label: "Left", ariaLabel: "Align artwork left", disabled: settings.centerArtwork },
+              { value: "right", label: "Right", ariaLabel: "Align artwork right", disabled: settings.centerArtwork },
+            ]}
+          />
+        </div>
       </Field>
       {isThermal && (
         <p className="-mt-2 text-[11px] text-zinc-500">
@@ -1363,12 +1449,14 @@ export default function App() {
         </p>
       )}
       {!isThermal && (
-        <ColorField
-          label="Artwork Color"
-          value={artworkColor}
-          onChange={(hex) => setInk(artworkColorKey, hex)}
-          defaultValue={artworkColorDefault}
-        />
+        <>
+          <ColorField
+            label="Artwork Color"
+            value={artworkColor}
+            onChange={(hex) => setInk(artworkColorKey, hex)}
+            defaultValue={artworkColorDefault}
+          />
+        </>
       )}
       <Field label="Label Elements" aside={<span className="text-zinc-400">Size · Fits Label Automatically</span>}>
         <div className="rounded-xl bg-zinc-50 px-3 py-0.5">
@@ -1505,6 +1593,75 @@ export default function App() {
               </div>
             )}
           </div>
+          <div className="border-t border-zinc-200/70 py-0.5">
+            {(() => {
+              const pc = previewItem.partColor;
+              const on = !!pc;
+              const current: PartColorSpec = pc ?? DEFAULT_PART_COLOR;
+              const hasHex = /^#[0-9a-fA-F]{6}$/.test(current.color);
+              return (
+              <>
+            <Toggle label="Add Part Color" disabled={barcodeOnlyActive} checked={on} onChange={(v) => setLabelPartColor(previewItem.uid, v ? DEFAULT_PART_COLOR : null)} />
+            {on && (
+              <div className="border-l-2 border-zinc-200 pl-3">
+                <p className="pb-2 text-[11px] leading-relaxed text-zinc-500">Applies to the selected label only.</p>
+                <ColorField
+                  label="Part Color"
+                  value={current.color || "#ffffff"}
+                  onChange={(hex, name) => setLabelPartColor(previewItem.uid, { color: hex, name: name ?? "Custom Color" })}
+                />
+                {hasHex && (
+                  <>
+                    <div className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1"><Toggle compact label="Color Swatch" disabled={isThermal} checked={current.swatch} onChange={(v) => setLabelPartColor(previewItem.uid, { swatch: v })} /></div>
+                      <Seg
+                        value={current.swatchShape}
+                        disabled={isThermal || !current.swatch}
+                        onChange={(v) => setLabelPartColor(previewItem.uid, { swatchShape: v })}
+                        ariaLabel="Color swatch shape"
+                        className="w-[156px] shrink-0"
+                        options={[
+                          { value: "square", label: <span aria-hidden="true" className="mx-auto block h-3.5 w-3.5 rounded-[2px] border border-current" />, ariaLabel: "Square" },
+                          { value: "circle", label: <span aria-hidden="true" className="mx-auto block h-3.5 w-3.5 rounded-full border border-current" />, ariaLabel: "Circle" },
+                          { value: "rectangle", label: <span aria-hidden="true" className="mx-auto block h-2.5 w-5 rounded-[2px] border border-current" />, ariaLabel: "Rectangle" },
+                        ]}
+                      />
+                    </div>
+                    {isThermal && <p className="pb-2 text-[11px] leading-relaxed text-zinc-500">Color swatches are unavailable on monochrome label profiles.</p>}
+                    <div className="grid grid-cols-2 gap-x-4">
+                      <Toggle compact label="Bold" disabled={current.swatch || isThermal} checked={current.bold} onChange={(v) => setLabelPartColor(previewItem.uid, { bold: v })} />
+                      <Toggle compact label="Underline" disabled={current.swatch || isThermal} checked={current.underline} onChange={(v) => setLabelPartColor(previewItem.uid, { underline: v })} />
+                    </div>
+                    <label className="block space-y-1.5 pb-2.5 text-[12px] font-medium text-zinc-600">
+                      <span>Tweak Color Text</span>
+                      <input
+                        type="text"
+                        value={current.customName}
+                        onChange={(e) => setLabelPartColor(previewItem.uid, { customName: e.target.value })}
+                        maxLength={80}
+                        disabled={current.swatch || isThermal}
+                        placeholder={current.name || "Color name or abbreviation"}
+                        className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-[12px] text-zinc-800 outline-none placeholder:text-zinc-400 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50"
+                      />
+                      <span className="block text-[11px] font-normal leading-relaxed text-zinc-500">Leave blank to use the selected color name above.</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => applyPartColorToAll(pc)}
+                      disabled={queue.length < 2}
+                      className="mb-2.5 inline-flex min-h-9 items-center justify-center rounded-lg border border-zinc-200 bg-white px-3 text-[12px] text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40"
+                    >
+                      Apply to all labels
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+              </>
+              );
+            })()}
+          </div>
+
           </>}
           <div className="border-t border-zinc-200/70">
             <Toggle label="Add A Border" checked={settings.border} onChange={(v) => set("border", v)} />
@@ -1568,18 +1725,23 @@ export default function App() {
               )}
             </div>
           )}
-          {brandChoice && (
+          {supporter && (
             <div className="border-t border-zinc-200/70 py-0.5">
-              <Toggle label="Brick Label Studio Label" checked={settings.brandLabel ?? true} onChange={(v) => set("brandLabel", v)} />
-              <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">
-                {(settings.brandLabel ?? true)
-                  ? "Adds one small “Printed at BrickLabelStudio.com” label with our logo after your last label. Thanks for spreading the word!"
-                  : "No brand label is added to your prints."}
-              </p>
+              <Toggle label="Brick Label Studio Label" checked={!supporterHideBrand} onChange={(v) => {
+                const oldHide = !!account.member?.supporterHideBrandLabel;
+                const hideBrandLabel = !v;
+                account.updateMember({ supporterHideBrandLabel: hideBrandLabel });
+                void putSupporterPreferences({ hideBrandLabel, hideThanks: !!account.member?.supporterHideThanks }).catch(() => {
+                  account.updateMember({ supporterHideBrandLabel: oldHide });
+                  notify("Could not save supporter preference. Please try again.");
+                });
+              }} />
+              <p className="pb-2.5 text-[11px] leading-relaxed text-zinc-500">{supporterHideBrand ? "No brand label is added to your exports." : "Adds one small “Printed at BrickLabelStudio.com” label with our logo after your last label. Supporters can turn it off in Account settings."}</p>
             </div>
           )}
         </div>
       </Field>
+      <div className="mt-4">
       <Field label="Advanced Options">
         <div role="group" aria-label="Advanced Options" className="rounded-xl bg-zinc-50 px-3 py-0.5">
           <div className="py-0.5">
@@ -1642,8 +1804,13 @@ export default function App() {
         </div>
       </Field>
       </div>
+      </div>
       <div>
-        <BackupControls settings={settings} queue={queue} member={!!account.member} onRestore={(backup) => {
+        <BackupControls settings={settings} queue={queue} member={!!account.member} onApplyDefaults={(s) => {
+          setSettings(s);
+          setEditing(null);
+          setPreviewUid(null);
+        }} onRestore={(backup) => {
           const ids = restoreCustomArtwork(backup.artwork);
           applySaved(backup.settings, backup.queue.map((item) => ({ ...item, partId: ids.get(item.partId) ?? item.partId })));
           setArtVersion((v) => v + 1);
@@ -1921,6 +2088,9 @@ export default function App() {
                   <Star className={cn("h-[18px] w-[18px]", showFavorites && "fill-current text-amber-500")} aria-hidden />
                 </button>
               )}
+              <button type="button" onClick={openShop} aria-label="Supplies" title="Supplies" aria-controls="catalog-area" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
+                <ShoppingBag className="h-4 w-4" />
+              </button>
               <button type="button" onClick={() => setShowStats(true)} aria-haspopup="dialog" aria-label="Stats" title="Stats" className={cn(HEADER_BTN, "hidden md:inline-flex")}>
                 <BarChart3 className="h-4 w-4" />
               </button>
@@ -1936,6 +2106,7 @@ export default function App() {
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAbout(); }} className={MENU_ITEM}><Info className="h-4 w-4" /> About</button>
                       {account.member && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openFavorites(); }} className={MENU_ITEM}><Star className="h-4 w-4" /> Favorites</button>}
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowStats(true); }} className={MENU_ITEM}><BarChart3 className="h-4 w-4" /> Stats</button>
+                      <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openShop(); }} className={MENU_ITEM}><ShoppingBag className="h-4 w-4" /> Shop</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowTextSize(true); }} className={MENU_ITEM}><SettingsIcon className="h-4 w-4" /> Settings</button>
                       <button role="menuitem" type="button" onClick={() => { setShowMenu(false); setShowDonate(true); }} className={cn(MENU_ITEM, "text-primary")}><HandCoins className="h-4 w-4" /> Donate</button>
                       {account.member?.admin && <button role="menuitem" type="button" onClick={() => { setShowMenu(false); openAdmin(); }} className={MENU_ITEM}><Shield className="h-4 w-4" /> Admin</button>}
@@ -2008,12 +2179,12 @@ export default function App() {
         )}
 
         <div className="flex">
-          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showSets ? "Import a Set or List" : showFavorites ? "Favorites" : showAccount ? "Account" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", showAbout && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
+          <div id="catalog-area" role="region" ref={catalogAreaRef} tabIndex={-1} aria-label={showAbout ? "About This Project" : showShop ? "Shop" : showSets ? "Import a Set or List" : showFavorites ? "Favorites" : showAccount ? "Account" : "Parts Catalog"} className={cn("min-w-0 flex-1 px-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:px-6", (showAbout || showShop) && "bg-white", mobileTab !== "catalog" && "hidden lg:block")}>
             {showSets && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
                   <h2 ref={setsHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Import a Set or List</h2>
-                  <button type="button" onClick={closeSets} className={HEADER_BTN}>Back to Parts Catalog</button>
+                  <button type="button" onClick={closeSets} className={HEADER_BTN}>Back to Label Studio</button>
                 </div>
                 {account.member ? (
                   catalogStatus === "ready" ? (
@@ -2035,10 +2206,21 @@ export default function App() {
               <>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
                   <h2 ref={aboutHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">About This Project</h2>
-                  <button type="button" onClick={closeAbout} className={HEADER_BTN}>Back to Parts Catalog</button>
+                  <button type="button" onClick={closeAbout} className={HEADER_BTN}>Back to Label Studio</button>
                 </div>
                 <Suspense fallback={<p role="status" className="py-10 text-sm text-zinc-600">Loading…</p>}>
                   <AboutPage embedded admin={!!account.member?.admin} />
+                </Suspense>
+              </>
+            )}
+            {showShop && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 py-5">
+                  <h2 ref={shopHeadingRef} tabIndex={-1} className="rounded text-xl font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Supplies</h2>
+                  <button type="button" onClick={closeShop} className={HEADER_BTN}>Back to Label Studio</button>
+                </div>
+                <Suspense fallback={<p role="status" className="py-10 text-sm text-zinc-600">Loading…</p>}>
+                  <ShopPage embedded admin={!!account.member?.admin} />
                 </Suspense>
               </>
             )}
@@ -2062,7 +2244,7 @@ export default function App() {
                         <Layers className="h-4 w-4" /> {favQuery.trim() ? "Add Shown" : "Add All"} to Labels ({shownFavorites.length})
                       </button>
                     )}
-                    <button type="button" onClick={closeFavorites} className={HEADER_BTN}>Back to Parts Catalog</button>
+                    <button type="button" onClick={closeFavorites} className={HEADER_BTN}>Back to Label Studio</button>
                   </div>
                 </div>
                 {favoriteParts.length > 0 && (
@@ -2128,7 +2310,7 @@ export default function App() {
                 <AdminPanel initialPartId={adminPart || undefined} onClose={() => pageReload()} />
               </Suspense>
             )}
-            <div hidden={showAbout || showSets || showFavorites || showAccount || adminPart !== null}>{catalog}</div>
+            <div hidden={showAbout || showShop || showSets || showFavorites || showAccount || adminPart !== null}>{catalog}</div>
           </div>
           <div className={cn("w-full px-4 sm:px-6 lg:w-auto lg:px-0", mobileTab !== "labels" && "hidden lg:block")}>
             {sidePanel}

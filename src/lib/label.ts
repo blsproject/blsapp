@@ -6,7 +6,7 @@ import { getCustomArt, getCustomArtForPart, isCustomId } from "./custom-artwork"
 import { pluralizeType, typeNoun } from "./plural";
 import { BRAND_MARK } from "./brand-mark";
 
-/** Normalised colour channels, 0 (black) .. 1 (white). */
+/** Normalized color channels, 0 (black) .. 1 (white). */
 export type Rgb = [number, number, number];
 
 export type Prim =
@@ -285,7 +285,7 @@ export const STOCK_IDS = Object.keys(STOCKS) as StockId[];
 
 export type TapeLayout = "separate" | "continuous";
 
-/** Default artwork surface colour. Linework remains black for visibility. */
+/** Default artwork surface color. Linework remains black for visibility. */
 export const DEFAULT_PART_COLOR = "#ffffff";
 
 export interface Settings {
@@ -293,7 +293,7 @@ export interface Settings {
   lengthMode: "auto" | "fixed";
   length: number;
   style: DrawStyle;
-  /** `style: "color"` base colour, `#rrggbb`. */
+  /** `style: "color"` base color, `#rrggbb`. */
   drawingColor: string;
   shadeColor: string;
   lineColor: string;
@@ -301,7 +301,7 @@ export interface Settings {
   /** Apply `textColor` to the label text instead of the default black ink. */
   customTextColor: boolean;
   textColor: string;
-  /** QR module colour. Background stays white so the code keeps its contrast. */
+  /** QR module color. Background stays white so the code keeps its contrast. */
   qrColor: string;
   emphasis: "name" | "size" | "number";
   typePlacement: "left" | "right";
@@ -310,8 +310,24 @@ export interface Settings {
   /** Dimensions extracted from the part name, e.g. "2 x 4". */
   showSize: boolean;
   showNumber: boolean;
+  /** Label background: white by default, selected Part Color, or transparent for pre-colored media. */
+  labelColor: "white" | "partColor" | "transparent";
+  /** Dedicated label background color, independent from the Part Color label element. */
+  labelBackgroundColor: string;
+  /** Color-name (or swatch) printed beside the part number. Empty name means not selected. */
+  showPartColor: boolean;
+  partColor: string;
+  partColorName: string;
+  /** Optional label override; an empty value follows the selected palette color name. */
+  partColorCustomName: string;
+  partColorSwatch: boolean;
+  partColorSwatchShape: "square" | "circle" | "rectangle";
+  partColorBold: boolean;
+  partColorUnderline: boolean;
   /** Hide label text and centre the artwork across the label. */
   centerArtwork: boolean;
+  /** Part artwork position within the label content area: left (default) or right. */
+  artworkAlign: "left" | "right";
   numberBold: boolean;
   numberUnderline?: boolean;
   showNumberPrefix: boolean;
@@ -365,7 +381,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tape: 12,
   lengthMode: "fixed",
   length: 42,
-  style: "shaded",
+  style: "line",
   drawingColor: DEFAULT_PART_COLOR,
   shadeColor: DEFAULT_PART_COLOR,
   lineColor: "#000000",
@@ -379,7 +395,18 @@ export const DEFAULT_SETTINGS: Settings = {
   showName: true,
   showSize: true,
   showNumber: true,
+  labelColor: "white",
+  labelBackgroundColor: "#ffffff",
+  showPartColor: false,
+  partColor: "",
+  partColorName: "",
+  partColorCustomName: "",
+  partColorSwatch: false,
+  partColorSwatchShape: "square",
+  partColorBold: false,
+  partColorUnderline: false,
   centerArtwork: false,
+  artworkAlign: "left",
   numberBold: false,
   numberUnderline: false,
   showNumberPrefix: false,
@@ -397,7 +424,7 @@ export const DEFAULT_SETTINGS: Settings = {
   barcodeShowNumber: true,
   barcodeTextPlacement: "below",
   qrPlacement: "right",
-  elementSizes: { name: "medium", size: "medium", number: "medium", drawing: "medium" },
+  elementSizes: { name: "medium", size: "medium", number: "small", drawing: "medium" },
   output: "tape",
   tapeLayout: "separate",
   brandLabel: true,
@@ -444,7 +471,7 @@ export function bricklinkQr(partNumber: string, partName = "") {
  * Square QR with the required four-module quiet zone, shared by SVG/PDF/LBX.
  *
  * The paper stays white and only the dark modules take `color`, so contrast
- * for scanners is preserved. Thermal output rasterizes the ink in one colour.
+ * for scanners is preserved. Thermal output rasterizes the ink in one color.
  */
 export function qrPrims(partNumber: string, x: number, y: number, side: number, color?: string, partName = ""): Prim[] {
   const code = bricklinkQr(partNumber, partName);
@@ -472,30 +499,68 @@ export function stockOf(output: Output): Stock | null {
   return output in STOCKS ? STOCKS[output as StockId] : null;
 }
 
+export interface PartColorSpec {
+  /** Hex color, #rrggbb. */
+  color: string;
+  /** Color name as chosen from the palette; used when no custom text is set. */
+  name: string;
+  /** Custom text to print instead of the color name; blank means use `name`. */
+  customName: string;
+  swatch: boolean;
+  swatchShape: Settings["partColorSwatchShape"];
+  bold: boolean;
+  underline: boolean;
+}
+
 export interface QueueItem {
   uid: string;
   partId: string;
   qty: number;
   name?: string;
   number?: string;
+  /** Per-label Part Color. Absent means this label prints without a Part Color. */
+  partColor?: PartColorSpec;
 }
 
 export interface Resolved {
   partId: string;
   name: string;
   number: string;
+  partColor?: PartColorSpec;
 }
 
 export function resolve(item: QueueItem): Resolved {
+  const partColor = item.partColor;
   const custom = isCustomId(item.partId) ? getCustomArt(item.partId) : undefined;
   if (isCustomId(item.partId)) {
-    return { partId: item.partId, name: item.name ?? custom?.name ?? "Custom Label", number: item.number ?? "" };
+    return { partId: item.partId, name: item.name ?? custom?.name ?? "Custom Label", number: item.number ?? "", partColor };
   }
   const p = PART_MAP.get(item.partId);
   return {
     partId: item.partId,
     name: item.name ?? p?.name ?? "Custom part",
     number: item.number ?? p?.id ?? item.partId,
+    partColor,
+  };
+}
+
+/**
+ * The label's settings with its own Part Color applied. Part Color is per label: a label
+ * without one prints no Part Color, whatever the global settings hold.
+ */
+export function withPartColor(r: Resolved, s: Settings): Settings {
+  const pc = r.partColor;
+  if (!pc) return s.showPartColor ? { ...s, showPartColor: false } : s;
+  return {
+    ...s,
+    showPartColor: true,
+    partColor: pc.color,
+    partColorName: pc.name,
+    partColorCustomName: pc.customName,
+    partColorSwatch: pc.swatch,
+    partColorSwatchShape: pc.swatchShape,
+    partColorBold: pc.bold,
+    partColorUnderline: pc.underline,
   };
 }
 
@@ -542,7 +607,7 @@ function ellipsize(text: string, maxW: number, size: number, bold: boolean) {
   return `${t.trimEnd()}...`;
 }
 
-// ---------- colour ----------
+// ---------- color ----------
 
 const clamp01 = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
 
@@ -562,7 +627,7 @@ export function parseHexColor(hex: string | null | undefined): Rgb {
 export const colorLuma = (c: Rgb) => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
 
 /**
- * Base colour shaded by a surface grayscale value (0 = dark .. 1 = light).
+ * Base color shaded by a surface grayscale value (0 = dark .. 1 = light).
  *
  * Dark bases get a white ambient lift that grows with the surface brightness,
  * so a pure-black part still renders as a readable ramp of distinguishable
@@ -628,7 +693,7 @@ export function shapesPrims(
       if (fill !== null) fill = 1;
       if (stroke !== null && stroke > 0.001) stroke = 1;
     } else if (style === "color" && sh.face) {
-      // Only surfaces take the chosen colour. Cut-outs, hole interiors and
+      // Only surfaces take the chosen color. Cut-outs, hole interiors and
       // hard outline edges keep their existing grayscale treatment, so hard
       // edges stay black and hole shadows stay dark.
       if (fill !== null) fillRgb = shadeColor(base, fill);
@@ -781,11 +846,12 @@ export function elementSizesOf(s: Settings): ElementSizes {
   return { ...DEFAULT_SETTINGS.elementSizes, ...(s.elementSizes ?? {}) };
 }
 
-interface Seg { text: string; size: number; bold: boolean; gray: number; underline?: boolean }
+interface Seg { text: string; size: number; bold: boolean; gray: number; underline?: boolean; rgb?: Rgb; swatch?: Rgb; swatchShape?: Settings["partColorSwatchShape"] }
 type Row = Seg[];
 const ROW_GAP = 0.3; // space between inline segments, x segment size
+const swatchAdvance = (sg: Seg) => sg.size * (sg.swatchShape === "rectangle" ? 2.82 : 0.85);
 const rowWidth = (row: Row) =>
-  row.reduce((w, sg, i) => w + textWidth(sg.text, sg.size, sg.bold) + (i ? sg.size * ROW_GAP : 0), 0);
+  row.reduce((w, sg, i) => w + (sg.swatch ? swatchAdvance(sg) : textWidth(sg.text, sg.size, sg.bold)) + (i ? sg.size * ROW_GAP : 0), 0);
 const rowSize = (row: Row) => Math.max(...row.map((sg) => sg.size));
 const rowAdvance = (prev: number, cur: number) => prev * 0.3 + cur * 0.78;
 /** Cap height of the first row to descender of the last row. */
@@ -808,10 +874,16 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   const split = splitPartName(r.name);
   const name = s.showName ? (s.pluralType ? pluralizeType(split.name) : split.name) : "";
   const size = s.showSize ? split.size : "";
-  const number = s.showNumber ? r.number.trim() : "";
-  if (!name && !size && !number) return [];
-  const enabled = { name: Boolean(name), size: Boolean(size), number: Boolean(number) };
-  const first = enabled[s.emphasis] ? s.emphasis : name ? "name" : number ? "number" : "size";
+  const numberText = s.showNumber ? r.number.trim() : "";
+  const partColor = s.showPartColor && numberText && /^#[0-9a-fA-F]{6}$/.test(s.partColor ?? "") ? s.partColor : "";
+  const partColorName = partColor ? (s.partColorCustomName?.trim() || s.partColorName?.trim() || partColor) : "";
+  const partColorRgb = partColor ? parseHexColor(partColor) : undefined;
+
+  const partColorInk = partColorRgb && !isThermalOutput(s.output) ? partColorRgb : undefined;
+  const partColorGray = partColorRgb ? colorLuma(partColorRgb) : 0;
+  if (!name && !size && !numberText) return [];
+  const enabled = { name: Boolean(name), size: Boolean(size), number: Boolean(numberText) };
+  const first = enabled[s.emphasis] ? s.emphasis : name ? "name" : numberText ? "number" : "size";
   const numberFirst = first === "number";
   const sizeFirst = s.typePlacement === "right" || (s.typePlacement === undefined && first === "size");
   const base = {
@@ -819,7 +891,7 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
     size: ih * TEXT_SCALE.size[sizes.size],
     number: ih * TEXT_SCALE.number[sizes.number],
   };
-  const others = (size ? 1 : 0) + (number ? 1 : 0);
+  const others = (size ? 1 : 0) + (numberText ? 1 : 0);
   const maxLines = ph >= 8 ? (others ? 2 : 3) : 1;
   const widthFit = (text: string, sz: number, bold: boolean) =>
     Math.min(sz, (tw / Math.max(1e-6, textWidth(text, 1, bold))) * 0.999);
@@ -827,12 +899,18 @@ function layoutText(r: Resolved, s: Settings, tw: number, ih: number, ph: number
   const sizeSeg = (sz: number): Seg => ({ text: size, size: sz, bold: true, gray: 0 });
   const order = (group: Row[], k: number) => {
     const numRow: Row[] = [];
-    if (number) {
+    if (numberText) {
       const prefix = s.showNumberPrefix ? (s.numberPrefix ?? "Part #").trim() : "";
       const row: Row = [
         ...(prefix ? [{ text: prefix, size: base.number * k, bold: false, gray: 0.1 }] : []),
-        { text: number, size: base.number * k, bold: s.numberBold ?? false, gray: 0.1, underline: s.numberUnderline ?? false },
+        { text: numberText, size: base.number * k, bold: s.numberBold ?? false, gray: 0.1, underline: s.numberUnderline ?? false },
       ];
+      if (partColor && !s.partColorSwatch) {
+        row.push({ text: partColorName, size: base.number * k, bold: s.partColorBold ?? false, gray: partColorGray, rgb: partColorInk, underline: s.partColorUnderline ?? false });
+      }
+      if (partColor && s.partColorSwatch) {
+        row.push({ text: "", size: base.number * k, bold: false, gray: partColorGray, swatch: partColorInk ?? [partColorGray, partColorGray, partColorGray], swatchShape: s.partColorSwatchShape ?? "square" });
+      }
       const fit = Math.min(1, tw * 0.999 / Math.max(1e-6, rowWidth(row)));
       numRow.push(row.map((sg) => ({ ...sg, size: sg.size * fit })));
     }
@@ -920,7 +998,8 @@ export function barcodePrims(bits: string, x: number, y: number, width: number, 
   return prims;
 }
 
-export function labelLength(r: Resolved, s: Settings): number {
+export function labelLength(r: Resolved, s0: Settings): number {
+  const s = withPartColor(r, s0);
   // The brand label always keeps its own compact length on tape.
   if (isBrandId(r.partId)) {
     const g = geom(s);
@@ -946,9 +1025,22 @@ export function labelLength(r: Resolved, s: Settings): number {
   return clamp(Math.ceil(g.padX * 2 + Math.max(img + tw + qr + 0.5, barcodeWidth)), 14, 160);
 }
 
-export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy = 0, placeholderDrawing = false): Prim[] {
+export function labelPrims(r: Resolved, s0: Settings, length: number, dx = 0, dy = 0, placeholderDrawing = false): Prim[] {
+  const s = withPartColor(r, s0);
   const g = geom(s);
   const prims: Prim[] = [];
+  if (s.labelColor === "partColor" && !isThermalOutput(s.output) && /^#[0-9a-fA-F]{6}$/.test(s.labelBackgroundColor ?? "")) {
+    const bgRgb = parseHexColor(s.labelBackgroundColor);
+    prims.push({
+      t: "path",
+      pts: rectPath(0, 0, length, s.tape),
+      closed: true,
+      fill: colorLuma(bgRgb),
+      stroke: null,
+      sw: 0,
+      fillRgb: bgRgb,
+    });
+  }
   const top = g.y0 + g.pad;
   if (s.border) {
     // Precut stock labels need the same 1 mm safe inset as their content.
@@ -1026,12 +1118,15 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
   const contentX = g.padX + (qrLeft ? qrSpace : 0);
   const contentEnd = length - g.padX - (qrRight ? qrSpace : 0);
   let textX = contentX;
+  let textEnd = contentEnd;
   if (s.showDrawing) {
     const d = DRAWING_SCALE[elementSizesOf(s).drawing];
     // Artwork Only uses the full inner label width.
     const centerW = Math.max(0.1, length - 2 * g.padX - 2 * qrSpace);
     const imgW = s.centerArtwork ? Math.min(g.ih * d.w, centerW) : drawingWidth(s, g.ih, length - qrSpace, g.padX);
-    const imgX = s.centerArtwork ? (length - imgW) / 2 : contentX;
+    // Right alignment pins the artwork to the right edge of the content area; text fills the left side.
+    const artRight = !s.centerArtwork && s.artworkAlign === "right";
+    const imgX = s.centerArtwork ? (length - imgW) / 2 : artRight ? contentEnd - imgW : contentX;
     const imgH = g.ih * d.h;
     if (placeholderDrawing) {
       const boxW = imgW * 0.78;
@@ -1051,7 +1146,9 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
       const color = style === "line" ? s.lineColor ?? "#000000" : style === "shaded" ? s.shadeColor ?? DEFAULT_PART_COLOR : s.drawingColor;
       prims.push(...drawingPrims(r.partId, { x: imgX, y: top + (g.ih - imgH) / 2, w: imgW, h: imgH }, g.lineW, style, color, !thermal));
     }
-    textX = contentX + imgW + Math.min(g.ih * 0.2, (contentEnd - contentX) * 0.1);
+    const artGap = Math.min(g.ih * 0.2, (contentEnd - contentX) * 0.1);
+    if (artRight) textEnd = imgX - artGap;
+    else textX = contentX + imgW + artGap;
   }
   if (showQr) {
     const qrX = qrLeft ? g.padX : qrCenter ? textX : length - g.padX - qrSide;
@@ -1060,7 +1157,7 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
     prims.push(...qrPrims(r.number, qrX, top + (g.ih - qrSide) / 2, qrSide, qrColor, r.name));
     if (qrCenter) textX += qrSpace;
   }
-  const tw = Math.max(0.1, contentEnd - textX);
+  const tw = Math.max(0.1, textEnd - textX);
   const rows = layoutText(r, s, tw, g.ih, g.ph);
   // Optional custom ink for every text element; black stays the default.
   const textRgb = s.customTextColor && !isThermalOutput(s.output) ? parseHexColor(s.textColor ?? "#000000") : undefined;
@@ -1071,10 +1168,25 @@ export function labelPrims(r: Resolved, s: Settings, length: number, dx = 0, dy 
       let x = textX + (bits ? Math.max(0, (tw - rowWidth(row)) / 2) : 0);
       row.forEach((sg, j) => {
         if (j) x += sg.size * ROW_GAP;
-        prims.push({ t: "text", x, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray, ...(textRgb ? { rgb: textRgb } : {}) });
-        const width = textWidth(sg.text, sg.size, sg.bold);
-        if (sg.underline) {
-          prims.push({ t: "path", pts: rectPath(x, base + sg.size * 0.1, width, sg.size * 0.055), closed: true, fill: sg.gray, stroke: null, sw: 0, ...(textRgb ? { fillRgb: textRgb } : {}) });
+        const width = sg.swatch ? swatchAdvance(sg) : textWidth(sg.text, sg.size, sg.bold);
+        if (sg.swatch) {
+          const box = sg.size * 0.68;
+          const swatchWidth = sg.swatchShape === "rectangle" ? sg.size * 2.82 : box;
+          const swatchHeight = sg.swatchShape === "rectangle" ? sg.size * 0.46 : box;
+          const left = x + (width - swatchWidth) / 2;
+          const top = base - sg.size * 0.62 + (box - swatchHeight) / 2;
+          const pts = sg.swatchShape === "circle"
+            ? Array.from({ length: 32 }, (_, n) => {
+              const angle = (2 * Math.PI * n) / 32;
+              return [left + swatchWidth / 2 + Math.cos(angle) * swatchWidth / 2, top + swatchHeight / 2 + Math.sin(angle) * swatchHeight / 2] as [number, number];
+            })
+            : rectPath(left, top, swatchWidth, swatchHeight);
+          prims.push({ t: "path", pts, closed: true, fill: sg.gray, stroke: null, sw: 0, ...(sg.swatch && !isThermalOutput(s.output) ? { fillRgb: sg.swatch } : {}) });
+        } else {
+          prims.push({ t: "text", x, y: base, size: sg.size, bold: sg.bold, text: sg.text, gray: sg.gray, ...((sg.rgb ?? textRgb) ? { rgb: sg.rgb ?? textRgb } : {}) });
+        }
+        if (sg.underline && !sg.swatch) {
+          prims.push({ t: "path", pts: rectPath(x, base + sg.size * 0.1, width, sg.size * 0.055), closed: true, fill: sg.gray, stroke: null, sw: 0, ...((sg.rgb ?? textRgb) ? { fillRgb: sg.rgb ?? textRgb } : {}) });
         }
         x += width;
       });
@@ -1120,7 +1232,7 @@ function brandPrims(s: Settings, g: ReturnType<typeof geom>, length: number): Pr
   if (b.w > avail) b = brandBlock(s, g.ih, avail / b.w);
   const x0 = (length - b.w) / 2;
   const mid = g.y0 + g.ph / 2;
-  // Single-ink printers get crisp line art instead of a muddy dithered colour logo.
+  // Single-ink printers get crisp line art instead of a muddy dithered color logo.
   const mark = isThermalOutput(s.output) ? BRAND_MARK.thermal : BRAND_MARK.src;
   const prims: Prim[] = [{
     t: "image",

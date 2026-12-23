@@ -46,6 +46,9 @@ class SetColorVariant(BaseModel):
     colorName: str = Field(max_length=100)
     rgb: str | None = Field(default=None, pattern=r"^[0-9A-Fa-f]{6}$")
     quantity: int = Field(ge=0, le=MAX_QTY)
+    # Set by file imports when the source color ID has no Rebrickable mapping. colorId stays None.
+    unresolved: bool = False
+    externalId: str | None = Field(default=None, max_length=40)
 
 
 class SetPart(BaseModel):

@@ -1,0 +1,32 @@
+[
+  {
+    "content": "[impl-1] prepare_data.sh: fetch elements + part_mappings CDN gz",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[impl-2] set_import.py: parsers, resolvers, POST /api/sets/import",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[impl-3] main.py include router; tests/test_set_import.py fixtures",
+    "id": "3",
+    "status": "completed"
+  },
+  {
+    "content": "[impl-4] Verify against 3 real samples via real data files",
+    "id": "4",
+    "status": "completed"
+  },
+  {
+    "content": "[impl-5] Frontend: upload non-Rebrickable files to endpoint in SetPartsReview",
+    "id": "5",
+    "status": "completed"
+  },
+  {
+    "content": "[impl-6] tsc, eslint, pytest, node tests; report to user",
+    "id": "6",
+    "status": "completed"
+  }
+]

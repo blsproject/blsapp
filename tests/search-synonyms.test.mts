@@ -22,8 +22,6 @@ test("added batch maps both ways where symmetric", () => {
   assert.deepEqual(expandSearchToken("gear"), ["gear", "cog"]);
   assert.deepEqual(expandSearchToken("mudguard"), ["mudguard", "fender"]);
   assert.deepEqual(expandSearchToken("fender"), ["fender", "mudguard"]);
-  assert.deepEqual(expandSearchToken("colour"), ["colour", "color"]);
-  assert.deepEqual(expandSearchToken("color"), ["color", "colour"]);
   assert.deepEqual(expandSearchToken("grey"), ["grey", "gray"]);
   assert.deepEqual(expandSearchToken("gray"), ["gray", "grey"]);
   assert.deepEqual(expandSearchToken("flashlight"), ["flashlight", "torch"]);

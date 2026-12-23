@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[build-1] delegate: Update barcode-only text visibility and above/below layout with tests.",
+    "id": "build-1",
+    "status": "completed"
+  },
+  {
+    "content": "[build-2] self: Nest barcode-only controls and disable incompatible settings.",
+    "id": "build-2",
+    "status": "completed"
+  },
+  {
+    "content": "[verify-1] self: Verify UI and renderer tests; commit changes.",
+    "id": "verify-1",
+    "status": "completed"
+  }
+]

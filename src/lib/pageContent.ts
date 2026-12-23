@@ -32,10 +32,30 @@ export class ContentError extends Error {
   }
 }
 
+const contentApiBase = ((import.meta.env.VITE_CONTENT_API_URL as string | undefined) ?? "").replace(/\/+$/, "");
+
+export const contentApiIsExternal = (): boolean => {
+  if (!contentApiBase || typeof window === "undefined") return false;
+  try {
+    return new URL(contentApiBase, window.location.origin).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+};
+
+function resolvePublicContentUrl(path: string): string {
+  return contentApiBase ? `${contentApiBase}${path}` : path;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, { credentials: "same-origin", ...init });
+    const isPublicContent = path.startsWith("/api/page-content/");
+    const url = isPublicContent && contentApiBase ? `${contentApiBase}${path}` : path;
+    res = await fetch(url, {
+      credentials: isPublicContent && contentApiBase ? "omit" : "same-origin",
+      ...init,
+    });
   } catch {
     throw new ContentError("Can’t reach the server. Check your connection and try again.", 0);
   }
@@ -65,7 +85,7 @@ export async function loadPageContent(page: string): Promise<ContentMap> {
     const map: ContentMap = {};
     for (const item of page_.items) {
       if (item.kind === "text" && typeof item.value === "string") map[item.key] = item.value;
-      if (item.kind === "image" && typeof item.url === "string") map[item.key] = item.url;
+      if (item.kind === "image" && typeof item.url === "string") map[item.key] = resolvePublicContentUrl(item.url);
     }
     return map;
   } catch (error) {

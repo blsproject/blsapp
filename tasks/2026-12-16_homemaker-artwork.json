@@ -1,0 +1,17 @@
+[
+  {
+    "content": "Measure current part 1 shape/edge distribution and determine a targeted cleanup threshold (self)",
+    "id": "[art-1]",
+    "status": "completed"
+  },
+  {
+    "content": "Apply a part-specific open-front view and reduce micro-edge clutter without changing other parts (self)",
+    "id": "[art-2]",
+    "status": "completed"
+  },
+  {
+    "content": "Add regression coverage and verify part 1 plus unaffected part geometry (self)",
+    "id": "[art-3]",
+    "status": "completed"
+  }
+]

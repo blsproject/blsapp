@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[pc-1] Validate per-label Part Color implementation and persistence end-to-end (self)",
+    "id": "verify-part-color",
+    "status": "completed"
+  },
+  {
+    "content": "[pc-2] Add/execute backend state round-trip coverage and focused tests (self)",
+    "id": "add-test",
+    "status": "completed"
+  },
+  {
+    "content": "[pc-3] Run project test/type/lint checks and review changes (self)",
+    "id": "full-checks",
+    "status": "completed"
+  }
+]

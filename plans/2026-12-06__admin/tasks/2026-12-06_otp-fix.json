@@ -1,0 +1,12 @@
+[
+  {
+    "content": "[fix-1] self: Add OTP verification API client and account dialog code entry.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[test-1] self: Test verification request, success and error states; typecheck.",
+    "id": "2",
+    "status": "completed"
+  }
+]

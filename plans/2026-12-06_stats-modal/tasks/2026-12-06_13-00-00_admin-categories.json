@@ -1,0 +1,17 @@
+[
+  {
+    "id": "1",
+    "content": "[admin-1] Backend category filter on /api/admin/parts + tests (delegate)",
+    "status": "completed"
+  },
+  {
+    "id": "2",
+    "content": "[admin-2] Frontend rename to Regenerate + category dropdown wiring (self)",
+    "status": "completed"
+  },
+  {
+    "id": "3",
+    "content": "[admin-3] Verify and explain missing admin previews (self)",
+    "status": "completed"
+  }
+]

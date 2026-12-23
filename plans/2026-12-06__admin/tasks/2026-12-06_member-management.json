@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[build-1] delegate: Add guarded managed-auth member actions, suspension enforcement, and export event storage with tests.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[build-2] delegate: Build individual member management controls and typed client for agreed APIs.",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[build-3] self: Record completed label exports without blocking downloads.",
+    "id": "3",
+    "status": "completed"
+  },
+  {
+    "content": "[verify-1] self: Integrate, run regressions, review security, and commit intended files.",
+    "id": "4",
+    "status": "completed"
+  }
+]

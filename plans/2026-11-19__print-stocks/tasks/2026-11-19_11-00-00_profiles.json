@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[profiles-1] self — Extend renderer for center QR, border clearance and artwork/border ink colors",
+    "id": "p1",
+    "status": "completed"
+  },
+  {
+    "content": "[profiles-2] delegate — Build print preview, profile visuals and updated responsive settings UI",
+    "id": "p2",
+    "status": "completed"
+  },
+  {
+    "content": "[profiles-3] self — Verify layout, colors, preview and exports; update tests and commit",
+    "id": "p3",
+    "status": "completed"
+  }
+]

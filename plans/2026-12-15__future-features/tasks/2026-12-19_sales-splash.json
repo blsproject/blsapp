@@ -1,0 +1,17 @@
+[
+  {
+    "content": "Inspect current routes, launch flows, page chrome, brand assets, and user reference direction.",
+    "id": "[splash-1]",
+    "status": "in_progress"
+  },
+  {
+    "content": "Implement a responsive interactive sales splash page with product feature story and clear editor CTA; preserve existing app/info routes.",
+    "id": "[splash-2]",
+    "status": "pending"
+  },
+  {
+    "content": "Run typecheck, lint, build and browser smoke checks; confirm CTA routes into editor.",
+    "id": "[splash-3]",
+    "status": "pending"
+  }
+]

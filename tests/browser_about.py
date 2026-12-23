@@ -31,7 +31,7 @@ def main():
         expect(page.get_by_role('heading', name='Customize Your Labels', exact=True)).to_be_visible()
         expect(page.locator('header')).to_have_count(1)
         expect(search).to_be_hidden()
-        page.get_by_role('button', name='Back to Parts Catalog').click()
+        page.get_by_role('button', name='Back to Label Studio').click()
         expect(search).to_be_visible()
         expect(search).to_have_value('3001')
         expect(page.locator('#catalog-area')).to_be_focused()
@@ -192,7 +192,7 @@ def main():
         expect(stats_dialog.get_by_role('radiogroup', name='Stats time range')).to_be_visible()
         stats_dialog.get_by_role('button', name='Close', exact=True).click()
         expect(page.get_by_role('dialog')).to_have_count(0)
-        page.get_by_role('button', name='Back to Parts Catalog').click()
+        page.get_by_role('button', name='Back to Label Studio').click()
         expect(page.get_by_placeholder('Search by name or part number', exact=False)).to_be_visible()
         page.goto(URL + '/about')
         page.screenshot(path=str(out / 'mobile.png'), full_page=True)
@@ -216,7 +216,7 @@ def main():
         expect(page.get_by_role('heading', level=1)).to_have_text('About This Project')
         page.evaluate("localStorage.setItem('brick-label-studio.ui-ink.v1', 'light'); localStorage.setItem('brick-label-studio.access-scale.v1', '3')")
         page.reload()
-        assert page.evaluate('document.documentElement.dataset.uiInk') == 'light'
+        assert page.evaluate('document.documentElement.dataset.uiInk || null') is None
         assert page.evaluate('document.documentElement.style.zoom') == '1.4'
         assert not errors, errors
         browser.close()

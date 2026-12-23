@@ -29,15 +29,20 @@ def catalog_requests(page):
     return seen
 
 
-def catalog_status(page, text):
-    # Members also have an artwork-sync status region; pick the catalog one by text.
-    return page.get_by_role('status').filter(has_text=text)
+def catalog_grid(page):
+    # Renders once the catalog has loaded; the status line no longer names the starter set.
+    return page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first
 
 
-def reload_and_expect(page, seen, text):
+def reload_and_expect(page, seen, locator):
     before = len(seen)
     page.reload()
-    expect(catalog_status(page, text)).to_be_attached(timeout=60000)
+    expect(locator).to_be_attached(timeout=60000)
+    # The grid can attach before the catalog request is recorded; wait for the request itself.
+    for _ in range(300):
+        if len(seen) > before:
+            break
+        page.wait_for_timeout(100)
     page.wait_for_timeout(300)
     return seen[before:]
 
@@ -52,23 +57,23 @@ def main():
 
         # Guest: compressed on first load, revalidated (not re-downloaded) on reload.
         page.goto(URL)
-        expect(catalog_status(page, 'Essential Parts')).to_be_visible(timeout=30000)
+        expect(catalog_grid(page)).to_be_visible(timeout=30000)
         page.wait_for_timeout(300)
         first = seen[-1]
         assert first['status'] == 200 and first['encoding'] == 'br', first
         assert first['cache'] == 'private, no-cache', first
         assert first['etag'].startswith('W/"guest-'), first
-        again = reload_and_expect(page, seen, 'Essential Parts')
+        again = reload_and_expect(page, seen, catalog_grid(page))
         assert again and again[-1]['sent'] == first['etag'], again
 
         # Member: the guest copy must not satisfy the member request. Members open on the starter set.
         sign_up(page)
-        expect(catalog_status(page, 'Essential Parts')).to_be_attached(timeout=60000)
+        expect(catalog_grid(page)).to_be_attached(timeout=60000)
         page.wait_for_timeout(300)
         member = seen[-1]
         assert member['status'] == 200 and member['etag'].startswith('W/"member-'), member
         assert member['encoding'] == 'br', member
-        again = reload_and_expect(page, seen, 'Essential Parts')
+        again = reload_and_expect(page, seen, catalog_grid(page))
         assert again[-1]['sent'] == member['etag'], again
 
         assert not errors, errors

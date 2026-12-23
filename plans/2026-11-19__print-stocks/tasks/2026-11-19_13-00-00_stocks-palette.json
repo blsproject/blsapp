@@ -1,0 +1,32 @@
+[
+  {
+    "id": "1",
+    "content": "[render] Add new Avery stocks, border corners, text/QR color, text rgb prims in label.ts",
+    "status": "completed"
+  },
+  {
+    "id": "2",
+    "content": "[render] Emit text RGB in PrimsSvg, PDF and LBX",
+    "status": "completed"
+  },
+  {
+    "id": "3",
+    "content": "[ui] LEGO palette groups + QR-safe presets in ColorField",
+    "status": "completed"
+  },
+  {
+    "id": "4",
+    "content": "[ui] Profile tiles incl. Other, darker outlines, grouped dropdown in App",
+    "status": "completed"
+  },
+  {
+    "id": "5",
+    "content": "[ui] QR color, custom text color toggle, border corners, Start With changes",
+    "status": "completed"
+  },
+  {
+    "id": "6",
+    "content": "[test] Update/extend node + browser tests, typecheck, lint, build",
+    "status": "completed"
+  }
+]

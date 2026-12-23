@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[number-1] self: Add persistent number styling and small prefix layout",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[number-2] self: Add bold and prefix controls to Additional Options",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[number-3] delegate: Add regression tests for typography, prefix fitting and controls",
+    "id": "3",
+    "status": "completed"
+  },
+  {
+    "content": "[number-4] self: Run verification and commit scoped changes",
+    "id": "4",
+    "status": "completed"
+  }
+]

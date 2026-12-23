@@ -1,0 +1,17 @@
+[
+  {
+    "content": "Inspect app artwork rendering and identify real image assets for catalog/how-it-works feature visuals",
+    "id": "[features-1]",
+    "status": "completed"
+  },
+  {
+    "content": "Retheme splash to clean white, add quick workflow and stock compatibility content, swap illustrative visuals for genuine part artwork",
+    "id": "[features-2]",
+    "status": "completed"
+  },
+  {
+    "content": "Run type/lint/build and browser checks at desktop/mobile widths",
+    "id": "[features-3]",
+    "status": "completed"
+  }
+]

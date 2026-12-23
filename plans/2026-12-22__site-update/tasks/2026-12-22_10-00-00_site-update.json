@@ -1,0 +1,32 @@
+[
+  {
+    "content": "[1-copy] Update requested marketing, About, footer, testimonial, and kudos copy/links (About/footer delegated; homepage self)",
+    "id": "copy",
+    "status": "completed"
+  },
+  {
+    "content": "[2-stock] Refine print profile dropdown copy, generic-stock tip, bullets, and tags (self)",
+    "id": "stock",
+    "status": "completed"
+  },
+  {
+    "content": "[3-member] Add paid-member distinction, gated export preferences, benefits dropdown, and sign-in disclosure (self)",
+    "id": "member",
+    "status": "completed"
+  },
+  {
+    "content": "[4-privacy] Make Privacy a standalone splash-shell page and route (delegate)",
+    "id": "privacy",
+    "status": "completed"
+  },
+  {
+    "content": "[5-supplies] Reorder Supplies sections (delegate)",
+    "id": "supplies",
+    "status": "completed"
+  },
+  {
+    "content": "[6-verify] Run build and verify updated routes and relevant behavior (self)",
+    "id": "verify",
+    "status": "in_progress"
+  }
+]

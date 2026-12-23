@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   CloudCheck,
   FolderOpen,
@@ -26,6 +27,7 @@ import { TipJar } from "@/components/SupportDialogs";
 import { DEFAULT_SETTINGS, type QueueItem, type Settings } from "@/lib/label";
 import {
   AccountError,
+  putSupporterPreferences,
   SUBMISSION_IMAGE_MAX_BYTES,
   SUBMISSION_IMAGE_TYPES,
   cleanQueue,
@@ -100,7 +102,7 @@ export function AccountPage({ account, settings, queue, onOpenSet, notify, onClo
           onClick={onClose}
           className="inline-flex h-9 items-center justify-center rounded-lg px-3 text-base font-normal text-zinc-700 ring-1 ring-zinc-200 transition hover:bg-zinc-50 hover:text-zinc-900"
         >
-          Back to Parts Catalog
+          Back to Label Studio
         </button>
       </div>
       <div className="mx-auto w-full max-w-xl">
@@ -154,6 +156,7 @@ function AuthForm({ account }: { account: Account }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [benefitsOpen, setBenefitsOpen] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -180,7 +183,7 @@ function AuthForm({ account }: { account: Account }) {
   };
 
   const benefits: [string, string][] = [
-    ["Full catalog", "Browse and label over 20,000 parts with images."],
+    ["Full catalog", "Browse and label over 70,000 parts with images."],
     ["Your own artwork", "Upload an image or SVG to make custom labels."],
     ["Saved automatically", "Your labels and print preferences follow you to any device."],
     ["Saved Sets", "Keep a set of labels for each bin, drawer or project and reopen it anytime."],
@@ -256,8 +259,18 @@ function AuthForm({ account }: { account: Account }) {
       </form>
 
       <h3 className="mt-6 border-t border-zinc-200/70 pt-5 text-[13px] font-semibold text-zinc-900">Account Benefits:</h3>
-      <ul className="mt-3 space-y-3">
-        {benefits.map(([title, body]) => (
+      <ul id="account-benefits-list" className="mt-3 space-y-3">
+        {benefits.slice(0, 3).map(([title, body]) => (
+          <li key={title} className="flex gap-3">
+            <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Check className="h-3 w-3" strokeWidth={3} />
+            </span>
+            <span className="text-[13px] leading-snug text-zinc-600">
+              <span className="font-semibold text-zinc-900">{title}.</span> {body}
+            </span>
+          </li>
+        ))}
+        {benefitsOpen && benefits.slice(3).map(([title, body]) => (
           <li key={title} className="flex gap-3">
             <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
               <Check className="h-3 w-3" strokeWidth={3} />
@@ -268,6 +281,16 @@ function AuthForm({ account }: { account: Account }) {
           </li>
         ))}
       </ul>
+      <button
+        type="button"
+        aria-expanded={benefitsOpen}
+        aria-controls="account-benefits-list"
+        onClick={() => setBenefitsOpen((open) => !open)}
+        className="mt-3 inline-flex items-center gap-1 text-[12px] font-semibold text-primary underline decoration-primary/30 underline-offset-2"
+      >
+        {benefitsOpen ? "Show fewer benefits" : "See more benefits"}
+        <ChevronDown className={`h-4 w-4 transition-transform ${benefitsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+      </button>
       <p className="mt-4 text-[11.5px] leading-relaxed text-zinc-500">
         You can keep using Brick Label Studio without an account. Labels then stay on this device only.
       </p>
@@ -424,7 +447,12 @@ function MemberView({
   const [pending, setPending] = useState<Pending>(null);
   const [renameValue, setRenameValue] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [supporterPrefsBusy, setSupporterPrefsBusy] = useState(false);
+  const [supporterPrefsError, setSupporterPrefsError] = useState<string | null>(null);
+  const [supporterHideBrandLabel, setSupporterHideBrandLabel] = useState(!!member.supporterHideBrandLabel);
+  const [supporterHideThanks, setSupporterHideThanks] = useState(!!member.supporterHideThanks);
   const labelCount = queue.reduce((n, i) => n + i.qty, 0);
+  const supporter = member.tier === "supporter";
 
   const [reloadKey, setReloadKey] = useState(0);
   const refresh = () => {
@@ -538,6 +566,24 @@ function MemberView({
       </div>
 
       <VerificationNotice member={member} onVerified={() => setEmailVerified(true)} />
+
+      {supporter ? <section aria-labelledby="supporter-options-title" className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+        <h3 id="supporter-options-title" className="text-[14px] font-semibold text-zinc-900">Supporter options</h3>
+        <p className="mt-1 text-[12px] leading-relaxed text-zinc-600">Thanks for supporting Brick Label Studio. Choose which small extras you’d like to hide; these preferences follow your account.</p>
+        <div className="mt-3 space-y-2.5">
+          <label className="flex items-start gap-2.5 text-[13px] text-zinc-700"><input type="checkbox" className="mt-0.5 accent-primary" checked={supporterHideBrandLabel} disabled={supporterPrefsBusy} onChange={(event) => {
+            const next = event.target.checked;
+            setSupporterHideBrandLabel(next); setSupporterPrefsBusy(true); setSupporterPrefsError(null);
+            void putSupporterPreferences({ hideBrandLabel: next, hideThanks: supporterHideThanks }).then((prefs) => { setSupporterHideBrandLabel(prefs.hideBrandLabel); setSupporterHideThanks(prefs.hideThanks); account.updateMember({ supporterHideBrandLabel: prefs.hideBrandLabel, supporterHideThanks: prefs.hideThanks }); }).catch((e) => { setSupporterHideBrandLabel(!!member.supporterHideBrandLabel); setSupporterPrefsError(errorText(e)); }).finally(() => setSupporterPrefsBusy(false));
+          }} /><span>Hide the “Printed at BrickLabelStudio.com” label at the end of exported sheets</span></label>
+          <label className="flex items-start gap-2.5 text-[13px] text-zinc-700"><input type="checkbox" className="mt-0.5 accent-primary" checked={supporterHideThanks} disabled={supporterPrefsBusy} onChange={(event) => {
+            const next = event.target.checked;
+            setSupporterHideThanks(next); setSupporterPrefsBusy(true); setSupporterPrefsError(null);
+            void putSupporterPreferences({ hideBrandLabel: supporterHideBrandLabel, hideThanks: next }).then((prefs) => { setSupporterHideBrandLabel(prefs.hideBrandLabel); setSupporterHideThanks(prefs.hideThanks); account.updateMember({ supporterHideBrandLabel: prefs.hideBrandLabel, supporterHideThanks: prefs.hideThanks }); }).catch((e) => { setSupporterHideThanks(!!member.supporterHideThanks); setSupporterPrefsError(errorText(e)); }).finally(() => setSupporterPrefsBusy(false));
+          }} /><span>Hide the donation request shown after exporting labels</span></label>
+        </div>
+        {supporterPrefsError && <p role="alert" className="mt-2 text-[12px] text-red-700">{supporterPrefsError}</p>}
+      </section> : <p className="rounded-xl bg-zinc-50 p-3 text-[12px] leading-relaxed text-zinc-600"><strong className="font-semibold text-zinc-800">Free member.</strong> Supporter options for these small extras are available to supporter accounts. Your membership status is assigned by Brick Label Studio administrators.</p>}
 
       <SyncLine account={account} />
 

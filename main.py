@@ -702,9 +702,24 @@ class Renderer:
         self.truncated = False
         self.hi_res = True
         self._timed_out = False
+        self.view_yaw = 0.0
+        self.min_feature = MIN_FEATURE
+        self._view_cos = 1.0
+        self._view_sin = 0.0
 
     # -- public ----------------------------------------------------------
     def render(self, member: str) -> list[dict[str, Any]]:
+        self.view_yaw = 0.0
+        self.min_feature = MIN_FEATURE
+        self._view_cos = 1.0
+        self._view_sin = 0.0
+        # The open-front Homemaker cabinet reads more clearly from a slightly
+        # more frontal angle, with tiny interior seams suppressed at label size.
+        if member.replace("\\", "/").lower() == "ldraw/parts/1.dat":
+            self.view_yaw = math.radians(-18)
+            self.min_feature = 0.004
+            self._view_cos = math.cos(self.view_yaw)
+            self._view_sin = math.sin(self.view_yaw)
         # Reserve half of the total budget for a complete lower-detail retry.
         deadline = time.monotonic() + TIME_BUDGET
         self._deadline = deadline - TIME_BUDGET / 2
@@ -716,7 +731,7 @@ class Renderer:
             self._pass(member)
         self.ops.sort(key=lambda op: (op[0], op[1]))
         shapes = [payload for _, _, payload in self.ops]
-        return _simplify(shapes)
+        return _simplify(shapes, min_feature=self.min_feature)
 
     def _pass(self, member: str) -> None:
         self.ops = []
@@ -832,7 +847,7 @@ class Renderer:
             return
         lambert = _shade(nx, ny, nz)
         depth = sum(p[0] + p[1] + p[2] for p in pts) / len(pts)
-        pts2 = [_project(p) for p in pts]
+        pts2 = [self._project(p) for p in pts]
         if len(pts2) == 4 and _is_degenerate(pts2):
             return
         if color in (16, 24):
@@ -873,7 +888,7 @@ class Renderer:
     ) -> None:
         pa = self._view(a, matrix)
         pb = self._view(b, matrix)
-        pts = [_project(pa), _project(pb)]
+        pts = [self._project(pa), self._project(pb)]
         if _same(pts[0], pts[1]):
             return
         depth = (pa[0] + pa[1] + pa[2] + pb[0] + pb[1] + pb[2]) / 2.0
@@ -897,12 +912,12 @@ class Renderer:
     ) -> None:
         pa = self._view(verts[0], matrix)
         pb = self._view(verts[1], matrix)
-        a = _project(pa)
-        b = _project(pb)
+        a = self._project(pa)
+        b = self._project(pb)
         if _same(a, b):
             return
-        c1 = _project(self._view(verts[2], matrix))
-        c2 = _project(self._view(verts[3], matrix))
+        c1 = self._project(self._view(verts[2], matrix))
+        c2 = self._project(self._view(verts[3], matrix))
         dx, dy = b[0] - a[0], b[1] - a[1]
         len2 = dx * dx + dy * dy
         if len2 < 1e-12:
@@ -929,8 +944,7 @@ class Renderer:
         )
 
     # -- helpers ---------------------------------------------------------
-    @staticmethod
-    def _view(p: Sequence[float], matrix: tuple[float, ...]) -> tuple[float, float, float]:
+    def _view(self, p: Sequence[float], matrix: tuple[float, ...]) -> tuple[float, float, float]:
         x, y, z = p
         m = matrix
         wx = m[0] * x + m[1] * y + m[2] * z + m[9]
@@ -942,7 +956,13 @@ class Renderer:
         # ends up front-right-top exactly like the hand drawn illustrations:
         #   view = (x, -z, -y)
         # This mapping mirrors handedness, so winding normals get a -1 factor.
-        return (wx * SCALE, -wz * SCALE, -wy * SCALE)
+        # A yaw here keeps projection, face culling and painter depth on one view.
+        x, y = wx * SCALE, -wz * SCALE
+        x, y = x * self._view_cos - y * self._view_sin, x * self._view_sin + y * self._view_cos
+        return (x, y, -wy * SCALE)
+
+    def _project(self, p: tuple[float, float, float]) -> list[float]:
+        return _project(p)
 
     def _resolve(self, ref: str, member: str) -> str | None:
         ref = ref.strip().replace("\\", "/")
@@ -991,6 +1011,10 @@ class Renderer:
                 return low
         return member if self.source.exists(member) else None
 
+    @staticmethod
+    def _project(p: tuple[float, float, float]) -> list[float]:
+        return _project(p)
+
 
 def _project(p: tuple[float, float, float]) -> list[float]:
     x, y, z = p
@@ -1033,11 +1057,13 @@ def _extent(shape: dict[str, Any]) -> float:
     return math.dist(pts[0], pts[-1])
 
 
-def _simplify(shapes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Cull invisible features and fit the size budget.
+def _simplify(
+    shapes: list[dict[str, Any]], *, min_feature: float | None = None
+) -> list[dict[str, Any]]:
+    """Cull sub-threshold features and fit the size budget.
 
-    LDraw edges are always kept: face strokes now share the face tone, so a
-    face never draws the outline that used to make an edge redundant.
+    The part-specific profile can raise the minimum feature size to suppress
+    short seams; longer LDraw edges remain as the structural outline.
     """
     if not shapes:
         return shapes
@@ -1047,7 +1073,7 @@ def _simplify(shapes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if diag <= 0:
         return shapes
 
-    min_extent = diag * MIN_FEATURE
+    min_extent = diag * (MIN_FEATURE if min_feature is None else min_feature)
 
     kept: list[tuple[dict[str, Any], float]] = []
     for s in shapes:

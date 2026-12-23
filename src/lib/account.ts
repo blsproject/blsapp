@@ -14,6 +14,8 @@ export interface Member {
   emailVerified?: boolean;
   /** Admin switch: members may hide the brand label on their exports. */
   brandLabelChoice?: boolean;
+  supporterHideBrandLabel?: boolean;
+  supporterHideThanks?: boolean;
 }
 
 export interface SavedState {
@@ -177,6 +179,21 @@ export async function recordLabelExport(
 
 export const getState = () => request<SavedState>("/api/account/state");
 
+export interface SavedDefault {
+  settings: Settings | null;
+  updatedAt: string | null;
+}
+
+export const getDefault = () => request<SavedDefault>("/api/account/defaults");
+
+export const putDefault = (settings: Settings) =>
+  request<{ ok: true; updatedAt: string }>("/api/account/defaults", {
+    method: "PUT",
+    ...json({ settings }),
+  });
+
+export const deleteDefault = () => request<void>("/api/account/defaults", { method: "DELETE" });
+
 export interface SavedParts {
   favorites: string[];
   recents: string[];
@@ -199,6 +216,18 @@ export const putState = (settings: Settings, queue: QueueItem[], init: RequestIn
   });
 
 export const listSets = () => request<LabelSetSummary[]>("/api/account/sets");
+
+export interface SupporterPreferences {
+  hideBrandLabel: boolean;
+  hideThanks: boolean;
+}
+
+export const putSupporterPreferences = (preferences: SupporterPreferences) =>
+  request<SupporterPreferences>("/api/account/supporter-preferences", {
+    method: "PUT",
+    ...json(preferences),
+  });
+
 export const getSet = (id: string) => request<LabelSet>(`/api/account/sets/${encodeURIComponent(id)}`);
 
 export const createSet = (name: string, settings: Settings, queue: QueueItem[]) =>
@@ -268,6 +297,7 @@ export function cleanQueue(queue: unknown): QueueItem[] {
       qty: Math.max(1, Math.round(Number(i.qty) || 1)),
       ...(typeof i.name === "string" ? { name: i.name } : {}),
       ...(typeof i.number === "string" ? { number: i.number } : {}),
+      ...(i.partColor && typeof i.partColor === "object" ? { partColor: i.partColor } : {}),
     }));
 }
 

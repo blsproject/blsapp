@@ -199,6 +199,43 @@ def test_dense_part_budget_keeps_faces_and_lines(monkeypatch: pytest.MonkeyPatch
     assert sum(1 for s in kept if s["fill"] is None) == 5
 
 
+def test_homemaker_bookcase_gets_front_biased_low_clutter_profile(tmp_path: Path) -> None:
+    details = "".join(
+        f"2 24 {x} 0 0 {x + length} 0 0\n"
+        for x, length in ((1, 0.05), (2, 0.1), (4, 0.5), (8, 1.0))
+    )
+    body = QUAD + details
+    source = _source(
+        tmp_path,
+        {
+            "ldraw/parts/1.dat": f"0 Homemaker\n{body}",
+            "ldraw/parts/3001.dat": f"0 Standard brick\n{body}",
+        },
+    )
+
+    homemaker_renderer = main.Renderer(source)
+    homemaker = homemaker_renderer.render("ldraw/parts/1.dat")
+    standard_renderer = main.Renderer(source)
+    standard = standard_renderer.render("ldraw/parts/3001.dat")
+
+    assert homemaker_renderer.view_yaw == pytest.approx(-0.3141592654)
+    assert homemaker_renderer.min_feature == pytest.approx(0.004)
+    assert standard_renderer.view_yaw == 0
+    assert standard_renderer.min_feature == main.MIN_FEATURE
+    sample = (20.0, 0.0, 0.0)
+    assert main._project(homemaker_renderer._view(sample, main.IDENTITY)) != main._project(
+        standard_renderer._view(sample, main.IDENTITY)
+    )
+    reused_renderer = main.Renderer(source)
+    reused_renderer.render("ldraw/parts/1.dat")
+    assert reused_renderer.render("ldraw/parts/3001.dat") == standard
+    assert sum(s["fill"] is None for s in homemaker) < sum(
+        s["fill"] is None for s in standard
+    )
+    assert _surfaces(homemaker)
+    assert _surfaces(standard)
+
+
 def test_hi_res_overflow_falls_back_to_bounded_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

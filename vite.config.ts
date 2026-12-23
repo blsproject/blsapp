@@ -12,5 +12,15 @@ export default defineConfig({
     },
   },
   build: { sourcemap: false },
-  server: { host: "0.0.0.0" },
+  server: {
+    host: "0.0.0.0",
+    strictPort: true,
+    watch: {
+      // Verification builds and Python caches are not application source.
+      ignored: ['**/.cache/**', '**/.venv/**', '**/data/**', '**/plans/**', '**/.pytest_cache/**', '**/__pycache__/**'],
+      // Avoid transforming partially written modules during multi-file edits.
+      awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 50 },
+    },
+    proxy: { '/api': `http://127.0.0.1:${Number(process.env.APP_PORT || 3001) + 100}` },
+  },
 });

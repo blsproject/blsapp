@@ -1,0 +1,17 @@
+[
+  {
+    "id": "[import-color-1]",
+    "content": "Trace imported color data from each format and locate Part Color palette identifiers; choose deterministic mapping.",
+    "status": "in_progress"
+  },
+  {
+    "id": "[import-color-2]",
+    "content": "Add opt-in review choice to apply imported colors and send matched color specs with selected parts into the queue.",
+    "status": "pending"
+  },
+  {
+    "id": "[import-color-3]",
+    "content": "Add focused unit/browser coverage, typecheck and run tests.",
+    "status": "pending"
+  }
+]

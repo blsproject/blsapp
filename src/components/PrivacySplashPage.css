@@ -1,0 +1,15 @@
+.privacy-splash-page{min-height:100vh;background:#f8f5ef}
+.privacy-splash-hero{padding:72px 6vw 56px;background:linear-gradient(115deg,#fffdf9 0%,#f8f5ef 68%,#eaf3fb 100%);border-bottom:1px solid #e5dfd5}
+.privacy-splash-hero-inner{width:100%;max-width:1320px;margin:0 auto}
+.privacy-splash-hero .eyebrow{display:flex;align-items:center;gap:10px;color:#5f6b79;font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+.privacy-splash-hero .eyebrow-dot{width:8px;height:8px;border-radius:50%;background:#186bb0;box-shadow:0 0 0 5px #186bb01a}
+.privacy-splash-hero h1{margin:24px 0 0;font-size:clamp(2.8rem,5.5vw,5rem);line-height:1.02;letter-spacing:-.055em}
+.privacy-splash-hero h1 em{color:#103e63}
+.privacy-splash-lede{max-width:680px;margin:24px 0 0;color:#5f6b79;font-size:clamp(1rem,1.5vw,1.2rem);line-height:1.7}
+.privacy-splash-content{padding:44px 24px 82px;background:#fffdf9}
+.privacy-splash-content article[aria-label]{max-width:760px!important}
+.privacy-splash-page .footer-legal{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;border-top:1px solid #ffffff26;padding:18px 8px 0;color:#a9c0d6;font-size:11px}
+.privacy-splash-page .footer-legal p{margin:0;max-width:560px}
+.privacy-splash-page .splash-footer{padding-top:40px}
+@media(max-width:700px){.privacy-splash-hero{padding:55px 22px 45px}.privacy-splash-content{padding:32px 18px 58px}.privacy-splash-page .footer-grid{grid-template-columns:1fr 1fr;gap:28px 18px}.privacy-splash-page .footer-brand-block{grid-column:1/-1}.privacy-splash-page .footer-legal{flex-direction:column;gap:8px;padding-right:0;padding-left:0}}
+@media(prefers-reduced-motion:reduce){.privacy-splash-page *,.privacy-splash-page *::before,.privacy-splash-page *::after{transition-duration:.01ms!important}}

@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[align-1] Fix backup validation assertions for persisted artwork alignment",
+    "id": "align-1",
+    "status": "completed"
+  },
+  {
+    "content": "[align-2] Run typecheck, lint, production build, and focused alignment tests",
+    "id": "align-2",
+    "status": "completed"
+  },
+  {
+    "content": "[align-3] Verify artwork placement control appears in the editor UI",
+    "id": "align-3",
+    "status": "completed"
+  }
+]

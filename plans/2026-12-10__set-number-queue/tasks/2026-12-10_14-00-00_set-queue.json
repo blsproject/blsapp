@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[set-1] Inspect project plan, queue/catalog models, API patterns, and existing parts-list import code",
+    "id": "set-1",
+    "status": "completed"
+  },
+  {
+    "content": "[set-2] Implement bounded Rebrickable set lookup, server-side key handling, response validation, and tests",
+    "id": "set-2",
+    "status": "in_progress"
+  },
+  {
+    "content": "[set-3] Implement set review UI with match resolution, quantity selection, and queue insertion",
+    "id": "set-3",
+    "status": "pending"
+  },
+  {
+    "content": "[set-4] Run focused and regression checks; report required API-key setup and remaining limitations",
+    "id": "set-4",
+    "status": "pending"
+  }
+]

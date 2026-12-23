@@ -6,6 +6,7 @@ import {
   createSet,
   currentMember,
   fingerprint,
+  getDefault,
   getState,
   putState,
   signOut,
@@ -153,8 +154,25 @@ export function useAccountSync(opts: {
         // First sign-in for this account, or this device has edits that never
         // reached the server: the local copy wins and is sent up.
         const localWins = (!remote.settings && !remote.queue) || (sameUser && !!meta?.dirty);
+        // The saved default's settings take over on sign-in; the account's queue is kept.
+        // Unsaved edits on this device still win, so they are never overwritten.
+        const saved = await getDefault().catch(() => null);
+        if (!live) return;
+        const defaultSettings = saved?.settings ? ({ ...DEFAULT_SETTINGS, ...saved.settings } as Settings) : null;
         if (localWins) {
           synced.current = "";
+          // An account with no saved state yet starts from its default, if one exists.
+          if (defaultSettings && !remote.settings && !remote.queue) {
+            callbacks.current.apply(defaultSettings, localQueue);
+            latest.current = { settings: defaultSettings, queue: localQueue };
+          }
+        } else if (defaultSettings) {
+          const remoteQueue = cleanQueue(remote.queue);
+          callbacks.current.apply(defaultSettings, remoteQueue);
+          latest.current = { settings: defaultSettings, queue: remoteQueue };
+          // The default differs from the stored copy, so the account is updated to match.
+          synced.current = "";
+          setSavedAt(remote.updatedAt ? new Date(remote.updatedAt) : null);
         } else {
           const settings = { ...DEFAULT_SETTINGS, ...(remote.settings ?? {}) } as Settings;
           const remoteQueue = cleanQueue(remote.queue);
@@ -175,7 +193,7 @@ export function useAccountSync(opts: {
         hydratedFor.current = userId;
         writeMeta({ userId, dirty: false });
         setStatus("saved");
-        if (localWins) push(userId);
+        if (localWins || defaultSettings) push(userId);
       } catch {
         if (!live) return;
         setStatus("error");
@@ -241,6 +259,7 @@ export function useAccountSync(opts: {
     savedAt,
     setsVersion,
     signedIn,
+    updateMember: (patch: Partial<Member>) => setMember((current) => current ? { ...current, ...patch } : current),
     signOut: signOutMember,
     retry: () => member && push(member.id),
   };

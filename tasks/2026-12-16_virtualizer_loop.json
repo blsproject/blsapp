@@ -1,0 +1,17 @@
+[
+  {
+    "content": "Trace catalog virtualizer measurement and isolate the resize feedback loop (self)",
+    "id": "[fix-1]",
+    "status": "completed"
+  },
+  {
+    "content": "Remove grid-to-body ResizeObserver feedback and guard scroll-margin updates (self)",
+    "id": "[fix-2]",
+    "status": "completed"
+  },
+  {
+    "content": "Run type/lint and browser verification for catalog rendering (self)",
+    "id": "[fix-3]",
+    "status": "completed"
+  }
+]

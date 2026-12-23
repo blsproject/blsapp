@@ -30,7 +30,7 @@ def main():
         page.goto(f"http://localhost:{os.environ.get('APP_PORT', '3001')}")
         page.evaluate('localStorage.clear()')
         page.reload()
-        expect(page.get_by_role('status').filter(has_text='Essential Parts')).to_be_visible()
+        expect(page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first).to_be_visible()
         expect(page.get_by_text('Sign in for a larger catalog of over 20,000 parts')).to_be_visible()
         # Guests only have starter parts, so the extra option would just repeat "All Categories".
         expect(page.get_by_label('Part category').locator('option[value="__starter__"]')).to_have_count(0)
@@ -45,11 +45,11 @@ def main():
             sign_in(page, create=True)
         # The account is a full view in place of the catalog; close it to reach the catalog.
         account = page.get_by_role('region', name='Account', exact=True)
-        account.get_by_role('button', name='Back to Parts Catalog', exact=True).click()
+        account.get_by_role('button', name='Back to Label Studio', exact=True).click()
         expect(account).to_have_count(0)
         select_profile(page, 'a4')
         # Members open on the starter set; the full catalog loads lazily on search or a non-starter category.
-        expect(page.get_by_role('status').filter(has_text='Essential Parts')).to_be_attached(timeout=60000)
+        expect(page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first).to_be_attached(timeout=60000)
         expect(page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first).to_be_visible(timeout=60000)
         expect(page.get_by_role('checkbox', name='Only Show Parts with Artwork')).to_be_checked()
         # Members start on the starter parts, then widen to every category.
@@ -120,7 +120,7 @@ def main():
         page.get_by_role('button', name=re.compile(r'^Account .*: ')).click()
         page.get_by_role('dialog').get_by_role('button', name='Sign Out', exact=True).click()
         expect(page.get_by_role('button', name='Sign In', exact=True)).to_be_visible(timeout=15000)
-        expect(page.get_by_role('status').filter(has_text='Essential Parts')).to_be_visible()
+        expect(page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first).to_be_visible()
         search.fill('003381')
         expect(unmatched).not_to_be_visible()
         assert page.request.get(f"http://localhost:{os.environ.get('APP_PORT', '3001')}/api/drawings/0901").status == 401

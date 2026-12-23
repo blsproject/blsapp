@@ -16,15 +16,15 @@ import {
 export type { PaletteColor };
 
 /**
- * Standard LEGO colour families (BrickLink names + official RGB values).
+ * Standard LEGO color families (BrickLink names + official RGB values).
  * Shared by artwork ink, border ink, custom text ink and the QR modules.
  */
 export const LEGO_PALETTE: { group: string; colors: PaletteColor[] }[] = [
   {
     group: "Neutrals",
     colors: [
-      { name: "White", hex: "#ffffff" },
       { name: "Black", hex: "#05131d" },
+      { name: "White", hex: "#ffffff" },
       { name: "Light Bluish Gray", hex: "#a0a5a9" },
       { name: "Dark Bluish Gray", hex: "#6c6e68" },
       { name: "Tan", hex: "#e4cd9e" },
@@ -75,8 +75,8 @@ function Dot({ hex, className }: { hex: string; className?: string }) {
 }
 
 /**
- * Ink colour control: a dropdown of LEGO colours (searchable, each row shows a
- * colour dot before its name; QR mode hides light colours), a native custom
+ * Ink color control: a dropdown of LEGO colors (searchable, each row shows a
+ * color dot before its name; QR mode hides light colors), a native custom
  * picker and a hex field. Values are `#rrggbb`.
  */
 export function ColorField({
@@ -89,14 +89,14 @@ export function ColorField({
 }: {
   label: string;
   value: string;
-  onChange: (hex: string) => void;
+  onChange: (hex: string, name?: string) => void;
   defaultValue?: string;
   palette?: "lego" | "qr";
   note?: string;
 }) {
   const [draft, setDraft] = useState(value);
   const [lastValue, setLastValue] = useState(value);
-  // Keep the hex field in sync when the colour changes elsewhere (preset, reset).
+  // Keep the hex field in sync when the color changes elsewhere (preset, reset).
   if (value !== lastValue) {
     setLastValue(value);
     setDraft(value);
@@ -141,7 +141,7 @@ export function ColorField({
     };
   }, [open]);
 
-  // Curated common colours first; the live palette follows without repeats.
+  // Curated common colors first; the live palette follows without repeats.
   const menuSource = useMemo<PaletteGroup[]>(() => {
     if (source === CURATED_GROUPS) return source;
     const common = new Set(LEGO_COLORS.map((c) => c.hex.toLowerCase()));
@@ -158,7 +158,7 @@ export function ColorField({
     const colors = recent
       .filter((h) => palette !== "qr" || isQrSafe(h))
       .map((h) => byHex.get(h) ?? { name: h.toUpperCase(), hex: h });
-    return colors.length ? [{ group: "Recent", colors }, ...base] : base;
+    return colors.length ? [...base, { group: "Recent", colors }] : base;
   }, [menuSource, query, palette, recent, source]);
   const total = useMemo(() => groups.reduce((n, g) => n + g.colors.length, 0), [groups]);
   const current = value.toLowerCase();
@@ -168,10 +168,13 @@ export function ColorField({
   );
   const commit = (text: string) => {
     setDraft(text);
-    if (HEX_RE.test(text)) onChange(text.toLowerCase());
+    if (HEX_RE.test(text)) {
+      const hex = text.toLowerCase();
+      onChange(hex, source.flatMap((g) => g.colors).find((c) => c.hex.toLowerCase() === hex)?.name);
+    }
   };
   const pick = (hex: string) => {
-    onChange(hex);
+    onChange(hex, source.flatMap((g) => g.colors).find((c) => c.hex.toLowerCase() === hex.toLowerCase())?.name);
     const next = pushRecent(recent, hex);
     setRecent(next);
     saveRecent(next);
@@ -179,7 +182,7 @@ export function ColorField({
     triggerRef.current?.focus();
   };
 
-  // Arrow keys, Home and End move between colour options; the search box hands off to the list.
+  // Arrow keys, Home and End move between color options; the search box hands off to the list.
   const onPanelKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const items = Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>("[data-option]") ?? []);
     if (items.length === 0) return;

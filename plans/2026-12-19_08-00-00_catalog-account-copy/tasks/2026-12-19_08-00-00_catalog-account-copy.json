@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[phase-1] Locate catalog/pricing copy, account text, and target sections",
+    "id": "copy-locate",
+    "status": "completed"
+  },
+  {
+    "content": "[phase-2] Update counts and remove requested sections",
+    "id": "copy-edit",
+    "status": "completed"
+  },
+  {
+    "content": "[phase-3] Build and verify all requested text changes",
+    "id": "copy-verify",
+    "status": "completed"
+  }
+]

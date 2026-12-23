@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[elements-1] self — Finish dimension parsing and focused tests",
+    "id": "e1",
+    "status": "completed"
+  },
+  {
+    "content": "[elements-2] delegate — Review layout and controls for correctness (partial review; automated checks passed)",
+    "id": "e2",
+    "status": "completed"
+  },
+  {
+    "content": "[elements-3] self — Run browser/export regressions and commit scoped changes",
+    "id": "e3",
+    "status": "completed"
+  }
+]

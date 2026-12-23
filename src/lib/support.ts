@@ -1,7 +1,8 @@
 // Donation links, reset-to-defaults and the accessibility UI scale.
+import { SITE_URL } from "@/lib/siteUrls";
 
 export const DONATE_URL = "https://buymeacoffee.com/bricklabelstudio";
-export const HOME_URL = "https://bricklabelstudio.com";
+export const HOME_URL = SITE_URL;
 export const SUPPORT_EMAIL = "bricklabelstudio@gmail.com";
 
 const PREFIX = "brick-label-studio.";
@@ -70,27 +71,27 @@ export function applyAccessScale(scale: AccessScale): void {
 }
 
 /**
- * Accessibility: interface text colour. "dark" (the default) turns grey text
- * black via index.css; "light" keeps the original grey hierarchy and sets
- * `data-ui-ink="light"` on <html>. Dark is the CSS default (no attribute), so
- * there is no flash before JS runs. Only "light" is persisted.
- * Label previews and exports set their own colours, so they are unaffected.
+ * Accessibility: interface text color. "light" (the default) keeps the grey
+ * hierarchy; "dark" sets `data-ui-ink="dark"` on <html>, which index.css uses
+ * to turn grey text black. No attribute is the light default, so there is no
+ * flash before JS runs. Only "dark" is persisted.
+ * Label previews and exports set their own colors, so they are unaffected.
  */
 export type UiInk = "light" | "dark";
 const INK_KEY = `${PREFIX}ui-ink.v1`;
 
 export function loadUiInk(): UiInk {
   try {
-    return localStorage.getItem(INK_KEY) === "light" ? "light" : "dark";
-  } catch { return "dark"; }
+    return localStorage.getItem(INK_KEY) === "dark" ? "dark" : "light";
+  } catch { return "light"; }
 }
 
 export function applyUiInk(ink: UiInk): void {
   const root = document.documentElement;
-  if (ink === "light") root.dataset.uiInk = "light";
+  if (ink === "dark") root.dataset.uiInk = "dark";
   else delete root.dataset.uiInk;
   try {
-    if (ink === "light") localStorage.setItem(INK_KEY, ink);
+    if (ink === "dark") localStorage.setItem(INK_KEY, ink);
     else localStorage.removeItem(INK_KEY);
   } catch { /* storage unavailable */ }
 }

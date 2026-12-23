@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[audit-1] self: Render representative parts and measure time/detail loss without changing production code",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[audit-2] delegate: Review renderer correctness risks against current implementation",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[audit-3] self: Compare visual evidence and recommend a bounded first improvement",
+    "id": "3",
+    "status": "completed"
+  }
+]

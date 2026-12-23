@@ -1,0 +1,32 @@
+[
+  {
+    "id": "1",
+    "content": "[ui-1] Hide the Recent list on the catalog; remove PartChips usage and file",
+    "status": "pending"
+  },
+  {
+    "id": "2",
+    "content": "[ui-2] Extract part card into a shared renderer used by catalog and Favorites page",
+    "status": "pending"
+  },
+  {
+    "id": "3",
+    "content": "[ui-3] Favorites page: star header button + mobile menu item, view state, grid with Add All to labels",
+    "status": "pending"
+  },
+  {
+    "id": "4",
+    "content": "[ui-4] Swap admin Edit (left) and Favorite (right) on part cards",
+    "status": "pending"
+  },
+  {
+    "id": "5",
+    "content": "[qa-1] Update browser_parts.py and add favorites page checks; run tsc, eslint, browser tests",
+    "status": "pending"
+  },
+  {
+    "id": "6",
+    "content": "[qa-2] Commit scoped changes; brainstorm priorities",
+    "status": "pending"
+  }
+]

@@ -1,0 +1,32 @@
+[
+  {
+    "content": "[backend-1] member_parts table + GET/PUT /api/account/parts",
+    "id": "backend-1",
+    "status": "completed"
+  },
+  {
+    "content": "[backend-2] DELETE_CLEANUP purge + route tests",
+    "id": "backend-2",
+    "status": "completed"
+  },
+  {
+    "content": "[frontend-1] parts-prefs.ts helpers + Node tests",
+    "id": "frontend-1",
+    "status": "completed"
+  },
+  {
+    "content": "[frontend-2] account.ts getParts/putParts, useParts hook, App.tsx wiring",
+    "id": "frontend-2",
+    "status": "completed"
+  },
+  {
+    "content": "[frontend-3] star on member cards + Favorites/Recent strip",
+    "id": "frontend-3",
+    "status": "completed"
+  },
+  {
+    "content": "[verify] tsc, eslint, node + pytest, commit",
+    "id": "verify",
+    "status": "completed"
+  }
+]

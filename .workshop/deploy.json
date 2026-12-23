@@ -11,3 +11,4 @@
     "build": "bash prepare_data.sh && npm run build"
   }
 }
+

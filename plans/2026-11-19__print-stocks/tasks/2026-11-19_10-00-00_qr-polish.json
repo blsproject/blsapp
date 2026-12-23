@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[qr-1] self — Implement QR primitives, placement, border styles, thermal rendering rules",
+    "id": "q1",
+    "status": "completed"
+  },
+  {
+    "content": "[qr-2] delegate — Update sticky preview, header, azure controls and settings UI",
+    "id": "q2",
+    "status": "completed"
+  },
+  {
+    "content": "[qr-3] self — Add tests, verify exports and browser behavior, commit changes",
+    "id": "q3",
+    "status": "completed"
+  }
+]

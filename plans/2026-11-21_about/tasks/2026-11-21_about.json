@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[about-1] delegate: Build responsive About page component with supplied copy and image",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[about-2] self: Wire /about route and desktop/mobile navigation",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[about-3] self: Update browser coverage, verify builds and commit",
+    "id": "3",
+    "status": "completed"
+  }
+]

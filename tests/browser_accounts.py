@@ -4,7 +4,7 @@ Neon Auth only trusts localhost (not 127.0.0.1) during development, so this
 suite loads the app from http://localhost.
 
 The account is a full view in place of the parts catalog (region "Account"),
-not a modal: it closes with "Back to Parts Catalog".
+not a modal: it closes with "Back to Label Studio".
 """
 import os
 import re
@@ -30,7 +30,7 @@ def account_view(page: Page):
 
 
 def close_account(page: Page) -> None:
-    account_view(page).get_by_role("button", name="Back to Parts Catalog", exact=True).click()
+    account_view(page).get_by_role("button", name="Back to Label Studio", exact=True).click()
     expect(account_view(page)).to_have_count(0)
 
 

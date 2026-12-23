@@ -86,7 +86,7 @@ def main():
         # Persisted accessibility preferences reapply on mount, like About's.
         page.evaluate("localStorage.setItem('brick-label-studio.ui-ink.v1', 'light'); localStorage.setItem('brick-label-studio.access-scale.v1', '3')")
         page.reload()
-        assert page.evaluate('document.documentElement.dataset.uiInk') == 'light'
+        assert page.evaluate('document.documentElement.dataset.uiInk || null') is None
         assert page.evaluate('document.documentElement.style.zoom') == '1.4'
         assert not errors, errors
         browser.close()

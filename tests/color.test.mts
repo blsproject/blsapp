@@ -146,7 +146,7 @@ test("default colour is white in shaded style and renders distinguishable faces"
   assert.equal(DEFAULT_SETTINGS.drawingColor, "#ffffff");
   assert.equal(DEFAULT_SETTINGS.shadeColor, "#ffffff");
   assert.equal(DEFAULT_SETTINGS.lineColor, "#000000");
-  assert.equal(DEFAULT_SETTINGS.style, "shaded");
+  assert.equal(DEFAULT_SETTINGS.style, "line");
   const white = paths(labelPrims(part, withColor(DEFAULT_SETTINGS.drawingColor), 42)).filter((p) => p.fillRgb);
   assert.ok(white.length > 0);
   const whiteLumas = white.map((p) => colorLuma(p.fillRgb!));

@@ -53,7 +53,7 @@ def main():
 
         # Add all to labels queues it and returns to the catalog.
         page.get_by_role('button', name='Add All to Labels (1)', exact=True).click()
-        page.get_by_role('button', name='Back to Parts Catalog', exact=True).click()
+        page.get_by_role('button', name='Back to Label Studio', exact=True).click()
         expect(page.get_by_role('button', name=re.compile(r'^Add Brick 2 ?[×x] ?4 3001 1 queued'))).to_have_count(1)
 
         # Unstarring from the Favorites page leaves the empty state.

@@ -23,7 +23,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 
 from accounts import optional_member
-from rebrickable_sets import MAX_QTY, SetInfo, SetPart
+from rebrickable_sets import MAX_QTY, SetColorVariant, SetInfo, SetPart
 
 router = APIRouter(prefix="/api", tags=["set import"])
 
@@ -31,6 +31,7 @@ DATA_DIR = Path(os.environ.get("REBRICKABLE_DIR", Path(__file__).resolve().paren
 REBRICKABLE_PARTS = DATA_DIR / "rebrickable-parts.csv.gz"
 REBRICKABLE_ELEMENTS = DATA_DIR / "rebrickable-elements.csv.gz"
 REBRICKABLE_PART_MAPPINGS = DATA_DIR / "rebrickable-part-mappings.csv.gz"
+REBRICKABLE_COLORS = DATA_DIR / "rebrickable-colors.csv.gz"
 
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
 REPORTED_UNMATCHED = 50
@@ -43,6 +44,8 @@ _TRUE_FLAGS = {"Y", "YES", "TRUE", "1"}
 _BL_ID = re.compile(r"[A-Za-z0-9._-]{1,40}")
 _ELEMENT_ID = re.compile(r"[0-9]{1,12}")
 _QTY = re.compile(r"[0-9]{1,7}")
+_RGB = re.compile(r"[0-9A-Fa-f]{6}")
+_MAX_VARIANTS = 100
 
 
 class ImportFormatError(Exception):
@@ -61,6 +64,7 @@ class ImportReport(BaseModel):
     invalidRows: int = Field(ge=0)
     unmatchedCount: int = Field(ge=0)
     unmatchedIds: list[str] = Field(default_factory=list, max_length=REPORTED_UNMATCHED)
+    unresolvedColorRows: int = Field(default=0, ge=0)
 
 
 class ImportResponse(BaseModel):
@@ -70,15 +74,26 @@ class ImportResponse(BaseModel):
     report: ImportReport
 
 
+@dataclass(frozen=True)
+class _Line:
+    item_id: str  # BrickLink item ID, or LEGO element ID for Pick-a-Brick
+    color: str | None  # BrickLink color ID as written in the file; None when absent or 0 (N/A)
+    quantity: int
+
+
 @dataclass
 class _Parsed:
     format_name: str
     id_kind: str  # "bricklink" or "element"
-    lines: list[tuple[str, int]] = field(default_factory=list)
+    lines: list[_Line] = field(default_factory=list)
     row_count: int = 0
     spare_skipped: int = 0
     non_part_skipped: int = 0
     invalid: int = 0
+
+
+# Color key for a variant: ("rb", Rebrickable color ID) when resolved, ("ext", BrickLink color ID) when not.
+_ColorKey = tuple[str, int | str]
 
 
 def _quantity(text: str) -> int | None:
@@ -86,6 +101,12 @@ def _quantity(text: str) -> int | None:
         return None
     value = int(text)
     return value if 1 <= value <= MAX_QTY else None
+
+
+def _bl_color(text: str) -> str | None:
+    if text in ("", "0") or not _BL_ID.fullmatch(text):
+        return None
+    return text
 
 
 def _parse_xml(text: str) -> _Parsed:
@@ -119,7 +140,8 @@ def _parse_xml(text: str) -> _Parsed:
         if not _BL_ID.fullmatch(item_id) or quantity is None:
             parsed.invalid += 1
             continue
-        parsed.lines.append((item_id, quantity))
+        color = _bl_color(fields.get("COLOR") or fields.get("COLORID") or "")
+        parsed.lines.append(_Line(item_id, color, quantity))
     return parsed
 
 
@@ -138,7 +160,7 @@ def _parse_pick_a_brick(text: str) -> _Parsed:
         if not _ELEMENT_ID.fullmatch(element_id) or quantity is None:
             parsed.invalid += 1
             continue
-        parsed.lines.append((element_id, quantity))
+        parsed.lines.append(_Line(element_id, None, quantity))
     return parsed
 
 
@@ -168,9 +190,30 @@ def _bricklink_map() -> dict[str, tuple[tuple[str, bool], ...]]:
 
 
 @functools.lru_cache(maxsize=1)
-def _element_map() -> dict[str, str]:
+def _element_map() -> dict[str, tuple[str, _ColorKey | None]]:
     with gzip.open(_require(REBRICKABLE_ELEMENTS), "rt", encoding="utf-8", newline="") as handle:
-        return {row["element_id"].strip(): row["part_num"].strip() for row in csv.DictReader(handle)}
+        result: dict[str, tuple[str, _ColorKey | None]] = {}
+        for row in csv.DictReader(handle):
+            color_text = (row.get("color_id") or "").strip()
+            color: _ColorKey | None = ("rb", int(color_text)) if color_text.isdigit() else None
+            result[row["element_id"].strip()] = (row["part_num"].strip(), color)
+        return result
+
+
+@functools.lru_cache(maxsize=1)
+def _color_map() -> dict[int, tuple[str, str | None]]:
+    """Rebrickable color ID -> (name, rgb). Optional: without the file, colors are named by ID."""
+    if not REBRICKABLE_COLORS.is_file():
+        return {}
+    with gzip.open(REBRICKABLE_COLORS, "rt", encoding="utf-8", newline="") as handle:
+        result: dict[int, tuple[str, str | None]] = {}
+        for row in csv.DictReader(handle):
+            text = (row.get("id") or "").strip()
+            if not text.isdigit():
+                continue
+            rgb = (row.get("rgb") or "").strip()
+            result[int(text)] = ((row.get("name") or "").strip()[:100] or f"Color {text}", rgb if _RGB.fullmatch(rgb) else None)
+        return result
 
 
 @functools.lru_cache(maxsize=1)
@@ -181,7 +224,7 @@ def _part_names() -> dict[str, str]:
 
 def warm_import_maps() -> None:
     """Load the three lookup maps ahead of the first import. Missing data is left for the request to report."""
-    for loader in (_bricklink_map, _element_map, _part_names):
+    for loader in (_bricklink_map, _element_map, _part_names, _color_map):
         try:
             loader()
         except ImportDataError:
@@ -200,20 +243,42 @@ def build_import(text: str, filename: str) -> dict[str, Any]:
     if parsed.row_count == 0:
         raise ImportFormatError("No inventory rows were found in that file.")
 
-    resolve = _resolve_bricklink if parsed.id_kind == "bricklink" else _element_map().get
+    elements = _element_map() if parsed.id_kind == "element" else {}
     totals: dict[str, int] = {}
+    variants: dict[str, dict[_ColorKey, int]] = {}
     unmatched: dict[str, None] = {}
-    for item_id, quantity in parsed.lines:
-        part_num = resolve(item_id)
-        if part_num is None:
-            unmatched[item_id] = None
-            continue
-        totals[part_num] = min(MAX_QTY, totals.get(part_num, 0) + quantity)
+    unresolved_color_rows = 0
+    for line in parsed.lines:
+        if parsed.id_kind == "element":
+            hit = elements.get(line.item_id)
+            if hit is None:
+                unmatched[line.item_id] = None
+                continue
+            part_num, key = hit
+        else:
+            found = _resolve_bricklink(line.item_id)
+            if found is None:
+                unmatched[line.item_id] = None
+                continue
+            part_num = found
+            key = ("ext", line.color) if line.color is not None else None
+        totals[part_num] = min(MAX_QTY, totals.get(part_num, 0) + line.quantity)
+        if key is not None:
+            if key[0] == "ext":
+                unresolved_color_rows += 1
+            bucket = variants.setdefault(part_num, {})
+            bucket[key] = min(MAX_QTY, bucket.get(key, 0) + line.quantity)
 
     names = _part_names()
+    colors = _color_map()
     ordered = sorted(totals.items(), key=lambda kv: ((names.get(kv[0]) or kv[0]).casefold(), kv[0]))
     parts = [
-        SetPart(partId=part_num, name=(names.get(part_num) or part_num)[:200], quantity=quantity, colors=[])
+        SetPart(
+            partId=part_num,
+            name=(names.get(part_num) or part_num)[:200],
+            quantity=quantity,
+            colors=_variants(variants.get(part_num, {}), colors),
+        )
         for part_num, quantity in ordered
     ]
     unmatched_ids = list(unmatched)
@@ -235,8 +300,30 @@ def build_import(text: str, filename: str) -> dict[str, Any]:
             invalidRows=parsed.invalid,
             unmatchedCount=len(unmatched_ids),
             unmatchedIds=unmatched_ids[:REPORTED_UNMATCHED],
+            unresolvedColorRows=unresolved_color_rows,
         ),
     ).model_dump()
+
+
+def _variants(bucket: dict[_ColorKey, int], colors: dict[int, tuple[str, str | None]]) -> list[SetColorVariant]:
+    result: list[SetColorVariant] = []
+    for (kind, value), quantity in bucket.items():
+        if kind == "rb":
+            name, rgb = colors.get(int(value), (f"Color {value}", None))
+            result.append(SetColorVariant(colorId=int(value), colorName=name, rgb=rgb, quantity=quantity))
+        else:
+            # No reliable BrickLink -> Rebrickable color mapping is bundled. Keep the source ID, never a palette ID.
+            result.append(
+                SetColorVariant(
+                    colorId=None,
+                    colorName=f"Unmapped BrickLink color {value}"[:100],
+                    quantity=quantity,
+                    unresolved=True,
+                    externalId=str(value),
+                )
+            )
+    result.sort(key=lambda c: (c.unresolved, c.colorName.casefold(), c.colorId or -1, c.externalId or ""))
+    return result[:_MAX_VARIANTS]
 
 
 @router.post("/sets/import", response_model=ImportResponse)

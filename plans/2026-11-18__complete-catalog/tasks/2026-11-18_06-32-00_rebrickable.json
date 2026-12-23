@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[catalog-1] delegate — Import Rebrickable catalog and safely map real LDraw IDs with tests",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[catalog-2] self — Display drawing coverage and support text-only labels for unmatched parts",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[catalog-3] self — Verified 55 backend tests and browser PDF/mobile flows; final build/commit blocked by expired terminal",
+    "id": "3",
+    "status": "completed"
+  }
+]

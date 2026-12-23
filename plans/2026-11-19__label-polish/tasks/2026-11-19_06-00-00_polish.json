@@ -1,0 +1,17 @@
+[
+  {
+    "id": "polish-1",
+    "content": "[polish-1] delegate — Add Full Color drawing primitives and color-aware SVG/PDF export with tests",
+    "status": "completed"
+  },
+  {
+    "id": "polish-2",
+    "content": "[polish-2] self — Update Title Case labels, header, export order and conditional P-touch help",
+    "status": "completed"
+  },
+  {
+    "id": "polish-3",
+    "content": "[polish-3] self — Add color controls and verify browser UI, export and regressions",
+    "status": "completed"
+  }
+]

@@ -27,7 +27,7 @@ def check(browser, mode: str, expected: str):
     page.goto(f"http://127.0.0.1:{os.environ.get('APP_PORT', '3001')}")
     page.evaluate("localStorage.clear()")
     page.reload()
-    expect(page.get_by_role("status").filter(has_text="Essential Parts")).to_be_visible(timeout=60000)
+    expect(page.locator('[data-testid="catalog-grid"] button[aria-label$="to labels"]').first).to_be_visible(timeout=60000)
     # 32064b is a starter letter variant that is not in the built-in library, so its
     # geometry comes from /api/drawings (built-in parts such as 3001 never fetch it).
     page.get_by_role("textbox", name="Search parts").fill(PART)

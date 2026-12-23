@@ -123,12 +123,12 @@ export function TipJarButton({ className = "" }: { className?: string }) {
 }
 
 /** Shared support actions; the wall is a placeholder, not a public donor directory yet. */
-export function SupportActions({ className = "" }: { className?: string }) {
+export function SupportActions({ className = "", tipJarClassName = "" }: { className?: string; tipJarClassName?: string }) {
   const [wallOpen, setWallOpen] = useState(false);
   return (
     <>
       <div className={`flex flex-wrap items-center gap-3 ${className}`}>
-        <TipJarButton />
+        <TipJarButton className={tipJarClassName} />
         <button
           type="button"
           aria-haspopup="dialog"

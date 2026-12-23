@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[color-1] Trace Artwork Color controls, setting persistence, and label preview/export rendering paths (delegate)",
+    "id": "[color-1]",
+    "status": "completed"
+  },
+  {
+    "content": "[color-2] Add independent Part Color setting, optional color selector, and label-element toggle before Part Number (self)",
+    "id": "[color-2]",
+    "status": "completed"
+  },
+  {
+    "content": "[color-3] Render selected part color next to part number in matching size and color across output formats (self)",
+    "id": "[color-3]",
+    "status": "completed"
+  },
+  {
+    "content": "[color-4] Add regression tests and run focused UI, TypeScript, and renderer checks (self)",
+    "id": "[color-4]",
+    "status": "completed"
+  }
+]

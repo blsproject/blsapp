@@ -1,0 +1,17 @@
+[
+  {
+    "content": "Find authored UI text and identifiers using British spelling; exclude external format/schema tokens.",
+    "id": "[color-1]",
+    "status": "completed"
+  },
+  {
+    "content": "Normalize authored app copy, code comments, internal names, and tests to US spelling without changing external LDraw/XML formats.",
+    "id": "[color-2]",
+    "status": "in_progress"
+  },
+  {
+    "content": "Run search, TypeScript/lint, and focused tests to verify wording and behavior.",
+    "id": "[color-3]",
+    "status": "pending"
+  }
+]

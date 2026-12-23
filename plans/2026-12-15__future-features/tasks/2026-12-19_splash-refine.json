@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[refine-1] Match splash typography, palette, and button treatment to reference design",
+    "id": "refine-1",
+    "status": "completed"
+  },
+  {
+    "content": "[refine-2] Add accessible smooth scrolling and polish responsive interactions",
+    "id": "refine-2",
+    "status": "completed"
+  },
+  {
+    "content": "[refine-3] Re-run checks and browser verification for scroll behavior and layout",
+    "id": "refine-3",
+    "status": "completed"
+  }
+]

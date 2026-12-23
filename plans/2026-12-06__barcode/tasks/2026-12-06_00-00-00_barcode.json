@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[build-1] self: Inspect label sizing and add starter-only barcode rendering/settings.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[build-2] self: Add barcode toggle and verify preview/export integration.",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[test-1] delegate: Review barcode encoding and rendering correctness.",
+    "id": "3",
+    "status": "completed"
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[deploy-1] self: Configure Python-backed publishing and verify catalog assets",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[deploy-2] delegate: Enlarge responsive preview and rename Print Profiles with browser checks",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[deploy-3] self: Test production serving, catalog, and build; commit scoped changes",
+    "id": "3",
+    "status": "completed"
+  }
+]

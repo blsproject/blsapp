@@ -23,7 +23,7 @@ test('custom artwork resolves, renders as an aspect-fitted image and skips the B
   assert.equal(drawingAvailable('custom-missing'), false);
 
   const r = resolve({ uid: 'u', partId: art.id, qty: 1 });
-  assert.deepEqual(r, { partId: art.id, name: 'My Logo', number: '' });
+  assert.deepEqual(r, { partId: art.id, name: 'My Logo', number: '', partColor: undefined });
 
   const prims = labelPrims(r, settings, labelLength(r, settings));
   const images = prims.filter((p) => p.t === 'image');

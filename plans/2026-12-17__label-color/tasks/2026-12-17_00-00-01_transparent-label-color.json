@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[transparent-1] Extend Label Color setting and backup enum with Transparent mode (self)",
+    "id": "[transparent-1]",
+    "status": "completed"
+  },
+  {
+    "content": "[transparent-2] Add background rendering/UI explanation and targeted regression coverage (self)",
+    "id": "[transparent-2]",
+    "status": "completed"
+  },
+  {
+    "content": "[transparent-3] Run focused checks and inspect dev preview (self)",
+    "id": "[transparent-3]",
+    "status": "completed"
+  }
+]

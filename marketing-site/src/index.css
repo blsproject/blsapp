@@ -1,0 +1,111 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+@import "tw-animate-css";
+
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --radius-lg: var(--radius);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+
+:root {
+  --background: oklch(0.97 0.002 260);
+  --foreground: oklch(0.2 0.01 260);
+  --card: oklch(1 0 0);
+  --muted-foreground: oklch(0.52 0.01 260);
+  /* Dark azure — primary accent for actions, sliders and toggles. */
+  --primary: #006b9a;
+  --primary-foreground: oklch(0.99 0 0);
+  --radius: 0.75rem;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+/* Accessibility UI scale (support.ts): zooms the whole interface. Printed
+   output must stay at physical size, so print resets it. */
+@media print {
+  html { zoom: 1 !important; }
+}
+button, input, textarea, select { font: inherit; }
+
+/* Interface Text Color "Light" is the default (support.ts applyUiInk) and keeps the grey
+   hierarchy. "Dark" sets data-ui-ink="dark": grey text turns black; elements are skipped
+   while a hover accent applies (e.g. hover:text-red-600), and coloured/white text is
+   untouched. Label SVGs set explicit fills. */
+html[data-ui-ink="dark"] {
+  --foreground: #000;
+  --muted-foreground: #000;
+}
+html[data-ui-ink="dark"] :is(
+  .text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600,
+  .text-zinc-700, .text-zinc-800, .text-zinc-900, .text-muted-foreground, .text-foreground
+):not([class*="hover:text-"]:hover, .group:hover [class*="group-hover:text-"]) {
+  color: #000;
+}
+html[data-ui-ink="dark"] :is(input, textarea)::placeholder { color: #3f3f46; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+input[type="range"] {
+  accent-color: var(--primary);
+  height: 22px;
+  cursor: pointer;
+  background: transparent;
+  appearance: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 28%, oklch(0.92 0 0));
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -6px;
+  height: 16px;
+  width: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2px solid white;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.15s ease;
+}
+input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.08); }
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--primary) 28%, oklch(0.92 0 0));
+}
+input[type="range"]::-moz-range-thumb {
+  height: 16px;
+  width: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2px solid white;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid color-mix(in oklab, var(--primary) 60%, transparent);
+  outline-offset: 2px;
+}
+input[type="range"]:disabled { cursor: not-allowed; }
+input[type="range"]:disabled::-webkit-slider-thumb { background: oklch(0.72 0 0); }
+
+@media print {
+  body { background: white; }
+}

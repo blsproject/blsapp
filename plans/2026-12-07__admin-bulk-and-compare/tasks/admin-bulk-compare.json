@@ -1,0 +1,27 @@
+[
+  {
+    "content": "[bulk-backend] admin.py: extract _upsert_part_override, add PUT /parts/bulk (hide/unhide/category, per-part audit), BulkPartsIn model",
+    "id": "bulk-backend",
+    "status": "completed"
+  },
+  {
+    "content": "[bulk-frontend] src/lib/admin.ts bulkUpdateParts; AdminPanel Run/Mutate success callback, row checkboxes, bulk action bar",
+    "id": "bulk-frontend",
+    "status": "completed"
+  },
+  {
+    "content": "[compare] PartEditor: pending replacement file, compare block (current vs replacement), save/cancel with blob URL cleanup",
+    "id": "compare",
+    "status": "completed"
+  },
+  {
+    "content": "[tests] test_admin.py bulk endpoint tests; browser_admin.py mock branches + bulk/compare flow",
+    "id": "tests",
+    "status": "completed"
+  },
+  {
+    "content": "[verify] npx tsc -b, eslint, ruff, pytest, node tests, browser_admin.py; update .workshop/context.md",
+    "id": "verify",
+    "status": "completed"
+  }
+]

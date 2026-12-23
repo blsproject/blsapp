@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[badge-1] Create a reusable blue Members Only tag component and styling — self",
+    "status": "completed",
+    "id": "1"
+  },
+  {
+    "content": "[badge-2] Add the tag beside existing members-only features on the splash page — self",
+    "status": "completed",
+    "id": "2"
+  },
+  {
+    "content": "[badge-3] Run the frontend production build — self",
+    "status": "completed",
+    "id": "3"
+  }
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "id": "upload-1",
+    "content": "[trace-1] Trace upload flow",
+    "status": "completed"
+  },
+  {
+    "id": "upload-2",
+    "content": "[impl-2] Target-part override across label, card, sync, API",
+    "status": "completed"
+  },
+  {
+    "id": "upload-3",
+    "content": "[verify-3] Tests and checks",
+    "status": "completed"
+  }
+]

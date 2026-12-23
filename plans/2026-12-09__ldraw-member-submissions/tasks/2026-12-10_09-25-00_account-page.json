@@ -1,0 +1,17 @@
+[
+  {
+    "id": "account-1",
+    "content": "[account-1] Trace current account modal entry points, state transitions, and route patterns",
+    "status": "completed"
+  },
+  {
+    "id": "account-2",
+    "content": "[account-2] Implement account full view in place of modal, adapt entry points and return navigation",
+    "status": "completed"
+  },
+  {
+    "id": "account-3",
+    "content": "[account-3] Verify account flows, types, lint, unit tests, and browser account test",
+    "status": "completed"
+  }
+]

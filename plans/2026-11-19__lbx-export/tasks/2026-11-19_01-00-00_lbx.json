@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[lbx-1] self — Inspect existing export and verify native LBX schema examples",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[lbx-2] delegate — Implement LBX archive writer and structural tests",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[lbx-3] self — Route tape exports to LBX and preserve sheet PDFs",
+    "id": "3",
+    "status": "completed"
+  },
+  {
+    "content": "[lbx-4] self — Run tests and browser download verification",
+    "id": "4",
+    "status": "completed"
+  }
+]

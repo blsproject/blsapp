@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[build-1] delegate: Add numeric caption scale with legacy preset compatibility and renderer tests.",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[build-2] self: Replace preset buttons with a percentage slider and update browser coverage.",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[verify-1] self: Run checks and commit the slider changes.",
+    "id": "3",
+    "status": "completed"
+  }
+]

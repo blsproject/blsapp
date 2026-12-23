@@ -1,0 +1,22 @@
+[
+  {
+    "content": "[print-1] self — Fix inverted LBX grayscale and preserve thermal shading with pixel tests",
+    "id": "1",
+    "status": "completed"
+  },
+  {
+    "content": "[print-2] delegate — Add continuous tape composition and accurate Avery stock layouts with tests",
+    "id": "2",
+    "status": "completed"
+  },
+  {
+    "content": "[print-3] self — Add stock and tape layout controls, rename Part Drawing and update export guidance",
+    "id": "3",
+    "status": "completed"
+  },
+  {
+    "content": "[print-4] self — Verify builds, native archives and browser printing/export flows",
+    "id": "4",
+    "status": "completed"
+  }
+]

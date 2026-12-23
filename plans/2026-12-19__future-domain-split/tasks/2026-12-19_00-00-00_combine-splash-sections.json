@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[combine-1] Review splash sections, navigation, and tests that assert current anchors or copy",
+    "id": "combine-1",
+    "status": "completed"
+  },
+  {
+    "content": "[combine-2] Fold the workbench capability copy into the interactive three-step section and remove the duplicate grid (self)",
+    "id": "combine-2",
+    "status": "completed"
+  },
+  {
+    "content": "[combine-3] Update affected tests and verify typecheck/build/browser behavior (self)",
+    "id": "combine-3",
+    "status": "completed"
+  }
+]

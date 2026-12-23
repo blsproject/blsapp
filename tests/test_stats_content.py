@@ -402,6 +402,29 @@ def test_admin_content_listing_includes_defaults(client, db, monkeypatch):
     }
 
 
+def test_public_content_cors_is_read_only_and_origin_allowlisted(client, monkeypatch):
+    monkeypatch.setenv("PAGE_CONTENT_ALLOWED_ORIGINS", "https://marketing.example")
+    allowed = client.get("/api/page-content/about", headers={"Origin": "https://marketing.example"})
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "https://marketing.example"
+    assert "origin" in allowed.headers.get("vary", "").lower()
+
+    denied = client.get("/api/page-content/about", headers={"Origin": "https://evil.example"})
+    assert denied.status_code == 200
+    assert "access-control-allow-origin" not in denied.headers
+
+    preflight = client.options("/api/page-content/about", headers={
+        "Origin": "https://marketing.example",
+        "Access-Control-Request-Method": "GET",
+    })
+    assert preflight.status_code == 204
+    assert preflight.headers["access-control-allow-methods"] == "GET, OPTIONS"
+    assert preflight.headers.get("access-control-allow-credentials") is None
+
+    denied_preflight = client.options("/api/page-content/about", headers={"Origin": "https://evil.example"})
+    assert denied_preflight.status_code == 403
+
+
 def test_admin_content_requires_admin(client, db, monkeypatch):
     db.add_user("member-1", "member@example.com")
     db.sign_in("member-tok", "member-1")
@@ -450,6 +473,52 @@ def test_cross_origin_content_edit_blocked(client, db, monkeypatch):
     assert res.status_code == 403
 
 
+def test_admin_write_origin_allowlist_can_be_limited_to_app_domain(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    monkeypatch.setenv("ADMIN_WRITE_ALLOWED_ORIGINS", "https://app.bricklabelstudio.com")
+    payload = {"value": "app-origin edit"}
+    app_headers = {
+        "Origin": "https://app.bricklabelstudio.com",
+        "Referer": "https://app.bricklabelstudio.com/admin",
+        "Cookie": f"{TOKEN_COOKIE}=admin-tok.sig",
+    }
+    accepted = client.put("/api/admin/content/about/intro", json=payload, headers=app_headers)
+    assert accepted.status_code == 200
+
+    marketing_headers = {
+        **app_headers,
+        "Origin": "https://bricklabelstudio.com",
+        "Referer": "https://bricklabelstudio.com/",
+    }
+    denied = client.put("/api/admin/content/about/intro", json={"value": "marketing edit"}, headers=marketing_headers)
+    assert denied.status_code == 403
+    assert db.page_content[("about", "intro")]["value"] == "app-origin edit"
+
+
+
+
+def test_custom_app_domain_does_not_trust_marketing_origin_for_writes(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    monkeypatch.setenv("WORKSHOP_CUSTOM_DOMAIN", "app.bricklabelstudio.com")
+    monkeypatch.delenv("ADMIN_WRITE_ALLOWED_ORIGINS", raising=False)
+    payload = {"value": "app-origin edit"}
+    app_headers = {
+        "Origin": "https://app.bricklabelstudio.com",
+        "Referer": "https://app.bricklabelstudio.com/admin",
+        "Cookie": f"{TOKEN_COOKIE}=admin-tok.sig",
+    }
+    accepted = client.put("/api/admin/content/about/intro", json=payload, headers=app_headers)
+    assert accepted.status_code == 200
+
+    marketing_headers = {
+        **app_headers,
+        "Origin": "https://bricklabelstudio.com",
+        "Referer": "https://bricklabelstudio.com/",
+    }
+    denied = client.put("/api/admin/content/about/intro", json={"value": "marketing edit"}, headers=marketing_headers)
+    assert denied.status_code == 403
+    assert db.page_content[("about", "intro")]["value"] == "app-origin edit"
+
 def test_image_edit_stores_object_and_updates_row(client, db, monkeypatch):
     _sign_in(db, monkeypatch)
     store = FakeStore()
@@ -470,6 +539,34 @@ def test_image_edit_stores_object_and_updates_row(client, db, monkeypatch):
     serve = client.get("/api/page-content/header/logo")
     assert serve.status_code == 200
     assert serve.headers["content-type"] == "image/png"
+
+
+def test_public_content_image_includes_cors_for_allowed_origin(client, db, monkeypatch):
+    _sign_in(db, monkeypatch)
+    monkeypatch.setenv("PAGE_CONTENT_ALLOWED_ORIGINS", "https://bricklabelstudio.com")
+    store = FakeStore()
+    monkeypatch.setattr(admin, "_storage", store)
+    buffer = __import__("io").BytesIO()
+    Image.new("RGBA", (32, 32), (10, 120, 200, 255)).save(buffer, format="PNG")
+    uploaded = client.put(
+        "/api/admin/content/header/logo/image",
+        files={"file": ("logo.png", buffer.getvalue(), "image/png")},
+        headers=_headers(),
+    )
+    assert uploaded.status_code == 200
+    _bust_caches()
+
+    allowed = client.get(
+        "/api/page-content/header/logo", headers={"Origin": "https://bricklabelstudio.com"}
+    )
+    assert allowed.status_code == 200
+    assert allowed.headers["access-control-allow-origin"] == "https://bricklabelstudio.com"
+
+    denied = client.get(
+        "/api/page-content/header/logo", headers={"Origin": "https://evil.example"}
+    )
+    assert denied.status_code == 200
+    assert "access-control-allow-origin" not in denied.headers
 
 
 def test_image_edit_replaces_previous_object(client, db, monkeypatch):

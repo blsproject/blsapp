@@ -1,0 +1,17 @@
+[
+  {
+    "content": "[order-1] self — Add type/size ordering and thermal artwork defaults",
+    "id": "o1",
+    "status": "completed"
+  },
+  {
+    "content": "[order-2] delegate — Update settings layout, headings and ordering controls",
+    "id": "o2",
+    "status": "completed"
+  },
+  {
+    "content": "[order-3] self — Verify rendering, defaults and browser controls; commit",
+    "id": "o3",
+    "status": "completed"
+  }
+]

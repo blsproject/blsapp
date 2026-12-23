@@ -1,0 +1,27 @@
+[
+  {
+    "content": "Review current plan bundle and project content/API architecture.",
+    "id": "[content-1]",
+    "status": "completed"
+  },
+  {
+    "content": "Add editable Privacy and Shop page content fields and admin metadata whitelist.",
+    "id": "[content-2]",
+    "status": "in_progress"
+  },
+  {
+    "content": "Support shared public content reads from authorized frontend origins and absolute image URLs.",
+    "id": "[content-3]",
+    "status": "pending"
+  },
+  {
+    "content": "Wire Privacy and Shop frontends to use editable shared content with existing defaults.",
+    "id": "[content-4]",
+    "status": "pending"
+  },
+  {
+    "content": "Run focused tests/build and verify public-read/write security behavior.",
+    "id": "[content-5]",
+    "status": "pending"
+  }
+]
